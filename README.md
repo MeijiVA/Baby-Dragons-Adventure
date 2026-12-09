@@ -1,0 +1,113 @@
+# Baby Dragon's Adventure
+
+Godot 4 single-player project based on the supplied source ZIP and design document. Original art files remain unchanged.
+
+## Run
+
+Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the keyboard controls or change them from the main menu's Controls screen. The project is designed for offline single-player play.
+
+## Controls
+
+- Left / Right arrows: move (defaults)
+- Z: jump (default)
+- X: fire milk (default)
+- Left Shift: dash (default; direction locks at activation)
+- C: interact with Ate MJ or release Daddy Dragon (default)
+- Escape: pause (default)
+- Main menu > Controls: rebind keyboard actions; Backspace cancels a capture and Reset Defaults restores the defaults.
+
+## Implemented
+
+- Main menu and story introduction using facts from the design document.
+- Four-stage story: Natnat's area, Dion's area, Dragon Lady's castle, and Daddy Dragon's rescue.
+- Compact side-scrolling routes with jump gaps, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
+- Documented encounter outcomes: Natnat runs away crying after his five spiders are defeated; Dion runs home crying after his ten larger spiders are defeated.
+- Player movement, jumping, directional milk projectiles, and idle, walk, jump, and hurt sprite-sheet frames.
+- Persisted, rebindable keyboard controls for movement, jump, milk, dash, interaction, and pause.
+- Three hearts, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
+- Fifty shots per bottle; milk and hearts are separate.
+- Collectible coins and an Ate MJ shop prompt where a two-coin purchase refills the bottle to 50 shots.
+- Five three-hit spiders in Stage 1; ten five-hit larger spiders in Stage 2.
+- The four in-game spider variants have six-frame walking animations. Larger spiders telegraph, lunge, and recover using a four-pose animation while keeping the existing contact-damage rules. The small purple spider is not used.
+- In Godot debug builds, Stage 1 places labeled samples of the four in-game spider variants near the start. These use normal AI and combat but do not count toward the five story spiders.
+- Dragon Lady battle with ten successful hits and timed close-range club damage.
+- Daddy Dragon release and family-reunion ending text.
+- Keyboard controls; no on-screen gameplay controls or online services are used.
+
+## Partial / requires visual completion
+
+- Supplied Daddy Dragon art now covers idle, walk, run, rescue, and prison-cage poses; Dragon Lady uses a portrait cropped from her concept sheet. Ate MJ, Kuya Natnat, and Kuya Dion use generated proposal art. Mommy Dragon art and a clean Dragon Lady animation sheet were not supplied, so those visual gaps remain.
+- Only one painted environment background set was supplied. The four areas now use six locally generated variants each, derived from that source art with area-specific palettes and village, mountain-castle, or prison details; these are stylized compositions, not newly hand-painted scenes.
+- Dragon Lady's club strike uses simple timed behavior and does not yet have a custom attack animation.
+- Story text appears in the menu and rescue panel. No recorded dialogue, voice, or cut-scene assets were supplied.
+- The current gameplay interface is keyboard-only; Android touch controls and an Android export preset are not included.
+- The shortened routes total 68,000 px. At the configured 180 px/s movement speed, uninterrupted walking takes about 6 minutes 18 seconds (Level 1: 1:40; Level 2: 2:13; Level 3: 1:40; Level 4: 0:44). Jumps, encounters, missed shots, coin collection, and retries add play time. This is a movement-speed estimate, not a measured playthrough.
+- Route sequence and pacing: Forest/Natnat (18,000 px; about 1:40), village/Dion (24,000 px; about 2:13), rocky mountain/Dragon Lady (18,000 px; about 1:40), and prison/Daddy Dragon (8,000 px; about 0:44). Total route distance is 68,000 px. The story beats and required spider/boss counts remain those in the supplied document.
+
+## Source and package
+
+The uploaded ZIP is unchanged. This is a separate copy with the original project files retained. See CHANGELOG.md for changes and verification limits.
+
+The requested GameDev skills package was not installed because this environment could not resolve the npm registry host.
+
+
+
+## Audit follow-up
+
+Milk projectiles now remain active across the full route length instead of expiring at world X 5,000. In Godot use Left/Right, Z, X, C, and Escape. Android controls remain incomplete. See CHANGELOG.md for the latest verification status.
+
+## Newly integrated supplied art
+
+- Level 4 now shows Daddy Dragon in the supplied cage sheet. Releasing him shows the rescued animation and then idle pose; idle, walk, and run SpriteFrames are prepared for the reunion sequence.
+- Ate MJ's shop uses a compact interaction panel and the documented two-coin refill interaction; the oversized shop board is not shown during gameplay.
+- Dragon Lady uses a portrait cropped from the supplied concept sheet. Since that sheet is a labeled concept board rather than animation frames, her existing boss movement and club timing remain unchanged.
+- Supplied source images are preserved under assets/; see assets/README.md for which files are used in gameplay.
+
+
+## Spider AI and route maps
+
+- Spiders patrol their assigned area, detect Baby Dragon within range, chase while he is nearby and on a reachable elevation, and hop over nearby obstacles or short gaps. Their contact hitbox still uses the existing heart-damage and invulnerability rules.
+- Each stage now builds a full-length route from platform segments with biome-specific elevations/colors, short jump gaps, raised ledges, and stage-specific obstacle spacing. The surface route is generated consistently for the complete playable length.
+- Stage route generation and spider movement were smoke-checked with Godot 4.7.2; perform an interactive run to tune enemy difficulty and platform feel.
+
+
+## Scrolling forest background
+
+- Added a generated forest continuation tile matched to the supplied painted background. The original art remains at the opening; the new tile continues it for the rest of each scrolling route without stretching the original image.
+
+
+The background now alternates two distinct generated continuation scenes, reducing the visible repeat interval to roughly 2.5k world units while preserving the original opening artwork.
+
+
+The long-route scenery now cycles through six distinct generated forest stretches after the original opening image, giving approximately 7,600 world units of scenery before a tile sequence repeats.
+
+## Area art and animation atlas
+
+- Each area now uses its own six-image backdrop set: Natnat's forest, Dion's village, Dragon Lady's mountain castle, or Daddy's prison. These use the supplied painted forest art as their base, with local color grading and landmark overlays to keep the visual source consistent.
+- Added four area-specific grass/stone terrain variants and a compact Ate MJ stall sprite. The existing interaction prompt and purchase behavior are unchanged.
+- Packed all supplied Baby Dragon idle, walk, run, jump, hurt, shoot, and dash frames into one seven-row atlas and switched the player animation code to read from it. The atlas repackages existing frames; it does not invent new character poses. Idle-cell edge fragments were cleaned up, and the idle pose now matches the dash pose's visible height and foot alignment.
+- Generated assets can be rebuilt on Windows with `tools\generate_area_art.cmd` and `tools\WorldArtGenerator.cs`. No external image service or project dependency is required.
+
+
+## Terrain and movement update
+
+- Reusable painted grass/earth platform art now renders on the same collision slabs used by gameplay; generated thorn art replaces the placeholder hazard polygons.
+- Route maps use continuous 720-unit sections with intentional jump gaps spaced by stage difficulty (90–108 units), consistent elevations, and reachable 70-unit ledges. Level 4 has the widest safe spacing.
+- Baby Dragon now accelerates and brakes on the ground, supports buffered/coyote jumps, and can shorten a jump by releasing Z during ascent. Controls and combat hit counts are unchanged.
+
+
+## Plan follow-up
+
+- The story introduction now includes the documented kidnapping vehicle.
+- Dragon Lady victory sets the Level 4 checkpoint to the prison entrance so retry stays in the rescue stage.
+
+
+## Recent updates
+
+- Milk shots expire after three seconds or when they leave the viewport by 64 pixels, including on long routes.
+- Spiders turn to face Baby Dragon while walking, including during patrol.
+- The scrolling forest continuation extends above the jump camera view while keeping the grass/platform height aligned.
+- Enemy hits now reduce health in place; spike/fall damage relocates Baby Dragon to a nearby safe position, including during invulnerability.
+- The main-menu Controls screen supports persisted keyboard rebinding, duplicate-key rejection, and restoring defaults. No Android touch controls have been added.
+- Natnat and Dion move away after their encounter outcomes, Ate MJ's shop uses a compact purchase prompt, and the small purple spider is excluded from gameplay.
+

@@ -1,0 +1,36 @@
+extends Area2D
+
+@export var speed := 640.0
+@export_range(0.5, 10.0, 0.1) var max_lifetime := 3.0
+var direction := 1
+var age := 0.0
+
+func _ready() -> void:
+	body_entered.connect(_on_body_entered)
+	area_entered.connect(_on_area_entered)
+
+func _physics_process(delta: float) -> void:
+	if GameState.paused:
+		return
+	age += delta
+	if age >= max_lifetime:
+		queue_free()
+		return
+	position.x += speed * direction * delta
+	if _is_outside_camera_view():
+		queue_free()
+
+func _is_outside_camera_view() -> bool:
+	var screen_position := get_global_transform_with_canvas().origin
+	var visible_area := Rect2(Vector2.ZERO, get_viewport_rect().size).grow(64.0)
+	return not visible_area.has_point(screen_position)
+
+func _on_body_entered(body: Node2D) -> void:
+	if body.has_method("take_hit"):
+		body.take_hit()
+		queue_free()
+
+func _on_area_entered(area: Area2D) -> void:
+	if area.has_method("take_hit"):
+		area.take_hit()
+		queue_free()

@@ -1,0 +1,253 @@
+extends CharacterBody2D
+
+signal changed
+signal defeated
+
+const SPEED := 180.0
+const GROUND_ACCELERATION := 1150.0
+const GROUND_FRICTION := 1500.0
+const JUMP_VELOCITY := -650.0
+const GRAVITY := 1250.0
+const SHOT := preload("res://milk_shot.tscn")
+const ANIMATION_TEXTURE: Texture2D = preload("res://assets/characters/baby_dragon_all_animations.png")
+const ANIMATION_FRAME_WIDTH := 256
+const ANIMATION_FRAME_HEIGHT := 224
+const SHOOT_ANIMATION_DURATION := 0.36
+const SHOOT_FRAME_DURATION := 0.06
+const WALK_FRAME_COUNT := 8
+const WALK_STRIDE_LENGTH := 128.0
+const DASH_DURATION := 0.30
+const DASH_FRAME_DURATION := 0.05
+const DASH_COOLDOWN := 0.85
+const DASH_ACCELERATION_DURATION := 0.08
+const DASH_RECOVERY_DURATION := 0.07
+const DASH_SPEED := 420.0
+const IDLE_SPRITE_SCALE := 1.026
+const IDLE_FRAME_OFFSETS := [Vector2(-5.5, -95.0), Vector2(1.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
+const WALK_FRAME_OFFSETS := [Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(2, -94.5)]
+const JUMP_FRAME_OFFSETS := [Vector2(-10.5, -86), Vector2(-0.5, -86), Vector2(-2.5, -86), Vector2(5.5, -89)]
+const HURT_FRAME_OFFSETS := [Vector2(-2, -76.5), Vector2(0, -75.5), Vector2(-1.5, -75.5), Vector2(0, -75.5)]
+const SHOOT_FRAME_OFFSETS := [Vector2(0, -84), Vector2(0, -83), Vector2(0, -80), Vector2(0, -80), Vector2(0, -82), Vector2(0, -83)]
+const DASH_FRAME_OFFSETS := [Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100)]
+var facing := 1
+var invulnerable := 0.0
+var shot_wait := 0.0
+var animation_state := ""
+var animation_clock := 0.0
+var idle_clock := 0.0
+var shoot_animation_active := false
+var shoot_animation_clock := 0.0
+var hurt_flash := 0.0
+var walk_distance := 0.0
+var dash_active := false
+var dash_clock := 0.0
+var dash_cooldown := 0.0
+var dash_direction := 1
+var dash_start_velocity := 0.0
+var _base_sprite_scale := Vector2.ONE
+var _animation_frames: Dictionary = {}
+var jump_was_down := false
+var dash_was_down := false
+var jump_buffer_time := 0.0
+var coyote_time := 0.0
+@onready var sprite: Sprite2D = $Sprite2D
+
+func _ready() -> void:
+	sprite.position = Vector2.ZERO
+	_base_sprite_scale = sprite.scale
+	_animation_frames["idle"] = _build_atlas_row(0, 4)
+	_animation_frames["walk"] = _build_atlas_row(1, WALK_FRAME_COUNT)
+	_animation_frames["run"] = _build_atlas_row(2, 8)
+	_animation_frames["jump"] = _build_atlas_row(3, 4)
+	_animation_frames["hurt"] = _build_atlas_row(4, 4)
+	_animation_frames["shoot"] = _build_atlas_row(5, 6)
+	_animation_frames["dash"] = _build_atlas_row(6, 6)
+	sprite.region_enabled = false
+	update_animation(0.0)
+
+func _build_atlas_row(row: int, frame_count: int) -> Array[Texture2D]:
+	var frames: Array[Texture2D] = []
+	for index in range(frame_count):
+		var frame := AtlasTexture.new()
+		frame.atlas = ANIMATION_TEXTURE
+		frame.region = Rect2(
+			float(index * ANIMATION_FRAME_WIDTH),
+			float(row * ANIMATION_FRAME_HEIGHT),
+			ANIMATION_FRAME_WIDTH,
+			ANIMATION_FRAME_HEIGHT
+		)
+		frame.filter_clip = true
+		frames.append(frame)
+	return frames
+
+func _physics_process(delta: float) -> void:
+	if GameState.paused:
+		return
+	invulnerable = maxf(0.0, invulnerable - delta)
+	hurt_flash = maxf(0.0, hurt_flash - delta)
+	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	if shoot_animation_active:
+		shoot_animation_clock += delta
+		if shoot_animation_clock >= SHOOT_ANIMATION_DURATION:
+			shoot_animation_active = false
+	shot_wait = maxf(0.0, shot_wait - delta)
+	var axis := Input.get_axis("move_left", "move_right")
+	if absf(axis) > 0.05 and not dash_active:
+		facing = 1 if axis > 0 else -1
+		sprite.flip_h = facing < 0
+	var dash_down := Input.is_action_pressed("dash")
+	var dash_pressed := dash_down and not dash_was_down
+	dash_was_down = dash_down
+	if dash_pressed and not dash_active and dash_cooldown <= 0.0:
+		dash_direction = facing
+		dash_start_velocity = velocity.x
+		dash_clock = 0.0
+		dash_cooldown = DASH_COOLDOWN
+		dash_active = true
+	if dash_active:
+		dash_clock += delta
+		if dash_clock >= DASH_DURATION:
+			dash_active = false
+			velocity.x = dash_direction * SPEED
+		else:
+			var target_velocity := dash_direction * DASH_SPEED
+			if dash_clock < DASH_ACCELERATION_DURATION:
+				var acceleration_progress := clampf(dash_clock / DASH_ACCELERATION_DURATION, 0.0, 1.0)
+				acceleration_progress = acceleration_progress * acceleration_progress * (3.0 - 2.0 * acceleration_progress)
+				velocity.x = lerpf(dash_start_velocity, target_velocity, acceleration_progress)
+			elif dash_clock > DASH_DURATION - DASH_RECOVERY_DURATION:
+				var recovery_progress := clampf((dash_clock - (DASH_DURATION - DASH_RECOVERY_DURATION)) / DASH_RECOVERY_DURATION, 0.0, 1.0)
+				recovery_progress = recovery_progress * recovery_progress * (3.0 - 2.0 * recovery_progress)
+				velocity.x = lerpf(target_velocity, dash_direction * SPEED, recovery_progress)
+			else:
+				velocity.x = target_velocity
+	else:
+		velocity.x = move_toward(velocity.x, axis * SPEED, GROUND_ACCELERATION * delta) if absf(axis) > 0.05 else move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
+	if not is_on_floor():
+		velocity.y += GRAVITY * delta
+	var jump_down := Input.is_action_pressed("jump")
+	if jump_down and not jump_was_down:
+		jump_buffer_time = 0.14
+	else:
+		jump_buffer_time = maxf(0.0, jump_buffer_time - delta)
+	if is_on_floor():
+		coyote_time = 0.12
+	else:
+		coyote_time = maxf(0.0, coyote_time - delta)
+	if jump_buffer_time > 0.0 and coyote_time > 0.0:
+		velocity.y = JUMP_VELOCITY
+		jump_buffer_time = 0.0
+		coyote_time = 0.0
+	if not jump_down and jump_was_down and velocity.y < 0.0:
+		# Releasing Z during ascent produces a controllable short hop.
+		velocity.y *= 0.5
+	jump_was_down = jump_down
+	if Input.is_action_pressed("shoot") and shot_wait <= 0.0:
+		fire()
+	var previous_x := global_position.x
+	move_and_slide()
+	if is_on_floor():
+		walk_distance += absf(global_position.x - previous_x)
+	update_animation(delta)
+	if global_position.y > 900:
+		hit_by_hazard()
+
+func fire() -> void:
+	if shot_wait > 0 or GameState.milk <= 0:
+		return
+	GameState.milk -= 1
+	shot_wait = 0.42
+	shoot_animation_active = true
+	shoot_animation_clock = 0.0
+	var projectile = SHOT.instantiate()
+	get_tree().current_scene.add_child(projectile)
+	projectile.global_position = global_position + Vector2(48 * facing, -54)
+	projectile.direction = facing
+	changed.emit()
+
+func hurt() -> void:
+	if invulnerable > 0:
+		return
+	_register_damage()
+
+func hit_by_hazard() -> void:
+	if invulnerable <= 0:
+		_register_damage()
+	if GameState.hearts <= 0:
+		return
+	var safe_position := Vector2(GameState.checkpoint_position, 550.0)
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("find_nearest_safe_position"):
+		safe_position = current_scene.find_nearest_safe_position(global_position)
+	global_position = safe_position
+	velocity = Vector2.ZERO
+	dash_active = false
+	dash_clock = 0.0
+
+func _register_damage() -> void:
+	dash_active = false
+	dash_clock = 0.0
+	GameState.hearts -= 1
+	invulnerable = 1.25
+	hurt_flash = 0.3
+	if GameState.hearts <= 0:
+		defeated.emit()
+	changed.emit()
+
+func update_animation(delta: float) -> void:
+	var next_state := "idle"
+	if hurt_flash > 0:
+		next_state = "hurt"
+	elif dash_active:
+		next_state = "dash"
+	elif shoot_animation_active:
+		next_state = "shoot"
+	elif not is_on_floor():
+		next_state = "jump"
+	elif absf(velocity.x) > 10:
+		next_state = "walk"
+	if next_state != animation_state:
+		animation_state = next_state
+		animation_clock = 0.0
+		if next_state == "idle":
+			idle_clock = 0.0
+	else:
+		animation_clock += delta
+
+	var frame_index := 0
+	var offsets: Array = IDLE_FRAME_OFFSETS
+	match animation_state:
+		"hurt":
+			offsets = HURT_FRAME_OFFSETS
+			frame_index = mini(int((0.3 - hurt_flash) / 0.075), 3)
+		"shoot":
+			offsets = SHOOT_FRAME_OFFSETS
+			frame_index = mini(int(shoot_animation_clock / SHOOT_FRAME_DURATION), 5)
+		"dash":
+			offsets = DASH_FRAME_OFFSETS
+			frame_index = mini(int(animation_clock / DASH_FRAME_DURATION), 5)
+		"jump":
+			offsets = JUMP_FRAME_OFFSETS
+			# Start on the airborne pose; the first sheet cell is a smaller takeoff pose.
+			frame_index = 1 if animation_clock < 0.12 else 2
+		"walk":
+			offsets = WALK_FRAME_OFFSETS
+			# Advance the feet with traveled ground distance so they slow with movement.
+			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / WALK_FRAME_COUNT)) % WALK_FRAME_COUNT
+		"idle":
+			idle_clock += delta
+			var blink_phase := fmod(idle_clock, 3.8)
+			# Keep a stable centered pose; blink briefly every few seconds.
+			frame_index = 1 if blink_phase >= 3.66 else 0
+
+	var frames: Array = _animation_frames[animation_state]
+	sprite.texture = frames[frame_index]
+	sprite.modulate.a = 0.45 if invulnerable > 0.0 and int(invulnerable * 12.0) % 2 == 0 else 1.0
+	var anchor: Vector2 = offsets[frame_index]
+	# Mirror the small per-frame centering correction along with the character.
+	sprite.offset = Vector2(anchor.x * facing, anchor.y)
+	# Match idle's visible height and floor alignment to the dash's upright pose.
+	var animation_scale := IDLE_SPRITE_SCALE if animation_state == "idle" else 1.0
+	if animation_state == "jump":
+		animation_scale = 1.1
+	sprite.scale = _base_sprite_scale * animation_scale

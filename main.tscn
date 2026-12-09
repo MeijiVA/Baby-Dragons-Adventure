@@ -1,0 +1,273 @@
+[gd_scene format=3 uid="uid://d4cvjpedh3rbm"]
+
+[ext_resource type="Script" uid="uid://cvcis8lbm3h6n" path="res://player.gd" id="1_1bvp3"]
+[ext_resource type="Texture2D" uid="uid://cb6ebmdultehc" path="res://Idle_Hold_Bottle.png" id="3_7mycd"]
+[ext_resource type="Texture2D" uid="uid://owyyvu3um20x" path="res://hurtsolo.png" id="3_kek77"]
+[ext_resource type="Texture2D" uid="uid://02kdn7hg3ngm" path="res://Hurt.png" id="4_4c57u"]
+[ext_resource type="Texture2D" uid="uid://bb81w6pqlhyqr" path="res://Jump_Hold_Bottle (2).png" id="4_7mycd"]
+[ext_resource type="Texture2D" uid="uid://bvmpebp8fostq" path="res://forest game background 2d  application. Vector design. Tileable horizontally. Size.jpg" id="5_lquwl"]
+[ext_resource type="Texture2D" uid="uid://1uok1ylk1ijn" path="res://Milk_Projectile.png" id="7_4c57u"]
+[ext_resource type="Texture2D" uid="uid://blwgglwq8phfp" path="res://Run_Hold_Bottle.png" id="7_efxa6"]
+[ext_resource type="Texture2D" uid="uid://wg5ifygjivyn" path="res://Walk_Hold_Bottle.png" id="8_dg77c"]
+
+[sub_resource type="CapsuleShape2D" id="CapsuleShape2D_o1qnr"]
+radius = 21.0
+height = 42.0
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_2cqfq"]
+atlas = ExtResource("3_kek77")
+region = Rect2(0, 0, 1414, 2000)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_yaehf"]
+atlas = ExtResource("4_4c57u")
+region = Rect2(0, 0, 124, 177)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_074og"]
+atlas = ExtResource("4_4c57u")
+region = Rect2(125, 0, 124, 177)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_d13ii"]
+atlas = ExtResource("4_4c57u")
+region = Rect2(250, 0, 124, 177)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_1u8w0"]
+atlas = ExtResource("4_4c57u")
+region = Rect2(375, 0, 124, 177)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_cegan"]
+atlas = ExtResource("3_7mycd")
+region = Rect2(0, 0, 134, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_82xsv"]
+atlas = ExtResource("3_7mycd")
+region = Rect2(134, 0, 134, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_getpj"]
+atlas = ExtResource("3_7mycd")
+region = Rect2(268, 0, 134, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_ryguw"]
+atlas = ExtResource("3_7mycd")
+region = Rect2(402, 0, 134, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_dg77c"]
+atlas = ExtResource("4_7mycd")
+region = Rect2(0, 0, 137, 180)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_ycdy4"]
+atlas = ExtResource("4_7mycd")
+region = Rect2(137, 0, 137, 180)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_w48qg"]
+atlas = ExtResource("4_7mycd")
+region = Rect2(274, 0, 137, 180)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_vivmo"]
+atlas = ExtResource("4_7mycd")
+region = Rect2(411, 0, 137, 180)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_efxa6"]
+atlas = ExtResource("7_4c57u")
+region = Rect2(0, 0, 130, 152)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_seu75"]
+atlas = ExtResource("7_4c57u")
+region = Rect2(130, 0, 130, 152)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_htxhm"]
+atlas = ExtResource("7_4c57u")
+region = Rect2(260, 0, 130, 152)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_jq2sk"]
+atlas = ExtResource("7_4c57u")
+region = Rect2(390, 0, 130, 152)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_0odxb"]
+atlas = ExtResource("7_efxa6")
+region = Rect2(826, 0, 118, 180)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_lswn8"]
+atlas = ExtResource("8_dg77c")
+region = Rect2(0, 0, 120, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_a6jrf"]
+atlas = ExtResource("8_dg77c")
+region = Rect2(120, 0, 120, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_xuqvo"]
+atlas = ExtResource("8_dg77c")
+region = Rect2(240, 0, 120, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_qsp4k"]
+atlas = ExtResource("8_dg77c")
+region = Rect2(360, 0, 120, 209)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_kq58d"]
+atlas = ExtResource("8_dg77c")
+region = Rect2(480, 0, 120, 209)
+
+[sub_resource type="SpriteFrames" id="SpriteFrames_o1qnr"]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_2cqfq")
+}],
+"loop": 1,
+"name": &"defeat",
+"speed": 5.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_yaehf")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_074og")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_d13ii")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_1u8w0")
+}],
+"loop": 1,
+"name": &"hurt",
+"speed": 5.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_cegan")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_82xsv")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_getpj")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_ryguw")
+}],
+"loop": 1,
+"name": &"idle",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_dg77c")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_ycdy4")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_w48qg")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_vivmo")
+}],
+"loop": 1,
+"name": &"jump",
+"speed": 7.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_efxa6")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_seu75")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_htxhm")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_jq2sk")
+}],
+"loop": 1,
+"name": &"milk",
+"speed": 5.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_0odxb")
+}],
+"loop": 1,
+"name": &"run",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_lswn8")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_a6jrf")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_xuqvo")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_qsp4k")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_kq58d")
+}],
+"loop": 1,
+"name": &"walk",
+"speed": 6.0
+}]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_y5tkp"]
+size = Vector2(1500, 50)
+
+[node name="Main" type="Node2D" unique_id=914021649]
+
+[node name="background" type="ColorRect" parent="." unique_id=2117862227]
+offset_right = 40.0
+offset_bottom = 55.0
+
+[node name="ForestGameBackground2dApplication_VectorDesign_TileableHorizontally_Size" type="Sprite2D" parent="background" unique_id=1753383579]
+position = Vector2(628, 344)
+scale = Vector2(0.7, 0.7)
+texture = ExtResource("5_lquwl")
+
+[node name="Player" type="CharacterBody2D" parent="." unique_id=1790349563]
+z_index = 5
+position = Vector2(102, 690)
+script = ExtResource("1_1bvp3")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Player" unique_id=830292960]
+position = Vector2(551, -246)
+shape = SubResource("CapsuleShape2D_o1qnr")
+
+[node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="Player" unique_id=2059969191]
+position = Vector2(-115, -294)
+sprite_frames = SubResource("SpriteFrames_o1qnr")
+animation = &"idle"
+
+[node name="floor" type="StaticBody2D" parent="." unique_id=853764489]
+position = Vector2(500, 500)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="floor" unique_id=689066107]
+position = Vector2(161, 100)
+shape = SubResource("RectangleShape2D_y5tkp")
+
+[node name="soil" type="ColorRect" parent="floor" unique_id=2082497710]
+visible = false
+offset_left = -1004.0
+offset_top = 52.0
+offset_right = 996.0
+offset_bottom = 352.0
+color = Color(0.41960785, 0.24705882, 0.13333334, 1)
+
+[node name="grass" type="ColorRect" parent="floor/soil" unique_id=128993018]
+visible = false
+layout_mode = 0
+offset_right = 2000.0
+offset_bottom = 30.0
+color = Color(0.29803923, 0.6039216, 0.16470589, 1)
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=13016704]
+
+[node name="lifelabel" type="Label" parent="HUD" unique_id=843647988]
+offset_right = 204.0
+offset_bottom = 44.0
+theme_override_font_sizes/font_size = 32
+text = "❤️ ❤️ ❤️
+"
