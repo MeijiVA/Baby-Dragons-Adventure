@@ -1,0 +1,18 @@
+[gd_scene format=3 uid="uid://dutaoha03d3ph"]
+
+[ext_resource type="Texture2D" uid="uid://dlxb4p4qyxroe" path="res://Spidion.png" id="1_k3kcl"]
+[ext_resource type="Script" uid="uid://ddyipy3cm8bsg" path="res://spider.gd" id="1_qrebf"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_o1qnr"]
+radius = 16.0
+
+[node name="spider" type="CharacterBody2D" unique_id=49774342 groups=["spiders"]]
+script = ExtResource("1_qrebf")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1478502866]
+shape = SubResource("CircleShape2D_o1qnr")
+
+[node name="SpiderSprite" type="Sprite2D" parent="." unique_id=483951016]
+position = Vector2(540, 305)
+scale = Vector2(0.05, 0.05)
+texture = ExtResource("1_k3kcl")
