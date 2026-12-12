@@ -1,0 +1,796 @@
+extends CharacterBody2D
+
+const DRAGON_LADY_CONCEPT := preload("res://assets/reference/Dragon Lady Final Boss Concept Sheet.png")
+const SPIDER_WALK_SHEET := preload("res://assets/characters/spider_variations_walk.png")
+const LARGE_SPIDER_LUNGE_SHEET := preload("res://assets/characters/spider_lunge_large.png")
+const WEB_SHOT := preload("res://web_shot.tscn")
+
+signal defeated
+signal health_changed(current: int)
+
+enum SpiderState { PATROL, CHASE }
+enum LargeAttackState { NONE, TELEGRAPH, LUNGE, RECOVER }
+enum SpiderRole { CHARGER, AMBUSHER, ARMORED, LUNGER }
+enum ChargerState { NONE, TELEGRAPH, CHARGE, TIRED }
+enum AmbushState { NONE, TELEGRAPH, DROP, RECOVER }
+
+@export var hp := 3
+@export var patrol := true
+@export var speed := 38.0
+@export var chase_speed := 86.0
+@export var aggro_range := 520.0
+@export var patrol_range := 155.0
+@export var boss := false
+@export_range(1, 4) var spider_variant := 1
+@export var debug_test_spawn := false
+
+const GRAVITY := 1100.0
+const SPIDER_JUMP := -390.0
+const LUNGE_TRIGGER_MIN := 120.0
+const LUNGE_TRIGGER_MAX := 200.0
+const LUNGE_TELEGRAPH_TIME := 0.40
+const LUNGE_ACTIVE_TIME := 0.55
+const LUNGE_RECOVERY_TIME := 0.55
+const LUNGE_COOLDOWN_TIME := 1.15
+const LUNGE_SPEED := 420.0
+const LUNGE_JUMP_VELOCITY := -720.0
+const CHARGER_TRIGGER_MIN := 190.0
+const CHARGER_TRIGGER_MAX := 420.0
+const CHARGER_TELEGRAPH_TIME := 0.55
+const CHARGER_SPEED := 420.0
+const CHARGER_DURATION := 1.25
+const CHARGER_TIRED_TIME := 1.10
+const CHARGER_COOLDOWN_TIME := 1.30
+const AMBUSH_TRIGGER_RANGE := 260.0
+const AMBUSH_TELEGRAPH_TIME := 0.65
+const AMBUSH_RECOVER_TIME := 0.55
+const AMBUSH_COOLDOWN_TIME := 5.00
+const AMBUSH_FLEE_TIME := 1.25
+const WEB_SHOT_COOLDOWN_TIME := 2.60
+const BOSS_ARENA_HALF_WIDTH := 520.0
+const BOSS_SWEEP_SPEED := 560.0
+const BOSS_SWEEP_HIT_WIDTH := 84.0
+const WALK_FRAME_COUNT := 6
+
+var home_x := 0.0
+var direction := -1.0
+var attack_clock := 0.7
+var attack_state := 0
+var vulnerable := true
+var boss_phase := 1
+var boss_home_x := 0.0
+var boss_attack_direction := 1.0
+var boss_arena_ground_y := 0.0
+var boss_sweep_warning: Node2D
+var boss_sweep_x := 0.0
+var boss_sweep_y := 0.0
+var boss_sweep_direction := 1.0
+var boss_sweep_hit := false
+var boss_spawned_phase3 := false
+var spider_state := SpiderState.PATROL
+var walk_distance := 0.0
+var large_attack_state := LargeAttackState.NONE
+var large_attack_timer := 0.0
+var large_attack_cooldown := 0.65
+var lunge_direction := 1.0
+var charger_state := ChargerState.NONE
+var charger_timer := 0.0
+var charger_cooldown := 0.65
+var ambush_state := AmbushState.NONE
+var ambush_timer := 0.0
+var ambush_cooldown := 0.65
+var ambush_flee_timer := 0.0
+var ambush_warning: Node2D
+var ambush_start_position := Vector2.ZERO
+var ambush_drop_position := Vector2.ZERO
+var web_shot_cooldown := 0.65
+var hit_flash_time := 0.0
+var _dead := false
+var _role := SpiderRole.CHARGER
+var _jump_multiplier := 1.3
+var _health_pips: Node2D
+var _walk_frames: Array[AtlasTexture] = []
+var _lunge_frames: Array[AtlasTexture] = []
+var _current_animation_frame := -1
+var _current_animation := ""
+var _sprite_rest_position := Vector2.ZERO
+var _sprite_rest_rotation := 0.0
+var _base_spider_scale := Vector2.ONE
+var _player: CharacterBody2D
+var _foot_probe: RayCast2D
+
+func _ready() -> void:
+	home_x = global_position.x
+	_player = get_tree().get_first_node_in_group("player") as CharacterBody2D
+	_foot_probe = RayCast2D.new()
+	_foot_probe.name = "FootProbe"
+	_foot_probe.position = Vector2(44.0, 0.0)
+	_foot_probe.target_position = Vector2(0.0, 90.0)
+	_foot_probe.collision_mask = 1
+	_foot_probe.enabled = true
+	add_child(_foot_probe)
+	if boss:
+		boss_home_x = global_position.x
+		boss_arena_ground_y = global_position.y + 48.0
+		var current_scene := get_tree().current_scene
+		if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
+			boss_arena_ground_y = current_scene.route_surface_y(global_position.x)
+		_create_boss_sweep_warning()
+		$Name.text = "Dragon Lady"
+		var portrait := AtlasTexture.new()
+		portrait.atlas = DRAGON_LADY_CONCEPT
+		portrait.region = Rect2(1050, 775, 145, 145)
+		portrait.filter_clip = true
+		$Sprite2D.texture = portrait
+		$Sprite2D.scale = Vector2(1.64, 1.64)
+		$Sprite2D.position.y = -72.0
+	else:
+		_configure_spider_role()
+		if _role == SpiderRole.AMBUSHER:
+			_create_ambush_warning()
+		$Name.text = _spider_name()
+		var spider_scale := Vector2(0.09, 0.09) if hp == 3 else Vector2(0.11, 0.11)
+		if spider_variant > 0:
+			spider_scale = Vector2(0.36, 0.36) if hp == 3 else Vector2(0.70, 0.70)
+		else:
+			spider_scale = Vector2(0.13, 0.13)
+		_base_spider_scale = spider_scale
+		$Sprite2D.scale = spider_scale
+		if hp == 3:
+			$Sprite2D.position.y = 2.0
+		_build_spider_animation_frames()
+		_sprite_rest_position = $Sprite2D.position
+		_sprite_rest_rotation = $Sprite2D.rotation
+		_set_spider_animation("walk", 0)
+		_build_health_pips()
+	if boss:
+		_sprite_rest_position = $Sprite2D.position
+		_sprite_rest_rotation = $Sprite2D.rotation
+
+func _physics_process(delta: float) -> void:
+	if GameState.paused:
+		return
+	var previous_x := global_position.x
+	if not is_on_floor():
+		velocity.y += GRAVITY * delta
+	else:
+		velocity.y = 0.0
+	if not boss:
+		_update_spider_ai(delta)
+	else:
+		_update_boss_movement(delta)
+	move_and_slide()
+	if not boss:
+		_update_spider_walk(delta, absf(global_position.x - previous_x))
+
+func _update_spider_walk(delta: float, traveled: float) -> void:
+	if large_attack_state != LargeAttackState.NONE:
+		return
+	if is_on_floor() and traveled > 0.001:
+		walk_distance += traveled
+		var stride_length := 24.0 if hp < 5 else 32.0
+		var phase := fposmod(walk_distance / stride_length + home_x / stride_length, 1.0) * TAU
+		var frame := int(floor(walk_distance / stride_length * WALK_FRAME_COUNT)) % WALK_FRAME_COUNT
+		_set_spider_animation("walk", frame)
+		$Sprite2D.position.y = _sprite_rest_position.y - absf(sin(phase)) * 1.25
+		$Sprite2D.rotation = _sprite_rest_rotation
+	else:
+		_set_spider_animation("walk", 0)
+		$Sprite2D.position.y = move_toward($Sprite2D.position.y, _sprite_rest_position.y, delta * 18.0)
+		$Sprite2D.rotation = move_toward($Sprite2D.rotation, _sprite_rest_rotation, delta * 0.5)
+
+func _update_spider_ai(delta: float) -> void:
+	if not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group("player") as CharacterBody2D
+	var dx := 0.0
+	var dy := 99999.0
+	if is_instance_valid(_player):
+		dx = _player.global_position.x - global_position.x
+		dy = _player.global_position.y - global_position.y
+	large_attack_cooldown = maxf(0.0, large_attack_cooldown - delta)
+	charger_cooldown = maxf(0.0, charger_cooldown - delta)
+	ambush_cooldown = maxf(0.0, ambush_cooldown - delta)
+	web_shot_cooldown = maxf(0.0, web_shot_cooldown - delta)
+	var was_fleeing := ambush_flee_timer > 0.0
+	ambush_flee_timer = maxf(0.0, ambush_flee_timer - delta)
+	if _role == SpiderRole.AMBUSHER and was_fleeing and ambush_flee_timer <= 0.0:
+		$ContactDamage.monitoring = true
+	if _role == SpiderRole.AMBUSHER and ambush_flee_timer > 0.0:
+		_update_ambush_flee(delta)
+		return
+	if _role == SpiderRole.AMBUSHER and ambush_state != AmbushState.NONE:
+		_update_ambush(delta)
+		return
+	if _role == SpiderRole.CHARGER and charger_state != ChargerState.NONE:
+		_update_charger(delta)
+		return
+	if large_attack_state != LargeAttackState.NONE:
+		_update_large_spider_lunge(delta)
+		return
+	spider_state = (
+		SpiderState.CHASE
+		if absf(dx) <= aggro_range and absf(dy) <= 150.0
+		else SpiderState.PATROL
+	)
+	if spider_state == SpiderState.CHASE:
+		if absf(dx) > 1.0:
+			direction = signf(dx)
+		if (
+			_role == SpiderRole.AMBUSHER
+			and is_on_floor()
+			and absf(dx) <= AMBUSH_TRIGGER_RANGE
+			and absf(dy) <= 180.0
+			and ambush_cooldown <= 0.0
+		):
+			_start_ambush()
+			return
+		if (
+			_role == SpiderRole.CHARGER
+			and is_on_floor()
+			and absf(dx) >= CHARGER_TRIGGER_MIN
+			and absf(dx) <= CHARGER_TRIGGER_MAX
+			and absf(dy) <= 90.0
+			and charger_cooldown <= 0.0
+		):
+			_start_charger(signf(dx))
+			return
+		if (
+			_role == SpiderRole.LUNGER
+			and is_on_floor()
+			and absf(dx) >= LUNGE_TRIGGER_MIN
+			and absf(dx) <= LUNGE_TRIGGER_MAX
+			and absf(dy) <= 90.0
+			and large_attack_cooldown <= 0.0
+		):
+			_start_large_spider_lunge(signf(dx))
+			return
+		if (
+			_role == SpiderRole.LUNGER
+			and absf(dx) <= 520.0
+			and absf(dy) <= 160.0
+			and web_shot_cooldown <= 0.0
+		):
+			_shoot_web(signf(dx))
+			return
+		velocity.x = direction * chase_speed
+		_foot_probe.position.x = direction * 48.0
+		_foot_probe.force_raycast_update()
+		var edge_ahead := is_on_floor() and not _foot_probe.is_colliding()
+		var player_close_ahead := absf(dx) < 170.0 and signf(dx) == direction
+		var player_below_ahead := dy > 60.0 and signf(dx) == direction
+		if is_on_floor() and is_on_wall():
+			if player_close_ahead:
+				direction *= -1.0
+				velocity.x = direction * chase_speed
+			else:
+				velocity.y = SPIDER_JUMP * _jump_multiplier
+		elif is_on_floor() and edge_ahead and not player_below_ahead:
+			direction *= -1.0
+			velocity.x = direction * chase_speed
+	else:
+		if absf(global_position.x - home_x) >= patrol_range:
+			direction = signf(home_x - global_position.x)
+		_foot_probe.position.x = direction * 48.0
+		_foot_probe.force_raycast_update()
+		if is_on_floor() and (is_on_wall() or not _foot_probe.is_colliding()):
+			direction *= -1.0
+		velocity.x = direction * speed
+	var facing_direction := direction
+	if is_instance_valid(_player) and absf(dx) > 1.0:
+		facing_direction = signf(dx)
+	$Sprite2D.flip_h = facing_direction < 0.0
+
+func _shoot_web(toward_player: float) -> void:
+	web_shot_cooldown = WEB_SHOT_COOLDOWN_TIME
+	var projectile = WEB_SHOT.instantiate()
+	get_tree().current_scene.add_child(projectile)
+	projectile.global_position = global_position + Vector2(0.0, -30.0)
+	projectile.direction = Vector2(toward_player, 0.12).normalized()
+	_update_spider_name("Web!")
+
+func _create_ambush_warning() -> void:
+	ambush_warning = Node2D.new()
+	ambush_warning.name = "AmbushWarning"
+	ambush_warning.visible = false
+	ambush_warning.z_index = 0
+	var highlight := Polygon2D.new()
+	var points := PackedVector2Array()
+	for point_index in range(20):
+		var angle := TAU * float(point_index) / 20.0
+		points.append(Vector2(cos(angle) * 52.0, sin(angle) * 13.0))
+	highlight.polygon = points
+	highlight.color = Color(1.0, 0.12, 0.08, 0.68)
+	ambush_warning.add_child(highlight)
+	get_parent().add_child(ambush_warning)
+
+func _start_ambush() -> void:
+	if not is_instance_valid(_player):
+		return
+	var target_x := _player.global_position.x
+	var ground_y := global_position.y + 360.0
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
+		ground_y = current_scene.route_surface_y(target_x)
+	ambush_state = AmbushState.TELEGRAPH
+	ambush_timer = AMBUSH_TELEGRAPH_TIME
+	ambush_start_position = global_position
+	ambush_drop_position = Vector2(target_x, ground_y - 360.0)
+	global_position = ambush_start_position
+	velocity = Vector2.ZERO
+	$ContactDamage.monitoring = false
+	ambush_warning.global_position = Vector2(target_x, ground_y)
+	ambush_warning.visible = true
+	ambush_warning.scale = Vector2.ONE
+	_update_spider_name("Ambush!")
+
+func _update_ambush(delta: float) -> void:
+	ambush_timer -= delta
+	match ambush_state:
+		AmbushState.TELEGRAPH:
+			velocity = Vector2.ZERO
+			var progress := 1.0 - ambush_timer / AMBUSH_TELEGRAPH_TIME
+			var eased_progress := progress * progress * (3.0 - 2.0 * progress)
+			global_position = ambush_start_position.lerp(ambush_drop_position, eased_progress)
+			$Sprite2D.position.y = _sprite_rest_position.y - sin(progress * PI) * 18.0
+			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
+			if is_instance_valid(ambush_warning):
+				ambush_warning.scale = Vector2.ONE * (1.0 + sin(ambush_timer * 18.0) * 0.12)
+			if ambush_timer <= 0.0:
+				ambush_state = AmbushState.DROP
+				ambush_timer = 0.0
+				$Sprite2D.position = _sprite_rest_position
+				$Sprite2D.rotation = _sprite_rest_rotation
+				_update_spider_name("Dropping!")
+		AmbushState.DROP:
+			if is_on_floor():
+				ambush_state = AmbushState.RECOVER
+				ambush_timer = AMBUSH_RECOVER_TIME
+				velocity = Vector2.ZERO
+				_update_spider_name("Recovering")
+		AmbushState.RECOVER:
+			velocity = Vector2.ZERO
+			if ambush_timer <= 0.0:
+				_finish_ambush()
+
+func _remove_ambush_warning() -> void:
+	if is_instance_valid(ambush_warning):
+		ambush_warning.queue_free()
+
+func _finish_ambush() -> void:
+	ambush_state = AmbushState.NONE
+	ambush_cooldown = AMBUSH_COOLDOWN_TIME
+	ambush_flee_timer = AMBUSH_FLEE_TIME
+	$ContactDamage.monitoring = false
+	ambush_warning.visible = false
+	_update_spider_name("")
+	var away_direction := -direction
+	if is_instance_valid(_player):
+		away_direction = signf(global_position.x - _player.global_position.x)
+		if away_direction == 0.0:
+			away_direction = -direction
+	direction = away_direction
+	velocity = Vector2(away_direction * 430.0, -560.0)
+	$Sprite2D.flip_h = direction < 0.0
+
+func _update_ambush_flee(delta: float) -> void:
+	velocity.x = direction * chase_speed * 1.45
+	if is_on_floor():
+		velocity.y = -420.0
+	$Sprite2D.flip_h = direction < 0.0
+
+func _start_charger(toward_player: float) -> void:
+	direction = toward_player if toward_player != 0.0 else direction
+	charger_state = ChargerState.TELEGRAPH
+	charger_timer = CHARGER_TELEGRAPH_TIME
+	velocity.x = 0.0
+	$Sprite2D.flip_h = direction < 0.0
+	_update_spider_name("Charging...")
+
+func _update_charger(delta: float) -> void:
+	charger_timer -= delta
+	match charger_state:
+		ChargerState.TELEGRAPH:
+			velocity.x = 0.0
+			if charger_timer <= 0.0:
+				charger_state = ChargerState.CHARGE
+				charger_timer = CHARGER_DURATION
+				_update_spider_name("Charge!")
+		ChargerState.CHARGE:
+			velocity.x = direction * CHARGER_SPEED
+			$Sprite2D.flip_h = direction < 0.0
+			if charger_timer <= 0.0:
+				charger_state = ChargerState.TIRED
+				charger_timer = CHARGER_TIRED_TIME
+				velocity.x = 0.0
+				_update_spider_name("Tired!")
+		ChargerState.TIRED:
+			velocity.x = move_toward(velocity.x, 0.0, 1500.0 * delta)
+			if charger_timer <= 0.0:
+				charger_state = ChargerState.NONE
+				charger_cooldown = CHARGER_COOLDOWN_TIME
+				velocity.x = 0.0
+				_update_spider_name("")
+
+func _start_large_spider_lunge(toward_player: float) -> void:
+	lunge_direction = toward_player if toward_player != 0.0 else direction
+	direction = lunge_direction
+	large_attack_state = LargeAttackState.TELEGRAPH
+	large_attack_timer = LUNGE_TELEGRAPH_TIME
+	velocity.x = 0.0
+	$Sprite2D.flip_h = lunge_direction < 0.0
+	_set_spider_animation("lunge", 0)
+	_update_spider_name("Lunge!")
+
+func _update_large_spider_lunge(delta: float) -> void:
+	large_attack_timer -= delta
+	match large_attack_state:
+		LargeAttackState.TELEGRAPH:
+			velocity.x = 0.0
+			_set_spider_animation("lunge", 0 if large_attack_timer > LUNGE_TELEGRAPH_TIME * 0.42 else 1)
+			if large_attack_timer <= 0.0:
+				large_attack_state = LargeAttackState.LUNGE
+				large_attack_timer = LUNGE_ACTIVE_TIME
+				velocity.x = lunge_direction * LUNGE_SPEED
+				velocity.y = LUNGE_JUMP_VELOCITY
+				_set_spider_animation("lunge", 2)
+				_update_spider_name("Attack!")
+		LargeAttackState.LUNGE:
+			velocity.x = lunge_direction * LUNGE_SPEED
+			_set_spider_animation("lunge", 2 if large_attack_timer > LUNGE_ACTIVE_TIME * 0.45 else 3)
+			if large_attack_timer <= 0.0:
+				large_attack_state = LargeAttackState.RECOVER
+				large_attack_timer = LUNGE_RECOVERY_TIME
+				_update_spider_name("Recovering")
+		LargeAttackState.RECOVER:
+			velocity.x = move_toward(velocity.x, 0.0, 1250.0 * delta)
+			_set_spider_animation("lunge", 3)
+			if large_attack_timer <= 0.0:
+				large_attack_state = LargeAttackState.NONE
+				large_attack_cooldown = LUNGE_COOLDOWN_TIME
+				velocity.x = 0.0
+				_set_spider_animation("walk", 0)
+				_update_spider_name("")
+
+func _build_spider_animation_frames() -> void:
+	_walk_frames.clear()
+	_lunge_frames.clear()
+	var row := spider_variant - 1
+	for frame_index in range(WALK_FRAME_COUNT):
+		var walk_region := Rect2(frame_index * 256, row * 256, 256, 256)
+		_walk_frames.append(_make_atlas_frame(SPIDER_WALK_SHEET, walk_region))
+	if _role == SpiderRole.LUNGER:
+		var lunge_row := spider_variant - 3
+		for frame_index in range(4):
+			var lunge_region := Rect2(frame_index * 384, lunge_row * 512, 384, 512)
+			_lunge_frames.append(_make_atlas_frame(LARGE_SPIDER_LUNGE_SHEET, lunge_region))
+
+func _make_atlas_frame(sheet: Texture2D, frame_region: Rect2) -> AtlasTexture:
+	var frame := AtlasTexture.new()
+	frame.atlas = sheet
+	frame.region = frame_region
+	frame.filter_clip = true
+	return frame
+
+func _set_spider_animation(animation_name: String, frame_index: int) -> void:
+	var frames: Array[AtlasTexture] = (
+		_lunge_frames
+		if animation_name == "lunge" and not _lunge_frames.is_empty()
+		else _walk_frames
+	)
+	if frames.is_empty():
+		return
+	var clipped_index := clampi(frame_index, 0, frames.size() - 1)
+	if _current_animation == animation_name and _current_animation_frame == clipped_index:
+		return
+	$Sprite2D.texture = frames[clipped_index]
+	if animation_name == "lunge":
+		$Sprite2D.scale = Vector2(0.36, 0.36)
+		$Sprite2D.position.y = -44.0
+	else:
+		$Sprite2D.scale = _base_spider_scale
+		$Sprite2D.position = _sprite_rest_position
+	_current_animation = animation_name
+	_current_animation_frame = clipped_index
+
+func _spider_name() -> String:
+	var base_name := "Charger"
+	match _role:
+		SpiderRole.AMBUSHER:
+			base_name = "Ambusher"
+		SpiderRole.ARMORED:
+			base_name = "Armored Spider"
+		SpiderRole.LUNGER:
+			base_name = "Lunge Spider"
+	return "TEST " + base_name if debug_test_spawn else base_name
+
+func _configure_spider_role() -> void:
+	match spider_variant:
+		1:
+			_role = SpiderRole.CHARGER
+			speed = 54.0
+			chase_speed = 112.0
+			aggro_range = 640.0
+			patrol_range = 180.0
+		2:
+			_role = SpiderRole.AMBUSHER
+			speed = 34.0
+			chase_speed = 96.0
+			aggro_range = 420.0
+			patrol_range = 130.0
+			_jump_multiplier = 1.55
+		3:
+			_role = SpiderRole.ARMORED
+			speed = 30.0
+			chase_speed = 70.0
+			aggro_range = 470.0
+			patrol_range = 145.0
+		4:
+			_role = SpiderRole.LUNGER
+			speed = 38.0
+			chase_speed = 86.0
+			aggro_range = 520.0
+			patrol_range = 155.0
+		_:
+			_role = SpiderRole.CHARGER
+
+func _build_health_pips() -> void:
+	_health_pips = Node2D.new()
+	_health_pips.name = "HealthPips"
+	_health_pips.position = Vector2(0.0, -96.0)
+	_health_pips.z_index = 3
+	add_child(_health_pips)
+	_update_health_pips()
+
+func _update_health_pips() -> void:
+	if not is_instance_valid(_health_pips):
+		return
+	for child in _health_pips.get_children():
+		child.free()
+	var pip_width := 10.0
+	var pip_gap := 3.0
+	var total_width := float(hp) * pip_width + float(hp - 1) * pip_gap
+	_health_pips.position.x = -total_width * 0.5
+	for index in range(hp):
+		var pip := ColorRect.new()
+		pip.position = Vector2(float(index) * (pip_width + pip_gap), 0.0)
+		pip.size = Vector2(pip_width, 6.0)
+		pip.color = Color(0.94, 0.48, 0.24, 1.0)
+		_health_pips.add_child(pip)
+
+func _update_spider_name(action: String) -> void:
+	if boss:
+		return
+	$Name.text = _spider_name() if action.is_empty() else _spider_name() + " - " + action
+
+func _process(delta: float) -> void:
+	if GameState.paused:
+		return
+	if hit_flash_time > 0.0:
+		hit_flash_time = maxf(0.0, hit_flash_time - delta)
+		if hit_flash_time == 0.0:
+			$Sprite2D.modulate = Color.WHITE
+	if boss:
+		_update_boss_attack(delta)
+
+func _create_boss_sweep_warning() -> void:
+	boss_sweep_warning = Node2D.new()
+	boss_sweep_warning.name = "BossSweepWarning"
+	boss_sweep_warning.visible = false
+	boss_sweep_warning.z_index = 2
+	var warning_line := Polygon2D.new()
+	warning_line.polygon = PackedVector2Array([
+		Vector2(-520.0, -10.0),
+		Vector2(520.0, -10.0),
+		Vector2(520.0, 10.0),
+		Vector2(-520.0, 10.0)
+	])
+	warning_line.color = Color(1.0, 0.08, 0.08, 0.72)
+	boss_sweep_warning.add_child(warning_line)
+	get_parent().add_child(boss_sweep_warning)
+
+func _get_player_layer() -> int:
+	if not is_instance_valid(_player):
+		return 0
+	if _player.global_position.y > boss_arena_ground_y - 130.0:
+		return 0
+	if _player.global_position.y > boss_arena_ground_y - 280.0:
+		return 1
+	return 2
+
+func _start_boss_sweep() -> void:
+	var layer := _get_player_layer()
+	boss_sweep_y = boss_arena_ground_y - 20.0
+	if layer == 1:
+		boss_sweep_y = boss_arena_ground_y - 170.0
+	elif layer == 2:
+		boss_sweep_y = boss_arena_ground_y - 320.0
+	boss_sweep_direction = 1.0
+	if is_instance_valid(_player) and _player.global_position.x < boss_home_x:
+		boss_sweep_direction = -1.0
+	boss_sweep_x = (
+		boss_home_x - BOSS_ARENA_HALF_WIDTH
+		if boss_sweep_direction > 0.0
+		else boss_home_x + BOSS_ARENA_HALF_WIDTH
+	)
+	boss_sweep_hit = false
+	boss_sweep_warning.global_position = Vector2(boss_sweep_x, boss_sweep_y)
+	boss_sweep_warning.scale = Vector2.ONE
+	boss_sweep_warning.visible = true
+
+func _update_sweep_warning(_delta: float) -> void:
+	if not is_instance_valid(boss_sweep_warning):
+		return
+	var pulse := 1.0 + absf(sin(Time.get_ticks_msec() * 0.012)) * 0.10
+	boss_sweep_warning.scale = Vector2(pulse, pulse)
+	boss_sweep_warning.global_position.y = boss_sweep_y
+
+func _update_boss_sweep(delta: float) -> void:
+	if not is_instance_valid(boss_sweep_warning):
+		return
+	boss_sweep_x += boss_sweep_direction * BOSS_SWEEP_SPEED * delta
+	boss_sweep_warning.global_position = Vector2(boss_sweep_x, boss_sweep_y)
+	if (
+		not boss_sweep_hit
+		and is_instance_valid(_player)
+		and absf(_player.global_position.x - boss_sweep_x) < BOSS_SWEEP_HIT_WIDTH
+		and absf(_player.global_position.y - boss_sweep_y) < 90.0
+	):
+		_player.hurt(global_position)
+		boss_sweep_hit = true
+
+func _spawn_phase3_spiders() -> void:
+	if boss_spawned_phase3:
+		return
+	boss_spawned_phase3 = true
+	var current_scene := get_tree().current_scene
+	if not is_instance_valid(current_scene) or not current_scene.has_method("spawn_enemy"):
+		return
+	current_scene.spawn_enemy(
+		Vector2(boss_home_x - 180.0, boss_arena_ground_y - 360.0),
+		3,
+		false,
+		1,
+		false,
+		false
+	)
+	current_scene.spawn_enemy(
+		Vector2(boss_home_x + 180.0, boss_arena_ground_y - 360.0),
+		3,
+		false,
+		2,
+		false,
+		false
+	)
+
+func _update_boss_attack(delta: float) -> void:
+	attack_clock -= delta
+	if attack_clock > 0.0:
+		if attack_state == 1 and boss_phase >= 2:
+			_update_sweep_warning(delta)
+		elif attack_state == 2 and boss_phase >= 2:
+			_update_boss_sweep(delta)
+		return
+	attack_state += 1
+	var telegraph_time := 0.70 if boss_phase == 1 else (1.80 if boss_phase == 2 else 1.60)
+	var attack_time := 0.55 if boss_phase == 1 else (0.65 if boss_phase == 2 else 0.55)
+	var recovery_time := 1.10 if boss_phase == 1 else (1.00 if boss_phase == 2 else 0.85)
+	match attack_state:
+		1:
+			attack_clock = telegraph_time
+			vulnerable = false
+			if boss_phase >= 2:
+				_start_boss_sweep()
+				$Name.text = "Dragon Lady: Sweep!"
+				$Sprite2D.modulate = Color(1.0, 0.28, 0.28)
+			else:
+				if is_instance_valid(_player):
+					boss_attack_direction = signf(_player.global_position.x - global_position.x)
+					if boss_attack_direction == 0.0:
+						boss_attack_direction = direction
+				$Name.text = "Dragon Lady: Club!"
+				$Sprite2D.modulate = Color(1.0, 0.72, 0.72)
+		2:
+			attack_clock = attack_time
+			if boss_phase >= 2:
+				$Name.text = "Dragon Lady: Sweeping!"
+				$Sprite2D.modulate = Color(1.0, 0.18, 0.18)
+				if boss_phase == 3:
+					_spawn_phase3_spiders()
+			else:
+				if is_instance_valid(_player) and _player.global_position.distance_to(global_position) < 230.0:
+					_player.hurt(global_position)
+				$Name.text = "Dragon Lady: Strike!"
+				$Sprite2D.modulate = Color(1.0, 0.48, 0.48)
+		3:
+			attack_clock = recovery_time
+			vulnerable = true
+			boss_sweep_warning.visible = false
+			$Name.text = "Dragon Lady: Recover!"
+			$Sprite2D.modulate = Color.WHITE
+		_:
+			attack_state = 0
+			attack_clock = 0.30 if boss_phase == 1 else (0.24 if boss_phase == 2 else 0.18)
+			vulnerable = true
+			boss_sweep_warning.visible = false
+			$Name.text = "Dragon Lady"
+			$Sprite2D.modulate = Color.WHITE
+
+func _update_boss_movement(delta: float) -> void:
+	if not boss:
+		return
+	var player_direction := direction
+	if is_instance_valid(_player):
+		player_direction = signf(_player.global_position.x - global_position.x)
+		if player_direction != 0.0:
+			direction = player_direction
+	match attack_state:
+		0:
+			if boss_phase == 1:
+				velocity.x = 0.0
+			else:
+				var move_speed := 55.0 if boss_phase == 2 else 85.0
+				if absf(global_position.x - boss_home_x) > 260.0:
+					direction *= -1.0
+				velocity.x = direction * move_speed
+		1:
+			velocity.x = 0.0
+		2:
+			velocity.x = boss_attack_direction * 260.0 if boss_phase == 3 else 0.0
+		3:
+			velocity.x = move_toward(velocity.x, 0.0, 900.0 * delta)
+		_:
+			velocity.x = 0.0
+	$Sprite2D.flip_h = direction < 0.0
+
+func take_hit() -> void:
+	if _dead:
+		return
+	if boss and not vulnerable:
+		$Name.text = "Dragon Lady: Invulnerable!"
+		return
+	_dead = hp <= 1
+	var previous_phase := boss_phase
+	hp -= 1
+	if boss:
+		AudioManager.play_sfx("boss_hit")
+	elif hp <= 0:
+		AudioManager.play_sfx("enemy_defeat")
+	else:
+		AudioManager.play_sfx("enemy_hit")
+	if boss:
+		boss_phase = 3 if hp <= 3 else (2 if hp <= 6 else 1)
+		if boss_phase != previous_phase:
+			attack_state = 0
+			attack_clock = 0.12
+			vulnerable = true
+			boss_spawned_phase3 = false
+			boss_sweep_warning.visible = false
+			$Name.text = "Dragon Lady: Phase!"
+	_update_health_pips()
+	$Sprite2D.modulate = Color(1.0, 0.62, 0.62)
+	hit_flash_time = 0.12
+	health_changed.emit(hp)
+	if hp <= 0:
+		_remove_ambush_warning()
+		defeated.emit()
+		queue_free()
+
+func kill() -> void:
+	if _dead:
+		return
+	_dead = true
+	hp = 0
+	_update_health_pips()
+	_remove_ambush_warning()
+	health_changed.emit(hp)
+	defeated.emit()
+	queue_free()
+
+func _on_contact_body_entered(body: Node2D) -> void:
+	if body.is_in_group("player"):
+		var player_above_enemy := body.global_position.y < global_position.y - 32.0
+		if not boss and hp < 5 and player_above_enemy:
+			take_hit()
+			body.bounce_from_enemy()
+		else:
+			body.hurt(global_position)
