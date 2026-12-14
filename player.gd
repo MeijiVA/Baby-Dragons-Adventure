@@ -16,13 +16,16 @@ const SHOOT_ANIMATION_DURATION := 0.36
 const SHOOT_FRAME_DURATION := 0.06
 const WALK_FRAME_COUNT := 8
 const WALK_STRIDE_LENGTH := 128.0
-const DASH_DURATION := 0.30
+const DASH_DURATION := 0.42
 const DASH_FRAME_DURATION := 0.05
 const DASH_SPRITE_SCALE := 0.92
 const DASH_COOLDOWN := 0.85
 const DASH_ACCELERATION_DURATION := 0.08
-const DASH_RECOVERY_DURATION := 0.07
-const DASH_SPEED := 420.0
+const DASH_RECOVERY_DURATION := 0.10
+const DASH_SPEED := 460.0
+const BOOT_SPEED := 220.0
+const BOOT_JUMP_VELOCITY := -715.0
+const NORMAL_COLLISION_MASK := 13
 const MILK_BURST_CHARGE_TIME := 0.65
 const MELEE_COOLDOWN := 0.55
 const IDLE_SPRITE_SCALE := 1.026
@@ -62,6 +65,7 @@ var knockback_time := 0.0
 var drop_down_time := 0.0
 var melee_cooldown := 0.0
 var melee_area: Area2D
+var melee_indicator: Line2D
 var debug_flight := false
 var debug_invulnerable := false
 @onready var sprite: Sprite2D = $Sprite2D
@@ -103,9 +107,23 @@ func _create_melee_area() -> void:
 	melee_area.monitoring = false
 	var collision := CollisionShape2D.new()
 	var shape := RectangleShape2D.new()
-	shape.size = Vector2(118.0, 96.0)
+	shape.size = Vector2(164.0, 118.0)
 	collision.shape = shape
 	melee_area.add_child(collision)
+	melee_indicator = Line2D.new()
+	melee_indicator.name = "MeleeIndicator"
+	melee_indicator.points = PackedVector2Array([
+		Vector2(-82.0, -59.0),
+		Vector2(82.0, -59.0),
+		Vector2(82.0, 59.0),
+		Vector2(-82.0, 59.0),
+		Vector2(-82.0, -59.0)
+	])
+	melee_indicator.width = 3.0
+	melee_indicator.default_color = Color(1.0, 0.18, 0.08, 0.88)
+	melee_indicator.visible = false
+	melee_indicator.z_index = 4
+	melee_area.add_child(melee_indicator)
 	add_child(melee_area)
 
 func _physics_process(delta: float) -> void:
@@ -118,9 +136,9 @@ func _physics_process(delta: float) -> void:
 	knockback_time = maxf(0.0, knockback_time - delta)
 	drop_down_time = maxf(0.0, drop_down_time - delta)
 	if drop_down_time > 0.0:
-		collision_mask = 0
+		collision_mask = 8
 	elif not debug_flight:
-		collision_mask = 1
+		collision_mask = NORMAL_COLLISION_MASK
 	if shoot_animation_active:
 		shoot_animation_clock += delta
 		if shoot_animation_clock >= SHOOT_ANIMATION_DURATION:
@@ -136,19 +154,27 @@ func _physics_process(delta: float) -> void:
 	if charging_shot:
 		shot_charge += delta
 	if shoot_released and charging_shot:
-		fire(shot_charge >= MILK_BURST_CHARGE_TIME)
+		fire(
+			shot_charge >= MILK_BURST_CHARGE_TIME
+			and GameState.milk >= 3
+		)
 		charging_shot = false
 	var drop_down_down := Input.is_action_pressed("drop_down")
 	var drop_down_pressed := drop_down_down and not drop_down_was_down
 	drop_down_was_down = drop_down_down
 	if drop_down_pressed and is_on_floor():
-		collision_mask = 0
+		collision_mask = 8
 		drop_down_time = 0.45
 		velocity.y = 180.0
 	if debug_flight:
 		_update_debug_flight(delta)
 		return
 	var axis := Input.get_axis("move_left", "move_right")
+	var current_speed := (
+		BOOT_SPEED
+		if GameState.boots_purchased and Input.is_action_pressed("run")
+		else SPEED
+	)
 	if absf(axis) > 0.05 and not dash_active:
 		facing = 1 if axis > 0 else -1
 		sprite.flip_h = facing < 0
@@ -165,7 +191,7 @@ func _physics_process(delta: float) -> void:
 		dash_clock += delta
 		if dash_clock >= DASH_DURATION:
 			dash_active = false
-			velocity.x = dash_direction * SPEED
+			velocity.x = dash_direction * current_speed
 		else:
 			var target_velocity := dash_direction * DASH_SPEED
 			if dash_clock < DASH_ACCELERATION_DURATION:
@@ -175,13 +201,13 @@ func _physics_process(delta: float) -> void:
 			elif dash_clock > DASH_DURATION - DASH_RECOVERY_DURATION:
 				var recovery_progress := clampf((dash_clock - (DASH_DURATION - DASH_RECOVERY_DURATION)) / DASH_RECOVERY_DURATION, 0.0, 1.0)
 				recovery_progress = recovery_progress * recovery_progress * (3.0 - 2.0 * recovery_progress)
-				velocity.x = lerpf(target_velocity, dash_direction * SPEED, recovery_progress)
+				velocity.x = lerpf(target_velocity, dash_direction * current_speed, recovery_progress)
 			else:
 				velocity.x = target_velocity
 	elif knockback_time > 0.0:
 		velocity.x = move_toward(velocity.x, 0.0, GROUND_FRICTION * 0.35 * delta)
 	else:
-		velocity.x = move_toward(velocity.x, axis * SPEED, GROUND_ACCELERATION * delta) if absf(axis) > 0.05 else move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
+		velocity.x = move_toward(velocity.x, axis * current_speed, GROUND_ACCELERATION * delta) if absf(axis) > 0.05 else move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
 	if not is_on_floor():
 		velocity.y += GRAVITY * delta
 	var jump_down := Input.is_action_pressed("jump")
@@ -194,10 +220,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		coyote_time = maxf(0.0, coyote_time - delta)
 	if jump_buffer_time > 0.0 and coyote_time > 0.0:
-		velocity.y = JUMP_VELOCITY
+		velocity.y = BOOT_JUMP_VELOCITY if GameState.boots_purchased else JUMP_VELOCITY
 		jump_buffer_time = 0.0
 		coyote_time = 0.0
 		AudioManager.play_sfx("jump")
+		_spawn_dust(global_position + Vector2(0.0, 46.0))
 	if not jump_down and jump_was_down and velocity.y < 0.0:
 		# Releasing Z during ascent produces a controllable short hop.
 		velocity.y *= 0.5
@@ -208,7 +235,10 @@ func _physics_process(delta: float) -> void:
 	if melee_pressed and melee_cooldown <= 0.0:
 		perform_melee()
 	var previous_x := global_position.x
+	var floor_before_move := is_on_floor()
 	move_and_slide()
+	if not floor_before_move and is_on_floor():
+		_spawn_dust(global_position + Vector2(0.0, 46.0))
 	if is_on_floor():
 		walk_distance += absf(global_position.x - previous_x)
 	update_animation(delta)
@@ -216,9 +246,10 @@ func _physics_process(delta: float) -> void:
 		hit_by_hazard(Vector2.ZERO, true)
 
 func fire(burst: bool = false) -> void:
-	if shot_wait > 0 or GameState.milk <= 0:
+	var milk_cost := 3 if burst else 1
+	if shot_wait > 0 or GameState.milk < milk_cost:
 		return
-	GameState.milk -= 1
+	GameState.milk -= milk_cost
 	shot_wait = 0.42
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
@@ -227,8 +258,8 @@ func fire(burst: bool = false) -> void:
 	projectile.global_position = global_position + Vector2(48 * facing, -54)
 	projectile.direction = facing
 	projectile.burst = burst
-	projectile.damage = 1
-	projectile.speed = 920.0 if burst else 640.0
+	projectile.damage = 2 if burst else 1
+	projectile.speed = 1200.0 if burst else 640.0
 	shot_charge = 0.0
 	AudioManager.play_sfx("shoot")
 	changed.emit()
@@ -239,20 +270,23 @@ func perform_melee() -> void:
 	shoot_animation_clock = 0.0
 	melee_area.position = Vector2(74.0 * facing, -64.0)
 	melee_area.monitoring = true
+	melee_indicator.visible = true
 	await get_tree().physics_frame
-	for body in melee_area.get_overlapping_bodies():
-		if body.has_method("take_hit"):
-			var is_boss: bool = body.get("boss") == true
+	for area in melee_area.get_overlapping_areas():
+		if area.has_method("take_hit"):
+			var enemy := area.get_parent()
+			var is_boss: bool = enemy.get("boss") == true
 			var boss_tired: bool = (
-				body.get("boss_tired") == true if is_boss else false
+				enemy.get("boss_tired") == true if is_boss else false
 			)
-			body.take_hit(2 if boss_tired else 1)
+			area.take_hit(2 if boss_tired else 1)
 	melee_area.monitoring = false
+	melee_indicator.visible = false
 
 func set_debug_flight(enabled: bool) -> void:
 	debug_flight = enabled
 	collision_layer = 0 if enabled else 1
-	collision_mask = 0 if enabled else 1
+	collision_mask = 0 if enabled else NORMAL_COLLISION_MASK
 	velocity = Vector2.ZERO
 
 func set_debug_invulnerable(enabled: bool) -> void:
@@ -317,9 +351,23 @@ func _register_damage() -> void:
 	AudioManager.play_sfx("hurt")
 	invulnerable = 1.25
 	hurt_flash = 0.3
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
+		current_scene.combat_feedback(
+			global_position,
+			0.16,
+			Color(1.0, 0.18, 0.08, 1.0),
+			8
+		)
 	if GameState.hearts <= 0:
 		defeated.emit()
 	changed.emit()
+
+
+func _spawn_dust(position: Vector2) -> void:
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("spawn_dust"):
+		current_scene.spawn_dust(position)
 
 func update_animation(delta: float) -> void:
 	var next_state := "idle"
@@ -369,7 +417,11 @@ func update_animation(delta: float) -> void:
 
 	var frames: Array = _animation_frames[animation_state]
 	sprite.texture = frames[frame_index]
-	sprite.modulate.a = 0.45 if invulnerable > 0.0 and int(invulnerable * 12.0) % 2 == 0 else 1.0
+	sprite.modulate.a = (
+		1.0
+		if GameSettings.reduced_flash
+		else (0.45 if invulnerable > 0.0 and int(invulnerable * 12.0) % 2 == 0 else 1.0)
+	)
 	var anchor: Vector2 = offsets[frame_index]
 	# Mirror the small per-frame centering correction along with the character.
 	sprite.offset = Vector2(anchor.x * facing, anchor.y)

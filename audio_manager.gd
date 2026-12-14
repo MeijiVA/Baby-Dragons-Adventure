@@ -109,6 +109,9 @@ func play_sfx(sound_name: String) -> void:
 		"boss_defeat":
 			play_tone(260.0, 0.16, 0.16, 0, 520.0)
 			play_tone(520.0, 0.20, 0.13, 0, 780.0)
+		"boss_intro":
+			play_tone(130.0, 0.18, 0.16, 2, 92.0)
+			play_tone(196.0, 0.24, 0.12, 0, 260.0)
 		"checkpoint":
 			play_tone(660.0, 0.10, 0.10, 0)
 			play_tone(880.0, 0.14, 0.10, 0)

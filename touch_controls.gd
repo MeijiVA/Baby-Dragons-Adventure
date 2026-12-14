@@ -1,24 +1,26 @@
 extends CanvasLayer
 
-const BUTTON_SIZE := 96.0
+const BASE_BUTTON_SIZE := 96.0
 
 
 func _ready() -> void:
 	visible = OS.has_feature("android") or DisplayServer.is_touchscreen_available()
 	if not visible:
 		return
+	var button_size := BASE_BUTTON_SIZE * GameSettings.touch_sensitivity
 	var visible_rect := get_viewport().get_visible_rect()
 	var left := visible_rect.position.x + 24.0
-	var bottom := visible_rect.position.y + visible_rect.size.y - BUTTON_SIZE - 24.0
-	var right := visible_rect.position.x + visible_rect.size.x - BUTTON_SIZE - 24.0
+	var bottom := visible_rect.position.y + visible_rect.size.y - button_size - 24.0
+	var right := visible_rect.position.x + visible_rect.size.x - button_size - 24.0
 	_create_action_button("move_left", "←", Vector2(left, bottom))
-	_create_action_button("move_right", "→", Vector2(left + BUTTON_SIZE + 12.0, bottom))
+	_create_action_button("move_right", "→", Vector2(left + button_size + 12.0, bottom))
 	_create_action_button("jump", "Jump", Vector2(right - 252.0, bottom))
+	_create_action_button("run", "Run", Vector2(right - 252.0, bottom - button_size - 12.0))
 	_create_action_button("shoot", "Milk", Vector2(right - 144.0, bottom))
 	_create_action_button("dash", "Dash", Vector2(right, bottom))
-	_create_action_button("interact", "C", Vector2(right - 144.0, bottom - BUTTON_SIZE - 12.0))
-	_create_action_button("drop_down", "Down", Vector2(right - 252.0, bottom - BUTTON_SIZE - 12.0))
-	_create_action_button("melee", "Hit", Vector2(right - 144.0, bottom - BUTTON_SIZE * 2.0 - 24.0))
+	_create_action_button("interact", "E", Vector2(right - 144.0, bottom - button_size - 12.0))
+	_create_action_button("drop_down", "Down", Vector2(right - 252.0, bottom - button_size * 2.0 - 24.0))
+	_create_action_button("melee", "Hit", Vector2(right - 144.0, bottom - button_size * 2.0 - 24.0))
 	_create_pause_button(Vector2(right, 24.0))
 
 
@@ -26,7 +28,7 @@ func _create_action_button(action: String, label: String, position: Vector2) -> 
 	var button := Button.new()
 	button.text = label
 	button.position = position
-	button.size = Vector2(BUTTON_SIZE, BUTTON_SIZE)
+	button.size = Vector2(BASE_BUTTON_SIZE * GameSettings.touch_sensitivity, BASE_BUTTON_SIZE * GameSettings.touch_sensitivity)
 	button.modulate.a = 0.72
 	button.focus_mode = Control.FOCUS_NONE
 	button.button_down.connect(_on_action_pressed.bind(action))
@@ -38,7 +40,7 @@ func _create_pause_button(position: Vector2) -> void:
 	var button := Button.new()
 	button.text = "Pause"
 	button.position = position
-	button.size = Vector2(BUTTON_SIZE, 64.0)
+	button.size = Vector2(BASE_BUTTON_SIZE * GameSettings.touch_sensitivity, 64.0)
 	button.modulate.a = 0.72
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(_on_pause_pressed)

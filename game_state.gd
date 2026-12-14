@@ -5,21 +5,33 @@ const SAVE_SECTION := "progress"
 
 var level := 1
 var hearts := 3
+var lives := 3
 var milk := 50
 var coins := 0
+var boots_purchased := false
+var boots_cost := 8
+var tutorial_seen := false
 var checkpoint := 1
 var checkpoint_position := 110.0
 var paused := false
+var story_flags: Dictionary = {}
+var quest_state: Dictionary = {}
 
 func reset_game() -> void:
 	clear_save()
 	level = 1
 	hearts = 3
+	lives = 3
 	milk = 50
 	coins = 0
+	boots_purchased = false
+	boots_cost = 8
+	tutorial_seen = false
 	checkpoint = 1
 	checkpoint_position = 110.0
 	paused = false
+	story_flags.clear()
+	quest_state.clear()
 
 func refill() -> bool:
 	if coins < 2 or milk >= 50:
@@ -28,6 +40,40 @@ func refill() -> bool:
 	milk = 50
 	return true
 
+func buy_boots() -> bool:
+	if boots_purchased or coins < boots_cost:
+		return false
+	coins -= boots_cost
+	boots_purchased = true
+	return true
+
+func consume_life() -> bool:
+	if lives > 1:
+		lives -= 1
+		hearts = 3
+		return true
+	lives = 0
+	hearts = 3
+	boots_purchased = false
+	boots_cost = 4
+	return false
+
+
+func set_story_flag(flag: StringName) -> void:
+	story_flags[str(flag)] = true
+
+
+func has_story_flag(flag: StringName) -> bool:
+	return bool(story_flags.get(str(flag), false))
+
+
+func complete_quest(quest_id: StringName) -> void:
+	quest_state[str(quest_id)] = true
+
+
+func is_quest_complete(quest_id: StringName) -> bool:
+	return bool(quest_state.get(str(quest_id), false))
+
 func save_progress() -> bool:
 	var config := ConfigFile.new()
 	config.set_value(SAVE_SECTION, "level", level)
@@ -35,6 +81,12 @@ func save_progress() -> bool:
 	config.set_value(SAVE_SECTION, "checkpoint_position", checkpoint_position)
 	config.set_value(SAVE_SECTION, "milk", milk)
 	config.set_value(SAVE_SECTION, "coins", coins)
+	config.set_value(SAVE_SECTION, "boots_purchased", boots_purchased)
+	config.set_value(SAVE_SECTION, "boots_cost", boots_cost)
+	config.set_value(SAVE_SECTION, "lives", lives)
+	config.set_value(SAVE_SECTION, "tutorial_seen", tutorial_seen)
+	config.set_value(SAVE_SECTION, "story_flags", story_flags)
+	config.set_value(SAVE_SECTION, "quest_state", quest_state)
 	var save_error := config.save(SAVE_PATH)
 	if save_error != OK:
 		push_error("Could not save progress: %s" % error_string(save_error))
@@ -53,6 +105,12 @@ func load_progress() -> bool:
 	checkpoint_position = maxf(float(config.get_value(SAVE_SECTION, "checkpoint_position", 110.0)), 110.0)
 	milk = clampi(int(config.get_value(SAVE_SECTION, "milk", 50)), 0, 50)
 	coins = maxi(int(config.get_value(SAVE_SECTION, "coins", 0)), 0)
+	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))
+	boots_cost = clampi(int(config.get_value(SAVE_SECTION, "boots_cost", 8)), 4, 8)
+	lives = clampi(int(config.get_value(SAVE_SECTION, "lives", 3)), 0, 3)
+	tutorial_seen = bool(config.get_value(SAVE_SECTION, "tutorial_seen", false))
+	story_flags = config.get_value(SAVE_SECTION, "story_flags", {}) as Dictionary
+	quest_state = config.get_value(SAVE_SECTION, "quest_state", {}) as Dictionary
 	hearts = 3
 	paused = false
 	return true

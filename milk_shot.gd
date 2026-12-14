@@ -11,11 +11,49 @@ var hit_limit := 1
 var hit_targets: Dictionary = {}
 
 func _ready() -> void:
-	hit_limit = 2 if burst else 1
+	hit_limit = 999 if burst else 1
 	if burst:
-		scale = Vector2(1.35, 1.35)
+		_configure_laser()
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
+	_add_hitbox_indicator()
+
+func _add_hitbox_indicator() -> void:
+	var indicator := Line2D.new()
+	indicator.name = "HitboxIndicator"
+	indicator.points = PackedVector2Array([
+		Vector2(-24.0, -24.0),
+		Vector2(24.0, -24.0),
+		Vector2(24.0, 24.0),
+		Vector2(-24.0, 24.0),
+		Vector2(-24.0, -24.0)
+	])
+	indicator.width = 2.0
+	indicator.default_color = Color(1.0, 0.18, 0.08, 0.9)
+	indicator.z_index = 4
+	add_child(indicator)
+
+func _configure_laser() -> void:
+	var sprite := get_node_or_null("Sprite2D") as Sprite2D
+	if sprite:
+		sprite.visible = false
+	var collision := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if collision:
+		var laser_shape := RectangleShape2D.new()
+		laser_shape.size = Vector2(420.0, 24.0)
+		collision.shape = laser_shape
+	var laser := Line2D.new()
+	laser.name = "LaserLine"
+	laser.points = PackedVector2Array([
+		Vector2(-210.0, 0.0),
+		Vector2(210.0, 0.0)
+	])
+	laser.width = 14.0
+	laser.default_color = Color(0.25, 0.92, 1.0, 1.0)
+	laser.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	laser.end_cap_mode = Line2D.LINE_CAP_ROUND
+	laser.z_index = 2
+	add_child(laser)
 
 func _physics_process(delta: float) -> void:
 	if GameState.paused:

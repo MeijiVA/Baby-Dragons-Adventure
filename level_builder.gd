@@ -19,27 +19,90 @@ func setup(owner: Node2D) -> void:
 
 
 func build_platform_route(end_x: float) -> void:
-	var set_piece_sections := [
-		int(float(end_x) / 1440.0 * 0.25),
-		int(float(end_x) / 1440.0 * 0.50),
-		int(float(end_x) / 1440.0 * 0.75)
-	]
-	var x := 0.0
-	var section := 0
-	while x < end_x + 700:
-		var width := 1440.0
-		var height_y: float = route_surface_y(x + width * 0.5)
-		var ground_tint := _ground_tint()
-		add_platform(x + width * 0.5, height_y, width, 144.0, ground_tint)
-		if section % 2 == 1:
-			add_platform(x + 720.0, height_y - 70.0, 440.0, 64.0, ground_tint)
-		if section in set_piece_sections:
-			_add_authored_set_piece(set_piece_sections.find(section), x, height_y)
-		var obstacle_interval := 3 if GameState.level < 3 else (2 if GameState.level == 3 else 4)
-		if section % obstacle_interval == 2:
-			add_route_obstacle(x + 940.0, height_y)
-		x += 1440.0
-		section += 1
+	var profile := _terrain_profile(end_x)
+	for segment in profile:
+		var start_x: float = float(segment["start_x"])
+		var segment_end_x: float = float(segment["end_x"])
+		var top_y: float = float(segment["top_y"])
+		add_platform(
+			(start_x + segment_end_x) * 0.5,
+			top_y,
+			segment_end_x - start_x,
+			180.0,
+			_ground_tint()
+		)
+	add_terrain_block(3000.0, 554.0, 180.0, 96.0)
+	add_terrain_block(7200.0, 490.0, 220.0, 160.0)
+	add_terrain_block(11800.0, 500.0, 180.0, 240.0)
+	add_bridge(4800.0, 500.0, 520.0)
+	var set_piece_positions: Array[float] = []
+	match GameState.level:
+		1, 3:
+			set_piece_positions = [5500.0, 10000.0, 14500.0]
+		2:
+			set_piece_positions = [5500.0, 12000.0, 18000.0]
+		4:
+			set_piece_positions = [2200.0, 5000.0]
+	for piece_index in range(set_piece_positions.size()):
+		_add_authored_set_piece(
+			piece_index % 3,
+			set_piece_positions[piece_index],
+			route_surface_y(set_piece_positions[piece_index])
+		)
+
+
+func add_terrain_block(
+	center_x: float,
+	top_y: float,
+	width: float,
+	height: float
+) -> StaticBody2D:
+	var body := StaticBody2D.new()
+	body.collision_layer = 4
+	body.collision_mask = 0
+	body.position = Vector2(center_x, top_y + height * 0.5)
+	var collision := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(width, height)
+	collision.shape = shape
+	body.add_child(collision)
+	var visual := ColorRect.new()
+	visual.position = Vector2(-width * 0.5, -height * 0.5)
+	visual.size = Vector2(width, height)
+	visual.color = Color(0.30, 0.25, 0.20, 1.0)
+	body.add_child(visual)
+	add_child(body)
+	return body
+
+
+func add_bridge(center_x: float, top_y: float, width: float) -> StaticBody2D:
+	var bridge := add_terrain_block(center_x, top_y, width, 42.0)
+	var trigger := Area2D.new()
+	trigger.position = Vector2(center_x, top_y - 90.0)
+	trigger.collision_layer = 0
+	trigger.collision_mask = 1
+	var collision := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(width * 0.8, 120.0)
+	collision.shape = shape
+	trigger.add_child(collision)
+	trigger.body_entered.connect(_on_bridge_trigger.bind(trigger))
+	add_child(trigger)
+	return bridge
+
+
+func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
+	if not body.is_in_group("player"):
+		return
+	trigger.monitoring = false
+	gameplay.spawn_enemy(
+		Vector2(trigger.position.x, FLAT_GROUND_Y - 360.0),
+		3,
+		false,
+		2,
+		false,
+		false
+	)
 
 
 func _add_authored_set_piece(piece_index: int, x: float, surface_y: float) -> void:
@@ -48,20 +111,20 @@ func _add_authored_set_piece(piece_index: int, x: float, surface_y: float) -> vo
 		0:
 			add_platform(x + 360.0, surface_y - 150.0, 220.0, 64.0, ground_tint)
 			add_moving_platform(
-				x + 760.0,
+				x + 740.0,
 				surface_y - 112.0,
 				180.0,
 				40.0,
 				ground_tint,
 				Vector2(0.0, -1.0),
-				66.0,
+				36.0,
 				2.6,
 				0.2
 			)
 			add_route_obstacle(x + 1140.0, surface_y)
 		1:
 			add_platform(x + 280.0, surface_y - 100.0, 200.0, 64.0, ground_tint)
-			add_platform(x + 660.0, surface_y - 170.0, 220.0, 64.0, ground_tint)
+			add_platform(x + 660.0, surface_y - 150.0, 220.0, 64.0, ground_tint)
 			add_moving_platform(
 				x + 1040.0,
 				surface_y - 125.0,
@@ -69,7 +132,7 @@ func _add_authored_set_piece(piece_index: int, x: float, surface_y: float) -> vo
 				40.0,
 				ground_tint,
 				Vector2(0.0, -1.0),
-				72.0,
+				36.0,
 				2.8,
 				0.8
 			)
@@ -81,26 +144,74 @@ func _add_authored_set_piece(piece_index: int, x: float, surface_y: float) -> vo
 				40.0,
 				ground_tint,
 				Vector2(0.0, -1.0),
-				58.0,
+				36.0,
 				2.4,
 				1.4
 			)
 			add_moving_platform(
-				x + 760.0,
+				x + 680.0,
 				surface_y - 155.0,
 				180.0,
 				40.0,
 				ground_tint,
 				Vector2(0.0, -1.0),
-				82.0,
+				24.0,
 				3.0,
 				2.1
 			)
-			add_platform(x + 1120.0, surface_y - 95.0, 220.0, 64.0, ground_tint)
+			add_platform(x + 980.0, surface_y - 95.0, 220.0, 64.0, ground_tint)
 
 
-func route_surface_y(_world_x: float) -> float:
+func route_surface_y(world_x: float) -> float:
+	for segment in _terrain_profile():
+		var start_x: float = float(segment["start_x"])
+		var segment_end_x: float = float(segment["end_x"])
+		if world_x >= start_x and world_x < segment_end_x:
+			return float(segment["top_y"])
 	return FLAT_GROUND_Y
+
+
+func _terrain_profile(level_length: float = 0.0) -> Array[Dictionary]:
+	var route_end: float = (
+		level_length
+		if level_length > 0.0
+		else [0.0, 18000.0, 24000.0, 18000.0, 8000.0][GameState.level]
+	)
+	var profile: Array[Dictionary] = []
+	match GameState.level:
+		1:
+			profile.append({"start_x": 0.0, "end_x": 3000.0, "top_y": 650.0})
+			profile.append({"start_x": 3000.0, "end_x": 5200.0, "top_y": 610.0})
+			profile.append({"start_x": 5200.0, "end_x": 7600.0, "top_y": 570.0})
+			profile.append({"start_x": 7600.0, "end_x": 9800.0, "top_y": 610.0})
+			profile.append({"start_x": 9800.0, "end_x": 12000.0, "top_y": 650.0})
+			profile.append({"start_x": 12000.0, "end_x": 14500.0, "top_y": 610.0})
+			profile.append({"start_x": 14500.0, "end_x": route_end, "top_y": 650.0})
+		2:
+			profile.append({"start_x": 0.0, "end_x": 2400.0, "top_y": 650.0})
+			profile.append({"start_x": 2400.0, "end_x": 5200.0, "top_y": 610.0})
+			profile.append({"start_x": 5200.0, "end_x": 7600.0, "top_y": 570.0})
+			profile.append({"start_x": 7600.0, "end_x": 10200.0, "top_y": 620.0})
+			profile.append({"start_x": 10200.0, "end_x": 12800.0, "top_y": 590.0})
+			profile.append({"start_x": 12800.0, "end_x": 15600.0, "top_y": 630.0})
+			profile.append({"start_x": 15600.0, "end_x": 18500.0, "top_y": 590.0})
+			profile.append({"start_x": 18500.0, "end_x": 21000.0, "top_y": 620.0})
+			profile.append({"start_x": 21000.0, "end_x": route_end, "top_y": 650.0})
+		3:
+			profile.append({"start_x": 0.0, "end_x": 3200.0, "top_y": 650.0})
+			profile.append({"start_x": 3200.0, "end_x": 5600.0, "top_y": 610.0})
+			profile.append({"start_x": 5600.0, "end_x": 8200.0, "top_y": 570.0})
+			profile.append({"start_x": 8200.0, "end_x": 10800.0, "top_y": 620.0})
+			profile.append({"start_x": 10800.0, "end_x": 13400.0, "top_y": 590.0})
+			profile.append({"start_x": 13400.0, "end_x": 16200.0, "top_y": 620.0})
+			profile.append({"start_x": 16200.0, "end_x": route_end, "top_y": 650.0})
+		4:
+			profile.append({"start_x": 0.0, "end_x": 1800.0, "top_y": 650.0})
+			profile.append({"start_x": 1800.0, "end_x": 3300.0, "top_y": 610.0})
+			profile.append({"start_x": 3300.0, "end_x": 5000.0, "top_y": 590.0})
+			profile.append({"start_x": 5000.0, "end_x": 6500.0, "top_y": 620.0})
+			profile.append({"start_x": 6500.0, "end_x": route_end, "top_y": 650.0})
+	return profile
 
 
 func add_platform(
@@ -111,6 +222,8 @@ func add_platform(
 	tint: Color
 ) -> StaticBody2D:
 	var body := StaticBody2D.new()
+	body.collision_layer = 8
+	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
 	var collision := CollisionShape2D.new()
 	var shape := RectangleShape2D.new()
@@ -136,6 +249,8 @@ func add_one_way_platform(
 	tint: Color
 ) -> StaticBody2D:
 	var body := StaticBody2D.new()
+	body.collision_layer = 4
+	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
 	var collision := CollisionShape2D.new()
 	var shape := RectangleShape2D.new()
@@ -161,6 +276,8 @@ func add_moving_platform(
 	phase: float
 ) -> AnimatableBody2D:
 	var platform = AnimatableBody2D.new()
+	platform.collision_layer = 4
+	platform.collision_mask = 0
 	platform.set_script(MOVING_PLATFORM_SCRIPT)
 	platform.position = Vector2(center_x, top_y + height * 0.5)
 	platform.sync_to_physics = true

@@ -10,11 +10,12 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 
 - Left / Right arrows: move (defaults)
 - Down: drop through a one-way boss-arena platform (default)
-- Z: jump (default)
-- X: fire milk; hold and release for a stronger Milk Burst (default)
-- V: melee attack (default)
-- Left Shift: dash (default; direction locks at activation)
-- C: interact with Ate MJ or release Daddy Dragon (default)
+- Up / Space: jump; hold longer for a higher jump (default)
+- Left Shift: run when Wind Boots are owned (default)
+- X: fire milk; hold and release for a piercing two-damage Milk Laser (default)
+- Z: melee attack (default)
+- C: dash (default; direction locks at activation)
+- E: interact with Ate MJ or release Daddy Dragon (default)
 - Escape: pause (default)
 - Android/touch screens: on-screen movement, jump, milk, dash, interact, and pause controls appear automatically.
 - Main menu > Controls: rebind keyboard actions; Backspace cancels a capture and Reset Defaults restores the defaults.
@@ -28,6 +29,9 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 - Player movement, jumping, directional milk projectiles, and idle, walk, jump, and hurt sprite-sheet frames.
 - Persisted, rebindable keyboard controls for movement, jump, milk, dash, interaction, and pause.
 - Persistent Continue/Start selection, with level, milk, and coin progress saved across sessions.
+- Settings menu for master volume, fullscreen, and touch-button size.
+- First-run tutorial panel explaining movement, combat, dash, interact, and drop-through.
+- Objective HUD for each stage.
 - Procedural jump, shot, coin, stomp, damage, defeat, checkpoint, shop, and level audio without external audio files.
 - F1 debug mode for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
@@ -35,6 +39,8 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 - Three hearts, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
 - Fifty shots per bottle; milk and hearts are separate.
 - Collectible coins and an Ate MJ shop prompt where a two-coin purchase refills the bottle to 50 shots.
+- Ate MJ also sells Wind Boots for 8 Dragon Coins. Boots increase sprint speed and jump height.
+- Milk Laser pierces through enemies and deals 2 damage without adding a new art texture.
 - Five three-hit spiders in Stage 1; ten five-hit larger spiders in Stage 2.
 - The four in-game spider variants have six-frame walking animations. Larger spiders telegraph, lunge, and recover using a four-pose animation while keeping the existing contact-damage rules. The small purple spider is not used.
 - In Godot debug builds, Stage 1 places labeled samples of the four in-game spider variants near the start. These use normal AI and combat but do not count toward the five story spiders.

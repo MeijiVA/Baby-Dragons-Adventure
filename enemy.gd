@@ -26,25 +26,20 @@ enum AmbushState { NONE, TELEGRAPH, DROP, RECOVER }
 
 const GRAVITY := 1100.0
 const SPIDER_JUMP := -390.0
-const LUNGE_TRIGGER_MIN := 120.0
-const LUNGE_TRIGGER_MAX := 200.0
 const LUNGE_TELEGRAPH_TIME := 0.40
-const LUNGE_ACTIVE_TIME := 0.55
+const LUNGE_ACTIVE_TIME := 0.70
 const LUNGE_RECOVERY_TIME := 0.55
-const LUNGE_COOLDOWN_TIME := 1.15
-const LUNGE_SPEED := 420.0
-const LUNGE_JUMP_VELOCITY := -720.0
-const CHARGER_TRIGGER_MIN := 190.0
-const CHARGER_TRIGGER_MAX := 420.0
+const LUNGE_COOLDOWN_TIME := 1.60
+const LUNGE_SPEED := 520.0
+const LUNGE_JUMP_VELOCITY := -780.0
 const CHARGER_TELEGRAPH_TIME := 0.55
 const CHARGER_SPEED := 420.0
 const CHARGER_DURATION := 1.25
-const CHARGER_TIRED_TIME := 1.10
-const CHARGER_COOLDOWN_TIME := 1.30
-const AMBUSH_TRIGGER_RANGE := 260.0
+const CHARGER_TIRED_TIME := 0.70
+const CHARGER_COOLDOWN_TIME := 1.40
 const AMBUSH_TELEGRAPH_TIME := 0.65
 const AMBUSH_RECOVER_TIME := 0.55
-const AMBUSH_COOLDOWN_TIME := 5.00
+const AMBUSH_COOLDOWN_TIME := 4.00
 const AMBUSH_FLEE_TIME := 1.25
 const WEB_SHOT_COOLDOWN_TIME := 2.60
 const BOSS_ARENA_HALF_WIDTH := 520.0
@@ -88,10 +83,15 @@ var ambush_state := AmbushState.NONE
 var ambush_timer := 0.0
 var ambush_cooldown := 0.65
 var ambush_flee_timer := 0.0
+var stomp_flee_time := 0.0
+var stomp_flee_direction := 1.0
+var ambush_hit_player := false
 var ambush_warning: Node2D
 var ambush_start_position := Vector2.ZERO
 var ambush_drop_position := Vector2.ZERO
 var web_shot_cooldown := 0.65
+var contact_knockback_time := 0.0
+var contact_knockback_direction := 1.0
 var hit_flash_time := 0.0
 var _dead := false
 var _role := SpiderRole.CHARGER
@@ -106,6 +106,7 @@ var _sprite_rest_rotation := 0.0
 var _base_spider_scale := Vector2.ONE
 var _player: CharacterBody2D
 var _foot_probe: RayCast2D
+var wall_climb_time := 0.0
 
 func _ready() -> void:
 	home_x = global_position.x
@@ -114,7 +115,7 @@ func _ready() -> void:
 	_foot_probe.name = "FootProbe"
 	_foot_probe.position = Vector2(44.0, 0.0)
 	_foot_probe.target_position = Vector2(0.0, 90.0)
-	_foot_probe.collision_mask = 1
+	_foot_probe.collision_mask = 8
 	_foot_probe.enabled = true
 	add_child(_foot_probe)
 	if boss:
@@ -151,12 +152,19 @@ func _ready() -> void:
 		_sprite_rest_rotation = $Sprite2D.rotation
 		_set_spider_animation("walk", 0)
 		_build_health_pips()
+		if _role == SpiderRole.AMBUSHER:
+			_start_ambush()
 	if boss:
 		_sprite_rest_position = $Sprite2D.position
 		_sprite_rest_rotation = $Sprite2D.rotation
 
 func _physics_process(delta: float) -> void:
 	if GameState.paused:
+		return
+	if stomp_flee_time > 0.0:
+		velocity.x = stomp_flee_direction * chase_speed * 1.35
+		velocity.y = 0.0
+		$ContactDamage.monitoring = false
 		return
 	var previous_x := global_position.x
 	if not is_on_floor():
@@ -168,6 +176,10 @@ func _physics_process(delta: float) -> void:
 	else:
 		_update_boss_movement(delta)
 	move_and_slide()
+	if not boss and is_on_wall() and wall_climb_time <= 0.0:
+		wall_climb_time = 0.45
+		velocity.y = SPIDER_JUMP * 1.7
+		velocity.x = direction * chase_speed * 0.7
 	if not boss:
 		_update_spider_walk(delta, absf(global_position.x - previous_x))
 
@@ -196,6 +208,12 @@ func _update_spider_ai(delta: float) -> void:
 		dx = _player.global_position.x - global_position.x
 		dy = _player.global_position.y - global_position.y
 	large_attack_cooldown = maxf(0.0, large_attack_cooldown - delta)
+	contact_knockback_time = maxf(0.0, contact_knockback_time - delta)
+	var was_stomp_fleeing := stomp_flee_time > 0.0
+	stomp_flee_time = maxf(0.0, stomp_flee_time - delta)
+	if was_stomp_fleeing and stomp_flee_time <= 0.0:
+		$ContactDamage.monitoring = true
+	wall_climb_time = maxf(0.0, wall_climb_time - delta)
 	charger_cooldown = maxf(0.0, charger_cooldown - delta)
 	ambush_cooldown = maxf(0.0, ambush_cooldown - delta)
 	web_shot_cooldown = maxf(0.0, web_shot_cooldown - delta)
@@ -206,8 +224,16 @@ func _update_spider_ai(delta: float) -> void:
 	if _role == SpiderRole.AMBUSHER and ambush_flee_timer > 0.0:
 		_update_ambush_flee(delta)
 		return
+	if contact_knockback_time > 0.0:
+		velocity.x = contact_knockback_direction * 90.0
+		velocity.y = -90.0
+		return
 	if _role == SpiderRole.AMBUSHER and ambush_state != AmbushState.NONE:
 		_update_ambush(delta)
+		return
+	if wall_climb_time > 0.0:
+		velocity.y = SPIDER_JUMP * 1.4
+		velocity.x = direction * chase_speed * 0.7
 		return
 	if _role == SpiderRole.CHARGER and charger_state != ChargerState.NONE:
 		_update_charger(delta)
@@ -215,51 +241,45 @@ func _update_spider_ai(delta: float) -> void:
 	if large_attack_state != LargeAttackState.NONE:
 		_update_large_spider_lunge(delta)
 		return
+	var player_in_proximity := (
+		is_instance_valid(_player)
+		and absf(dx) <= aggro_range
+		and absf(dy) <= 150.0
+	)
 	spider_state = (
 		SpiderState.CHASE
-		if absf(dx) <= aggro_range and absf(dy) <= 150.0
+		if player_in_proximity
 		else SpiderState.PATROL
 	)
-	if spider_state == SpiderState.CHASE:
-		if absf(dx) > 1.0:
-			direction = signf(dx)
+	if absf(dx) > 1.0:
+		direction = signf(dx)
+	if player_in_proximity:
 		if (
 			_role == SpiderRole.AMBUSHER
 			and is_on_floor()
-			and absf(dx) <= AMBUSH_TRIGGER_RANGE
-			and absf(dy) <= 180.0
 			and ambush_cooldown <= 0.0
 		):
 			_start_ambush()
 			return
 		if (
 			_role == SpiderRole.CHARGER
-			and is_on_floor()
-			and absf(dx) >= CHARGER_TRIGGER_MIN
-			and absf(dx) <= CHARGER_TRIGGER_MAX
-			and absf(dy) <= 90.0
 			and charger_cooldown <= 0.0
 		):
-			_start_charger(signf(dx))
+			_start_charger(direction)
 			return
 		if (
 			_role == SpiderRole.LUNGER
-			and is_on_floor()
-			and absf(dx) >= LUNGE_TRIGGER_MIN
-			and absf(dx) <= LUNGE_TRIGGER_MAX
-			and absf(dy) <= 90.0
 			and large_attack_cooldown <= 0.0
 		):
-			_start_large_spider_lunge(signf(dx))
+			_start_large_spider_lunge(direction)
 			return
 		if (
-			_role == SpiderRole.LUNGER
-			and absf(dx) <= 520.0
-			and absf(dy) <= 160.0
+			_role == SpiderRole.ARMORED
 			and web_shot_cooldown <= 0.0
 		):
-			_shoot_web(signf(dx))
+			_shoot_web(direction)
 			return
+	if spider_state == SpiderState.CHASE:
 		velocity.x = direction * chase_speed
 		_foot_probe.position.x = direction * 48.0
 		_foot_probe.force_raycast_update()
@@ -268,8 +288,9 @@ func _update_spider_ai(delta: float) -> void:
 		var player_below_ahead := dy > 60.0 and signf(dx) == direction
 		if is_on_floor() and is_on_wall():
 			if player_close_ahead:
-				direction *= -1.0
-				velocity.x = direction * chase_speed
+				wall_climb_time = 0.45
+				velocity.y = SPIDER_JUMP * 1.7
+				velocity.x = direction * chase_speed * 0.7
 			else:
 				velocity.y = SPIDER_JUMP * _jump_multiplier
 		elif is_on_floor() and edge_ahead and not player_below_ahead:
@@ -290,10 +311,12 @@ func _update_spider_ai(delta: float) -> void:
 
 func _shoot_web(toward_player: float) -> void:
 	web_shot_cooldown = WEB_SHOT_COOLDOWN_TIME
+	$Sprite2D.modulate = Color(0.35, 0.72, 1.0, 1.0)
+	hit_flash_time = 0.12
 	var projectile = WEB_SHOT.instantiate()
 	get_tree().current_scene.add_child(projectile)
 	projectile.global_position = global_position + Vector2(0.0, -30.0)
-	projectile.direction = Vector2(toward_player, 0.12).normalized()
+	projectile.direction = Vector2(toward_player, 0.0)
 	_update_spider_name("Web!")
 
 func _create_ambush_warning() -> void:
@@ -321,8 +344,9 @@ func _start_ambush() -> void:
 		ground_y = current_scene.route_surface_y(target_x)
 	ambush_state = AmbushState.TELEGRAPH
 	ambush_timer = AMBUSH_TELEGRAPH_TIME
-	ambush_start_position = global_position
-	ambush_drop_position = Vector2(target_x, ground_y - 360.0)
+	ambush_hit_player = false
+	ambush_start_position = Vector2(target_x, ground_y - 360.0)
+	ambush_drop_position = Vector2(target_x, ground_y)
 	global_position = ambush_start_position
 	velocity = Vector2.ZERO
 	$ContactDamage.monitoring = false
@@ -337,8 +361,10 @@ func _update_ambush(delta: float) -> void:
 		AmbushState.TELEGRAPH:
 			velocity = Vector2.ZERO
 			var progress := 1.0 - ambush_timer / AMBUSH_TELEGRAPH_TIME
-			var eased_progress := progress * progress * (3.0 - 2.0 * progress)
-			global_position = ambush_start_position.lerp(ambush_drop_position, eased_progress)
+			global_position = ambush_start_position + Vector2(
+				0.0,
+				sin(progress * TAU) * 8.0
+			)
 			$Sprite2D.position.y = _sprite_rest_position.y - sin(progress * PI) * 18.0
 			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
 			if is_instance_valid(ambush_warning):
@@ -346,10 +372,18 @@ func _update_ambush(delta: float) -> void:
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.DROP
 				ambush_timer = 0.0
+				global_position = ambush_start_position
 				$Sprite2D.position = _sprite_rest_position
 				$Sprite2D.rotation = _sprite_rest_rotation
 				_update_spider_name("Dropping!")
 		AmbushState.DROP:
+			if (
+				not ambush_hit_player
+				and is_instance_valid(_player)
+				and _player.global_position.distance_to(global_position) < 96.0
+			):
+				ambush_hit_player = true
+				_player.hurt(global_position)
 			if is_on_floor():
 				ambush_state = AmbushState.RECOVER
 				ambush_timer = AMBUSH_RECOVER_TIME
@@ -392,6 +426,7 @@ func _start_charger(toward_player: float) -> void:
 	charger_timer = CHARGER_TELEGRAPH_TIME
 	velocity.x = 0.0
 	$Sprite2D.flip_h = direction < 0.0
+	$Sprite2D.modulate = Color(1.0, 0.58, 0.22, 1.0)
 	_update_spider_name("Charging...")
 
 func _update_charger(delta: float) -> void:
@@ -417,6 +452,7 @@ func _update_charger(delta: float) -> void:
 				charger_state = ChargerState.NONE
 				charger_cooldown = CHARGER_COOLDOWN_TIME
 				velocity.x = 0.0
+				$Sprite2D.modulate = Color.WHITE
 				_update_spider_name("")
 
 func _start_large_spider_lunge(toward_player: float) -> void:
@@ -426,6 +462,7 @@ func _start_large_spider_lunge(toward_player: float) -> void:
 	large_attack_timer = LUNGE_TELEGRAPH_TIME
 	velocity.x = 0.0
 	$Sprite2D.flip_h = lunge_direction < 0.0
+	$Sprite2D.modulate = Color(1.0, 0.25, 0.18, 1.0)
 	_set_spider_animation("lunge", 0)
 	_update_spider_name("Lunge!")
 
@@ -456,6 +493,7 @@ func _update_large_spider_lunge(delta: float) -> void:
 				large_attack_state = LargeAttackState.NONE
 				large_attack_cooldown = LUNGE_COOLDOWN_TIME
 				velocity.x = 0.0
+				$Sprite2D.modulate = Color.WHITE
 				_set_spider_animation("walk", 0)
 				_update_spider_name("")
 
@@ -515,27 +553,27 @@ func _configure_spider_role() -> void:
 	match spider_variant:
 		1:
 			_role = SpiderRole.CHARGER
-			speed = 54.0
-			chase_speed = 112.0
+			speed = 72.0
+			chase_speed = 150.0
 			aggro_range = 640.0
 			patrol_range = 180.0
 		2:
 			_role = SpiderRole.AMBUSHER
-			speed = 34.0
-			chase_speed = 96.0
+			speed = 48.0
+			chase_speed = 135.0
 			aggro_range = 420.0
 			patrol_range = 130.0
 			_jump_multiplier = 1.55
 		3:
 			_role = SpiderRole.ARMORED
-			speed = 30.0
-			chase_speed = 70.0
+			speed = 42.0
+			chase_speed = 105.0
 			aggro_range = 470.0
 			patrol_range = 145.0
 		4:
 			_role = SpiderRole.LUNGER
-			speed = 38.0
-			chase_speed = 86.0
+			speed = 52.0
+			chase_speed = 140.0
 			aggro_range = 520.0
 			patrol_range = 155.0
 		_:
@@ -657,7 +695,7 @@ func _spawn_phase3_spiders() -> void:
 		return
 	current_scene.spawn_enemy(
 		Vector2(boss_home_x - 180.0, boss_arena_ground_y - 360.0),
-		3,
+		7,
 		false,
 		1,
 		false,
@@ -665,7 +703,7 @@ func _spawn_phase3_spiders() -> void:
 	)
 	current_scene.spawn_enemy(
 		Vector2(boss_home_x + 180.0, boss_arena_ground_y - 360.0),
-		3,
+		7,
 		false,
 		2,
 		false,
@@ -830,6 +868,15 @@ func take_hit(damage: int = 1) -> void:
 	_dead = hp <= accepted_damage
 	var previous_phase := boss_phase
 	hp -= accepted_damage
+	var defeated_enemy := hp <= 0
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
+		current_scene.combat_feedback(
+			global_position,
+			0.22 if defeated_enemy else (0.18 if boss else 0.10),
+			Color(1.0, 0.30, 0.12, 1.0),
+			18 if defeated_enemy else (14 if boss else 8)
+		)
 	if boss:
 		AudioManager.play_sfx("boss_hit")
 	elif hp <= 0:
@@ -847,7 +894,11 @@ func take_hit(damage: int = 1) -> void:
 			boss_sweep_warning.visible = false
 			$Name.text = "Dragon Lady: Phase!"
 	_update_health_pips()
-	$Sprite2D.modulate = Color(1.0, 0.62, 0.62)
+	$Sprite2D.modulate = (
+		Color.WHITE
+		if GameSettings.reduced_flash
+		else Color(1.0, 0.62, 0.62)
+	)
 	hit_flash_time = 0.12
 	health_changed.emit(hp)
 	if hp <= 0:
@@ -872,5 +923,18 @@ func _on_contact_body_entered(body: Node2D) -> void:
 		if not boss and hp < 5 and player_above_enemy:
 			take_hit()
 			body.bounce_from_enemy()
+			stomp_flee_time = 1.2
+			stomp_flee_direction = signf(global_position.x - body.global_position.x)
+			if stomp_flee_direction == 0.0:
+				stomp_flee_direction = direction
+			direction = stomp_flee_direction
+			$ContactDamage.monitoring = false
 		else:
-			body.hurt(global_position)
+			body.hurt(global_position, 0.0)
+			if not boss:
+				contact_knockback_time = 0.18
+				contact_knockback_direction = signf(
+					global_position.x - body.global_position.x
+				)
+				if contact_knockback_direction == 0.0:
+					contact_knockback_direction = direction

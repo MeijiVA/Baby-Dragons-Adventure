@@ -3,7 +3,8 @@ extends Control
 const ACTION_LABELS := [
 	["move_left", "Move Left"],
 	["move_right", "Move Right"],
-	["jump", "Jump"],
+	["jump", "Jump (Hold Higher)"],
+	["run", "Run (Boots)"],
 	["shoot", "Fire Milk"],
 	["dash", "Dash"],
 	["melee", "Melee"],
@@ -14,6 +15,11 @@ const ACTION_LABELS := [
 @onready var controls_panel: Panel = $ControlsPanel
 @onready var binding_rows: GridContainer = $ControlsPanel/Rows
 @onready var controls_status: Label = $ControlsPanel/Status
+@onready var settings_panel: Panel = $SettingsPanel
+@onready var settings_volume: HSlider = $SettingsPanel/Volume
+@onready var settings_fullscreen: CheckButton = $SettingsPanel/Fullscreen
+@onready var settings_touch: HSlider = $SettingsPanel/TouchSensitivity
+@onready var settings_reduced_flash: CheckButton = $SettingsPanel/ReducedFlash
 var _binding_buttons: Dictionary = {}
 var _rebinding_action := ""
 
@@ -22,17 +28,26 @@ func _ready() -> void:
 	$VBox/Start.pressed.connect(start_story)
 	$VBox/Continue.pressed.connect(continue_adventure)
 	$VBox/Controls.pressed.connect(open_controls)
+	$VBox/Settings.pressed.connect(open_settings)
 	$Story/Begin.pressed.connect(begin_adventure)
 	$Story.visible = false
 	controls_panel.visible = false
+	settings_panel.visible = false
 	$VBox/Continue.visible = GameState.has_save()
 	$ControlsPanel/Close.pressed.connect(close_controls)
 	$ControlsPanel/Reset.pressed.connect(reset_bindings)
+	$SettingsPanel/Close.pressed.connect(close_settings)
+	settings_volume.value_changed.connect(GameSettings.set_volume)
+	settings_fullscreen.toggled.connect(GameSettings.set_fullscreen)
+	settings_touch.value_changed.connect(GameSettings.set_touch_sensitivity)
+	settings_reduced_flash.toggled.connect(GameSettings.set_reduced_flash)
+	_update_settings_values()
 	_build_binding_rows()
 
 func start_story() -> void:
 	$VBox.visible = false
 	controls_panel.visible = false
+	settings_panel.visible = false
 	$Story.visible = true
 
 func open_controls() -> void:
@@ -40,8 +55,26 @@ func open_controls() -> void:
 	$VBox.visible = false
 	$Story.visible = false
 	controls_panel.visible = true
+	settings_panel.visible = false
 	controls_status.text = "Select a binding to change it. Backspace cancels."
 	_update_binding_buttons()
+
+func open_settings() -> void:
+	$VBox.visible = false
+	$Story.visible = false
+	settings_panel.visible = true
+	controls_panel.visible = false
+	_update_settings_values()
+
+func close_settings() -> void:
+	settings_panel.visible = false
+	$VBox.visible = true
+
+func _update_settings_values() -> void:
+	settings_volume.value = GameSettings.volume
+	settings_fullscreen.button_pressed = GameSettings.fullscreen
+	settings_touch.value = GameSettings.touch_sensitivity
+	settings_reduced_flash.button_pressed = GameSettings.reduced_flash
 
 func close_controls() -> void:
 	_rebinding_action = ""

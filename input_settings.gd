@@ -2,14 +2,17 @@ extends Node
 
 const SETTINGS_PATH := "user://input_settings.cfg"
 const BINDINGS_SECTION := "bindings"
+const LAYOUT_SECTION := "layout"
+const CONTROL_LAYOUT_VERSION := 3
 const DEFAULT_BINDINGS := {
 	"move_left": KEY_LEFT,
 	"move_right": KEY_RIGHT,
-	"jump": KEY_Z,
+	"jump": KEY_UP,
 	"shoot": KEY_X,
-	"dash": KEY_SHIFT,
-	"melee": KEY_V,
-	"interact": KEY_C,
+	"dash": KEY_C,
+	"run": KEY_SHIFT,
+	"melee": KEY_Z,
+	"interact": KEY_E,
 	"pause": KEY_ESCAPE
 }
 
@@ -22,6 +25,9 @@ func _ready() -> void:
 	if load_error != OK and load_error != ERR_FILE_NOT_FOUND:
 		push_error("Could not load key bindings: %s" % error_string(load_error))
 		_apply_default_bindings()
+		return
+	if int(_config.get_value(LAYOUT_SECTION, "version", 0)) != CONTROL_LAYOUT_VERSION:
+		reset_bindings()
 		return
 	for action in DEFAULT_BINDINGS:
 		if _config.has_section_key(BINDINGS_SECTION, action):
@@ -57,6 +63,7 @@ func set_binding(action: String, keycode: int) -> bool:
 	return true
 
 func reset_bindings() -> bool:
+	_config.set_value(LAYOUT_SECTION, "version", CONTROL_LAYOUT_VERSION)
 	for action in DEFAULT_BINDINGS:
 		_config.set_value(BINDINGS_SECTION, action, DEFAULT_BINDINGS[action])
 	var save_error := _config.save(SETTINGS_PATH)
@@ -85,7 +92,10 @@ func _apply_binding(action: String, keycode: int) -> void:
 		return
 	var preserved_events: Array = []
 	for event in InputMap.action_get_events(action):
-		if not (event is InputEventKey):
+		if (
+			not (event is InputEventKey)
+			or (action == "jump" and event.physical_keycode == KEY_SPACE)
+		):
 			preserved_events.append(event)
 	InputMap.action_erase_events(action)
 	for event in preserved_events:

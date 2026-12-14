@@ -1,7 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://enemy.gd" id="1"]
 [ext_resource type="Texture2D" path="res://Spidion.png" id="2"]
+[ext_resource type="Script" path="res://enemy_hitbox.gd" id="3"]
 
 [sub_resource type="CircleShape2D" id="BodyShape"]
 radius = 48.0
@@ -10,8 +11,8 @@ radius = 48.0
 radius = 68.0
 
 [node name="Enemy" type="CharacterBody2D" groups=["enemies"]]
-collision_layer = 2
-collision_mask = 1
+collision_layer = 0
+collision_mask = 8
 floor_snap_length = 8.0
 script = ExtResource("1")
 
@@ -21,6 +22,13 @@ shape = SubResource("BodyShape")
 [node name="ContactDamage" type="Area2D" parent="."]
 collision_layer = 0
 collision_mask = 1
+[node name="Hitbox" type="Area2D" parent="."]
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("3")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Hitbox"]
+shape = SubResource("BodyShape")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="ContactDamage"]
 shape = SubResource("ContactShape")
