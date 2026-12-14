@@ -591,6 +591,9 @@ func _close_tutorial() -> void:
 
 
 func _show_level_intro() -> void:
+	var intro_flag := StringName("level_%d_intro_seen" % GameState.level)
+	if GameState.has_story_flag(intro_flag):
+		return
 	var intro: String = [
 		"",
 		"Forest Path",
@@ -608,7 +611,7 @@ func _show_level_intro() -> void:
 	queue_dialogue(DIALOGUE_RESOURCE.create(
 		intro,
 		message,
-		StringName("level_%d_intro_seen" % GameState.level)
+		intro_flag
 	))
 
 
@@ -667,7 +670,11 @@ func _apply_dialogue_reaction(reaction: StringName) -> void:
 
 
 func _show_boss_intro() -> void:
-	if boss_intro_seen or GameState.level != 3:
+	if (
+		boss_intro_seen
+		or GameState.level != 3
+		or GameState.has_story_flag(&"dragon_lady_intro_seen")
+	):
 		return
 	boss_intro_seen = true
 	AudioManager.play_sfx("boss_intro")
@@ -683,26 +690,42 @@ func _show_near_story_npc_dialogue() -> bool:
 		var character_name := str(key)
 		var npc := story_npc_actors[character_name] as Node2D
 		if is_instance_valid(npc) and player.global_position.distance_to(npc.global_position) < 260.0:
+			var dialogue_flag := StringName(
+				character_name.to_lower().replace(" ", "_") + "_dialogue_seen"
+			)
+			var already_seen := GameState.has_story_flag(dialogue_flag)
 			var dialogue := DIALOGUE_RESOURCE.create(
 				character_name,
 				"Keep going, Baby Dragon!",
-				StringName(character_name.to_lower().replace(" ", "_") + "_dialogue_seen")
+				dialogue_flag
 			)
 			match character_name:
 				"Kuya Natnat":
 					dialogue.text = (
 						"You cleared the spider guard. The forest is safe again!"
 						if GameState.is_quest_complete(&"natnat_spiders")
-						else "The spider guard is ahead. Clear them so I can return home!"
+						else (
+							"You have heard this warning before. Clear the spider guard!"
+							if already_seen
+							else "The spider guard is ahead. Clear them so I can return home!"
+						)
 					)
 				"Kuya Dion":
 					dialogue.text = (
 						"You defeated the larger spiders. The village can rest!"
 						if GameState.is_quest_complete(&"dion_spiders")
-						else "Those larger spiders have stronger attacks. Keep moving and watch the warning signs!"
+						else (
+							"Keep watch on the larger spiders and their warning signs!"
+							if already_seen
+							else "Those larger spiders have stronger attacks. Keep moving and watch the warning signs!"
+						)
 					)
 				"Ate MJ":
-					dialogue.text = "I can refill your milk bottle or sell Wind Boots if you have enough Dragon Coins."
+					dialogue.text = (
+						"Welcome back. I can refill your milk or sell Wind Boots."
+						if already_seen
+						else "I can refill your milk bottle or sell Wind Boots if you have enough Dragon Coins."
+					)
 			queue_dialogue(dialogue)
 			return true
 	return false
@@ -802,6 +825,13 @@ func _process(_delta: float) -> void:
 			$Rescue.visible = true
 			$Rescue/Message.text = "Daddy Dragon is rescued. Baby Dragon and Daddy return to reunite with their family."
 			$Rescue/Finish.visible = true
+			queue_dialogue(DIALOGUE_RESOURCE.create(
+				"Daddy Dragon",
+				"Baby Dragon, you found me! Let's return to Mommy and the family.",
+				&"daddy_rescue_dialogue_seen",
+				&"daddy_rescue",
+				true
+			))
 		elif GameState.level == 4 and not daddy_rescued:
 			notice.text = "Follow the castle passage to find Daddy Dragon."
 		update_hud()
