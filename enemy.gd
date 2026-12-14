@@ -50,13 +50,20 @@ const WEB_SHOT_COOLDOWN_TIME := 2.60
 const BOSS_ARENA_HALF_WIDTH := 520.0
 const BOSS_SWEEP_SPEED := 560.0
 const BOSS_SWEEP_HIT_WIDTH := 84.0
+const BOSS_SWEEP_TELEGRAPH_PHASE2 := 2.4
+const BOSS_SWEEP_TELEGRAPH_PHASE3 := 2.2
+const BOSS_CHARGE_TELEGRAPH_TIME := 0.9
+const BOSS_CHARGE_SPEED := 720.0
+const BOSS_CHARGE_ACTIVE_TIME := 0.55
+const BOSS_TIRED_TIME := 1.8
 const WALK_FRAME_COUNT := 6
 
 var home_x := 0.0
 var direction := -1.0
 var attack_clock := 0.7
 var attack_state := 0
-var vulnerable := true
+var vulnerable := false
+var boss_tired := false
 var boss_phase := 1
 var boss_home_x := 0.0
 var boss_attack_direction := 1.0
@@ -66,6 +73,7 @@ var boss_sweep_x := 0.0
 var boss_sweep_y := 0.0
 var boss_sweep_direction := 1.0
 var boss_sweep_hit := false
+var boss_charge_direction := 1.0
 var boss_spawned_phase3 := false
 var spider_state := SpiderState.PATROL
 var walk_distance := 0.0
@@ -612,6 +620,8 @@ func _start_boss_sweep() -> void:
 		if boss_sweep_direction > 0.0
 		else boss_home_x + BOSS_ARENA_HALF_WIDTH
 	)
+	direction = boss_sweep_direction
+	$Sprite2D.flip_h = direction < 0.0
 	boss_sweep_hit = false
 	boss_sweep_warning.global_position = Vector2(boss_sweep_x, boss_sweep_y)
 	boss_sweep_warning.scale = Vector2.ONE
@@ -671,13 +681,28 @@ func _update_boss_attack(delta: float) -> void:
 			_update_boss_sweep(delta)
 		return
 	attack_state += 1
-	var telegraph_time := 0.70 if boss_phase == 1 else (1.80 if boss_phase == 2 else 1.60)
-	var attack_time := 0.55 if boss_phase == 1 else (0.65 if boss_phase == 2 else 0.55)
-	var recovery_time := 1.10 if boss_phase == 1 else (1.00 if boss_phase == 2 else 0.85)
+	var max_state := 4 if boss_phase == 1 else 6
+	if attack_state > max_state:
+		attack_state = 0
+		attack_clock = 0.35
+		vulnerable = false
+		boss_tired = false
+		$Name.text = "Dragon Lady"
+		$Sprite2D.modulate = Color.WHITE
+		return
 	match attack_state:
 		1:
-			attack_clock = telegraph_time
+			attack_clock = (
+				0.70
+				if boss_phase == 1
+				else (
+					BOSS_SWEEP_TELEGRAPH_PHASE2
+					if boss_phase == 2
+					else BOSS_SWEEP_TELEGRAPH_PHASE3
+				)
+			)
 			vulnerable = false
+			boss_tired = false
 			if boss_phase >= 2:
 				_start_boss_sweep()
 				$Name.text = "Dragon Lady: Sweep!"
@@ -690,7 +715,9 @@ func _update_boss_attack(delta: float) -> void:
 				$Name.text = "Dragon Lady: Club!"
 				$Sprite2D.modulate = Color(1.0, 0.72, 0.72)
 		2:
-			attack_clock = attack_time
+			attack_clock = 0.55 if boss_phase == 1 else (0.65 if boss_phase == 2 else 0.55)
+			vulnerable = false
+			boss_tired = false
 			if boss_phase >= 2:
 				$Name.text = "Dragon Lady: Sweeping!"
 				$Sprite2D.modulate = Color(1.0, 0.18, 0.18)
@@ -702,25 +729,64 @@ func _update_boss_attack(delta: float) -> void:
 				$Name.text = "Dragon Lady: Strike!"
 				$Sprite2D.modulate = Color(1.0, 0.48, 0.48)
 		3:
-			attack_clock = recovery_time
+			if boss_phase == 1:
+				attack_clock = BOSS_TIRED_TIME
+				vulnerable = true
+				boss_tired = true
+				boss_sweep_warning.visible = false
+				$Name.text = "Dragon Lady: Tired!"
+				$Sprite2D.modulate = Color(0.62, 1.0, 0.62)
+			else:
+				attack_clock = BOSS_CHARGE_TELEGRAPH_TIME
+				vulnerable = false
+				boss_tired = false
+				if is_instance_valid(_player):
+					boss_charge_direction = signf(
+						_player.global_position.x - global_position.x
+					)
+					if boss_charge_direction == 0.0:
+						boss_charge_direction = direction
+				direction = boss_charge_direction
+				$Name.text = "Dragon Lady: Charge!"
+				$Sprite2D.modulate = Color(1.0, 0.42, 0.42)
+		4:
+			if boss_phase == 1:
+				attack_clock = 0.35
+				vulnerable = false
+				boss_tired = false
+				$Name.text = "Dragon Lady"
+				$Sprite2D.modulate = Color.WHITE
+			else:
+				attack_clock = BOSS_CHARGE_ACTIVE_TIME
+				vulnerable = false
+				boss_tired = false
+				$Name.text = "Dragon Lady: Charging!"
+				$Sprite2D.modulate = Color(1.0, 0.24, 0.24)
+		5:
+			attack_clock = BOSS_TIRED_TIME
 			vulnerable = true
+			boss_tired = true
 			boss_sweep_warning.visible = false
-			$Name.text = "Dragon Lady: Recover!"
-			$Sprite2D.modulate = Color.WHITE
-		_:
-			attack_state = 0
-			attack_clock = 0.30 if boss_phase == 1 else (0.24 if boss_phase == 2 else 0.18)
-			vulnerable = true
-			boss_sweep_warning.visible = false
+			$Name.text = "Dragon Lady: Tired!"
+			$Sprite2D.modulate = Color(0.62, 1.0, 0.62)
+		6:
+			attack_clock = 0.35
+			vulnerable = false
+			boss_tired = false
 			$Name.text = "Dragon Lady"
 			$Sprite2D.modulate = Color.WHITE
 
 func _update_boss_movement(delta: float) -> void:
 	if not boss:
 		return
-	var player_direction := direction
-	if is_instance_valid(_player):
-		player_direction = signf(_player.global_position.x - global_position.x)
+	if attack_state in [1, 2] and boss_phase >= 2:
+		direction = boss_sweep_direction
+	elif attack_state in [3, 4] and boss_phase >= 2:
+		direction = boss_charge_direction
+	elif is_instance_valid(_player):
+		var player_direction := signf(
+			_player.global_position.x - global_position.x
+		)
 		if player_direction != 0.0:
 			direction = player_direction
 	match attack_state:
@@ -735,22 +801,35 @@ func _update_boss_movement(delta: float) -> void:
 		1:
 			velocity.x = 0.0
 		2:
-			velocity.x = boss_attack_direction * 260.0 if boss_phase == 3 else 0.0
+			velocity.x = 0.0
 		3:
-			velocity.x = move_toward(velocity.x, 0.0, 900.0 * delta)
+			velocity.x = 0.0
+		4:
+			velocity.x = (
+				boss_charge_direction * BOSS_CHARGE_SPEED
+				if boss_phase >= 2
+				else 0.0
+			)
+		5:
+			velocity.x = 0.0
+		6:
+			velocity.x = 0.0
 		_:
 			velocity.x = 0.0
 	$Sprite2D.flip_h = direction < 0.0
 
-func take_hit() -> void:
+func take_hit(damage: int = 1) -> void:
 	if _dead:
 		return
 	if boss and not vulnerable:
 		$Name.text = "Dragon Lady: Invulnerable!"
 		return
-	_dead = hp <= 1
+	var accepted_damage := damage
+	if boss and damage > 1 and not boss_tired:
+		accepted_damage = 1
+	_dead = hp <= accepted_damage
 	var previous_phase := boss_phase
-	hp -= 1
+	hp -= accepted_damage
 	if boss:
 		AudioManager.play_sfx("boss_hit")
 	elif hp <= 0:
@@ -758,11 +837,12 @@ func take_hit() -> void:
 	else:
 		AudioManager.play_sfx("enemy_hit")
 	if boss:
-		boss_phase = 3 if hp <= 3 else (2 if hp <= 6 else 1)
+		boss_phase = 3 if hp <= 5 else (2 if hp <= 10 else 1)
 		if boss_phase != previous_phase:
 			attack_state = 0
 			attack_clock = 0.12
-			vulnerable = true
+			vulnerable = false
+			boss_tired = false
 			boss_spawned_phase3 = false
 			boss_sweep_warning.visible = false
 			$Name.text = "Dragon Lady: Phase!"

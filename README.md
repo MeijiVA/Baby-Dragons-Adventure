@@ -11,7 +11,8 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 - Left / Right arrows: move (defaults)
 - Down: drop through a one-way boss-arena platform (default)
 - Z: jump (default)
-- X: fire milk (default)
+- X: fire milk; hold and release for a stronger Milk Burst (default)
+- V: melee attack (default)
 - Left Shift: dash (default; direction locks at activation)
 - C: interact with Ate MJ or release Daddy Dragon (default)
 - Escape: pause (default)
@@ -22,7 +23,7 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 
 - Main menu and story introduction using facts from the design document.
 - Four-stage story: Natnat's area, Dion's area, Dragon Lady's castle, and Daddy Dragon's rescue.
-- Compact side-scrolling routes with jump gaps, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
+- Compact side-scrolling routes with continuous flat ground, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
 - Documented encounter outcomes: Natnat runs away crying after his five spiders are defeated; Dion runs home crying after his ten larger spiders are defeated.
 - Player movement, jumping, directional milk projectiles, and idle, walk, jump, and hurt sprite-sheet frames.
 - Persisted, rebindable keyboard controls for movement, jump, milk, dash, interaction, and pause.
@@ -37,7 +38,7 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 - Five three-hit spiders in Stage 1; ten five-hit larger spiders in Stage 2.
 - The four in-game spider variants have six-frame walking animations. Larger spiders telegraph, lunge, and recover using a four-pose animation while keeping the existing contact-damage rules. The small purple spider is not used.
 - In Godot debug builds, Stage 1 places labeled samples of the four in-game spider variants near the start. These use normal AI and combat but do not count toward the five story spiders.
-- Dragon Lady battle with ten successful hits and timed close-range club damage.
+- Dragon Lady battle with fifteen health, timed close-range club damage, charged sweeps, and a vulnerable tired phase.
 - Three-layer Dragon Lady arena with one-way platforms, Down-key drop-through, red sweep telegraphs, invulnerable attack windows, and phase-three above-spawned spiders.
 - Daddy Dragon release and family-reunion ending text.
 - Keyboard and automatic Android/touch controls; no online services are used.
@@ -75,7 +76,7 @@ Milk projectiles now remain active across the full route length instead of expir
 ## Spider AI and route maps
 
 - Spiders patrol their assigned area, detect Baby Dragon within range, chase while he is nearby and on a reachable elevation, and hop over nearby obstacles or short gaps. Their contact hitbox still uses the existing heart-damage and invulnerability rules.
-- Each stage now builds a full-length route from platform segments with biome-specific elevations/colors, short jump gaps, raised ledges, and stage-specific obstacle spacing. The surface route is generated consistently for the complete playable length.
+- Each stage now builds a full-length route from continuous flat platform segments with biome-specific colors, raised ledges, and stage-specific obstacle spacing. The surface route is generated consistently for the complete playable length.
 - Stage route generation and spider movement were smoke-checked with Godot 4.7.2; perform an interactive run to tune enemy difficulty and platform feel.
 
 

@@ -23,6 +23,8 @@ const DASH_COOLDOWN := 0.85
 const DASH_ACCELERATION_DURATION := 0.08
 const DASH_RECOVERY_DURATION := 0.07
 const DASH_SPEED := 420.0
+const MILK_BURST_CHARGE_TIME := 0.65
+const MELEE_COOLDOWN := 0.55
 const IDLE_SPRITE_SCALE := 1.026
 const IDLE_FRAME_OFFSETS := [Vector2(-5.5, -95.0), Vector2(1.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
 const WALK_FRAME_OFFSETS := [Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(2, -94.5)]
@@ -33,6 +35,8 @@ const DASH_FRAME_OFFSETS := [Vector2(0, -100), Vector2(0, -100), Vector2(0, -100
 var facing := 1
 var invulnerable := 0.0
 var shot_wait := 0.0
+var shot_charge := 0.0
+var charging_shot := false
 var animation_state := ""
 var animation_clock := 0.0
 var idle_clock := 0.0
@@ -50,10 +54,14 @@ var _animation_frames: Dictionary = {}
 var jump_was_down := false
 var dash_was_down := false
 var drop_down_was_down := false
+var shoot_was_down := false
+var melee_was_down := false
 var jump_buffer_time := 0.0
 var coyote_time := 0.0
 var knockback_time := 0.0
 var drop_down_time := 0.0
+var melee_cooldown := 0.0
+var melee_area: Area2D
 var debug_flight := false
 var debug_invulnerable := false
 @onready var sprite: Sprite2D = $Sprite2D
@@ -69,6 +77,7 @@ func _ready() -> void:
 	_animation_frames["shoot"] = _build_atlas_row(5, 6)
 	_animation_frames["dash"] = _build_atlas_row(6, 6)
 	sprite.region_enabled = false
+	_create_melee_area()
 	update_animation(0.0)
 
 func _build_atlas_row(row: int, frame_count: int) -> Array[Texture2D]:
@@ -86,12 +95,26 @@ func _build_atlas_row(row: int, frame_count: int) -> Array[Texture2D]:
 		frames.append(frame)
 	return frames
 
+func _create_melee_area() -> void:
+	melee_area = Area2D.new()
+	melee_area.name = "MeleeArea"
+	melee_area.collision_layer = 0
+	melee_area.collision_mask = 2
+	melee_area.monitoring = false
+	var collision := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(118.0, 96.0)
+	collision.shape = shape
+	melee_area.add_child(collision)
+	add_child(melee_area)
+
 func _physics_process(delta: float) -> void:
 	if GameState.paused:
 		return
 	invulnerable = maxf(0.0, invulnerable - delta)
 	hurt_flash = maxf(0.0, hurt_flash - delta)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	melee_cooldown = maxf(0.0, melee_cooldown - delta)
 	knockback_time = maxf(0.0, knockback_time - delta)
 	drop_down_time = maxf(0.0, drop_down_time - delta)
 	if drop_down_time > 0.0:
@@ -103,6 +126,18 @@ func _physics_process(delta: float) -> void:
 		if shoot_animation_clock >= SHOOT_ANIMATION_DURATION:
 			shoot_animation_active = false
 	shot_wait = maxf(0.0, shot_wait - delta)
+	var shoot_down := Input.is_action_pressed("shoot")
+	var shoot_pressed := shoot_down and not shoot_was_down
+	var shoot_released := not shoot_down and shoot_was_down
+	shoot_was_down = shoot_down
+	if shoot_pressed and shot_wait <= 0.0 and GameState.milk > 0:
+		charging_shot = true
+		shot_charge = 0.0
+	if charging_shot:
+		shot_charge += delta
+	if shoot_released and charging_shot:
+		fire(shot_charge >= MILK_BURST_CHARGE_TIME)
+		charging_shot = false
 	var drop_down_down := Input.is_action_pressed("drop_down")
 	var drop_down_pressed := drop_down_down and not drop_down_was_down
 	drop_down_was_down = drop_down_down
@@ -167,8 +202,11 @@ func _physics_process(delta: float) -> void:
 		# Releasing Z during ascent produces a controllable short hop.
 		velocity.y *= 0.5
 	jump_was_down = jump_down
-	if Input.is_action_pressed("shoot") and shot_wait <= 0.0:
-		fire()
+	var melee_down := Input.is_action_pressed("melee")
+	var melee_pressed := melee_down and not melee_was_down
+	melee_was_down = melee_down
+	if melee_pressed and melee_cooldown <= 0.0:
+		perform_melee()
 	var previous_x := global_position.x
 	move_and_slide()
 	if is_on_floor():
@@ -177,7 +215,7 @@ func _physics_process(delta: float) -> void:
 	if global_position.y > 900:
 		hit_by_hazard(Vector2.ZERO, true)
 
-func fire() -> void:
+func fire(burst: bool = false) -> void:
 	if shot_wait > 0 or GameState.milk <= 0:
 		return
 	GameState.milk -= 1
@@ -188,8 +226,28 @@ func fire() -> void:
 	get_tree().current_scene.add_child(projectile)
 	projectile.global_position = global_position + Vector2(48 * facing, -54)
 	projectile.direction = facing
+	projectile.burst = burst
+	projectile.damage = 1
+	projectile.speed = 920.0 if burst else 640.0
+	shot_charge = 0.0
 	AudioManager.play_sfx("shoot")
 	changed.emit()
+
+func perform_melee() -> void:
+	melee_cooldown = MELEE_COOLDOWN
+	shoot_animation_active = true
+	shoot_animation_clock = 0.0
+	melee_area.position = Vector2(74.0 * facing, -64.0)
+	melee_area.monitoring = true
+	await get_tree().physics_frame
+	for body in melee_area.get_overlapping_bodies():
+		if body.has_method("take_hit"):
+			var is_boss: bool = body.get("boss") == true
+			var boss_tired: bool = (
+				body.get("boss_tired") == true if is_boss else false
+			)
+			body.take_hit(2 if boss_tired else 1)
+	melee_area.monitoring = false
 
 func set_debug_flight(enabled: bool) -> void:
 	debug_flight = enabled

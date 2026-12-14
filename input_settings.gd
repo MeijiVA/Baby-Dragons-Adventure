@@ -8,6 +8,7 @@ const DEFAULT_BINDINGS := {
 	"jump": KEY_Z,
 	"shoot": KEY_X,
 	"dash": KEY_SHIFT,
+	"melee": KEY_V,
 	"interact": KEY_C,
 	"pause": KEY_ESCAPE
 }

@@ -49,6 +49,7 @@ const BACKGROUND_SCALE_Y := 1.45
 const BACKGROUND_BLEND := 0.12
 const LEVEL_NAMES := ["", "Kuya Natnat's Area", "Kuya Dion's Area", "Dragon Lady's Dark Castle", "Daddy's Rescue"]
 @onready var player: CharacterBody2D = $Player
+@onready var player_camera: Camera2D = $Player/Camera2D
 @onready var actors: Node2D = $Actors
 @onready var hud: Label = $HUD/Stats
 @onready var notice: Label = $HUD/Notice
@@ -99,6 +100,9 @@ func setup_level() -> void:
 	GameState.hearts = 3
 	$HUD/Title.text = LEVEL_NAMES[GameState.level]
 	boss_bar.visible = GameState.level == 3
+	if GameState.level == 3:
+		boss_bar.max_value = 15.0
+		boss_bar.value = 15.0
 	match GameState.level:
 		1:
 			# Forest approach and Natnat's five-spider encounter.
@@ -144,8 +148,13 @@ func setup_level() -> void:
 				var x := 350.0 + float(i) * (level_length - 700.0) / 21.0
 				spawn_coin(Vector2(x, route_surface_y(x) - 82.0 - (i % 3) * 20.0))
 			var boss_x := level_length - 1800.0
-			spawn_enemy(Vector2(boss_x, route_surface_y(boss_x) - 48.0), 10, true)
+			spawn_enemy(Vector2(boss_x, route_surface_y(boss_x) - 48.0), 15, true)
 			level_builder.build_boss_arena(boss_x, route_surface_y(boss_x))
+			player_camera.limit_left = int(boss_x - 520.0)
+			player_camera.limit_right = int(boss_x + 520.0)
+			player_camera.limit_top = -1000
+			player_camera.limit_bottom = 900
+			player_camera.limit_smoothed = true
 			spawn_shop(shop_position)
 			add_level_marker(1500, "Rocky Mountain Path")
 			add_level_marker(checkpoint_x, "Castle Approach")

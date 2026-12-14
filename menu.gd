@@ -6,6 +6,7 @@ const ACTION_LABELS := [
 	["jump", "Jump"],
 	["shoot", "Fire Milk"],
 	["dash", "Dash"],
+	["melee", "Melee"],
 	["interact", "Interact"],
 	["pause", "Pause"]
 ]

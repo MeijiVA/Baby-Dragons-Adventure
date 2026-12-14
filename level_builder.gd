@@ -9,6 +9,7 @@ const PLATFORM_ARTS := [
 	preload("res://assets/backgrounds/areas/prison_stone_floor.png")
 ]
 const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
+const FLAT_GROUND_Y := 650.0
 
 var gameplay: Node2D
 
@@ -98,16 +99,8 @@ func _add_authored_set_piece(piece_index: int, x: float, surface_y: float) -> vo
 			add_platform(x + 1120.0, surface_y - 95.0, 220.0, 64.0, ground_tint)
 
 
-func route_surface_y(world_x: float) -> float:
-	var section := int(world_x / 1440.0)
-	if GameState.level == 3:
-		return maxf(522.0, 650.0 - float(section) * 8.0)
-	var profile := [650.0, 650.0, 638.0, 626.0, 650.0, 614.0, 638.0, 650.0]
-	if GameState.level == 2:
-		profile = [650.0, 626.0, 650.0, 610.0, 638.0, 650.0, 614.0, 638.0]
-	elif GameState.level == 4:
-		profile = [650.0, 638.0, 626.0, 638.0, 650.0, 650.0, 638.0, 626.0]
-	return profile[section % profile.size()]
+func route_surface_y(_world_x: float) -> float:
+	return FLAT_GROUND_Y
 
 
 func add_platform(
@@ -322,23 +315,17 @@ func find_nearest_safe_position(origin: Vector2) -> Vector2:
 	var level_length := float(gameplay.get("level_length"))
 	var checkpoint_x := float(gameplay.get("checkpoint_x"))
 	var search_origin := clampf(origin.x, 80.0, level_length - 80.0)
-	var gap_interval := _gap_interval()
-	var gap_width := _gap_width()
 	for radius in range(0, 2401, 24):
 		for direction in [-1, 1]:
 			if radius == 0 and direction > 0:
 				continue
 			var candidate_x := clampf(search_origin + float(direction * radius), 80.0, level_length - 80.0)
-			if _is_safe_route_position(candidate_x, gap_interval, gap_width):
+			if _is_safe_route_position(candidate_x):
 				return Vector2(candidate_x, route_surface_y(candidate_x) + 2.0)
 	return Vector2(checkpoint_x, route_surface_y(checkpoint_x) + 2.0)
 
 
-func _is_safe_route_position(world_x: float, gap_interval: int, gap_width: float) -> bool:
-	var section := int(world_x / 1440.0)
-	var section_offset := fposmod(world_x, 1440.0)
-	if section > 0 and section % gap_interval == 0 and section_offset > 1440.0 - gap_width - 64.0:
-		return false
+func _is_safe_route_position(world_x: float) -> bool:
 	for hazard in get_tree().get_nodes_in_group("spike_hazards"):
 		if absf((hazard as Node2D).global_position.x - world_x) < 140.0:
 			return false
@@ -364,18 +351,6 @@ func _ground_tint() -> Color:
 		Color(0.78, 0.76, 0.88),
 		Color(0.74, 0.77, 0.82)
 	][GameState.level]
-
-
-func _gap_interval() -> int:
-	return 4 if GameState.level == 1 else (
-		3 if GameState.level == 2 else (2 if GameState.level == 3 else 5)
-	)
-
-
-func _gap_width() -> float:
-	return 90.0 if GameState.level == 1 else (
-		100.0 if GameState.level == 2 else (108.0 if GameState.level == 3 else 90.0)
-	)
 
 
 func _hazard_count() -> int:
