@@ -25,6 +25,7 @@ GameState="*res://game_state.gd"
 InputSettings="*res://input_settings.gd"
 GameSettings="*res://settings.gd"
 AudioManager="*res://audio_manager.gd"
+AccessibilityOverlay="*res://accessibility_overlay.gd"
 
 [display]
 

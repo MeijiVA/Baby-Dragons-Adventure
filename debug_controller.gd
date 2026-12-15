@@ -14,6 +14,8 @@ var debug_label: Label
 func setup(owner: Node2D) -> void:
 	gameplay = owner
 	player = owner.get_node("Player") as CharacterBody2D
+	if not OS.is_debug_build():
+		return
 	debug_layer = CanvasLayer.new()
 	debug_layer.layer = 100
 	gameplay.add_child(debug_layer)
@@ -32,6 +34,8 @@ func setup(owner: Node2D) -> void:
 
 
 func handle_input(event: InputEvent) -> bool:
+	if not OS.is_debug_build():
+		return false
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return false
 	var key_event := event as InputEventKey
@@ -57,7 +61,7 @@ func handle_input(event: InputEvent) -> bool:
 		KEY_F8:
 			player.global_position = gameplay.get_global_mouse_position()
 		KEY_F9:
-			debug_enemy_variant = debug_enemy_variant % 4 + 1
+			debug_enemy_variant = debug_enemy_variant % 5 + 1
 			_update_debug_label()
 		KEY_F10:
 			gameplay.kill_all_entities()
@@ -98,7 +102,7 @@ func _update_debug_label() -> void:
 	if debug_label == null:
 		return
 	debug_label.text = "DEBUG MODE - F1 Close\n"
-	debug_label.text += "F2 Spawn enemy (variant %d)\n" % debug_enemy_variant
+	debug_label.text += "F2 Spawn enemy (variant %d/5)\n" % debug_enemy_variant
 	debug_label.text += "F3 Immunity: %s\n" % ("ON" if debug_invulnerable else "OFF")
 	debug_label.text += "F4 Flight: %s\n" % ("ON" if debug_flight else "OFF")
 	debug_label.text += "Flight controls: arrows\n"

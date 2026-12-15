@@ -7,7 +7,7 @@ func _ready() -> void:
 
 func _start() -> void:
 	GameState.tutorial_seen = true
-	for level_order in range(1, 5):
+	for level_order in range(1, 7):
 		GameState.level = level_order
 		GameState.set_story_flag(StringName("level_%d_intro_seen" % level_order))
 		var gameplay_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
@@ -15,9 +15,14 @@ func _start() -> void:
 		await get_tree().process_frame
 		assert(gameplay_scene.level_data.level_order == level_order)
 		assert(gameplay_scene.level_builder.get_child_count() > 0)
+		var expected_hazard_count := (
+			gameplay_scene.level_data.hazards.size()
+			if not gameplay_scene.level_data.hazards.is_empty()
+			else gameplay_scene.level_data.hazard_positions.size()
+		)
 		assert(
 			get_tree().get_nodes_in_group("spike_hazards").size()
-			== gameplay_scene.level_data.hazard_positions.size()
+			== expected_hazard_count
 		)
 		var expected_set_piece_count := 0
 		for piece in gameplay_scene.level_data.set_pieces:
@@ -53,5 +58,5 @@ func _start() -> void:
 			assert(get_tree().get_nodes_in_group("boss_arena_platforms").size() == 2)
 		gameplay_scene.free()
 		await get_tree().process_frame
-	print("All four level runtime smoke tests passed.")
+	print("All six level runtime smoke tests passed.")
 	get_tree().quit()

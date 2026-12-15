@@ -8,7 +8,8 @@ const ENEMY_ARCHETYPES: Array[Resource] = [
 	preload("res://archetypes/charger.tres"),
 	preload("res://archetypes/ambusher.tres"),
 	preload("res://archetypes/armored.tres"),
-	preload("res://archetypes/lunger.tres")
+	preload("res://archetypes/lunger.tres"),
+	preload("res://archetypes/flyer.tres")
 ]
 
 signal defeated
@@ -16,7 +17,7 @@ signal health_changed(current: int)
 
 enum SpiderState { PATROL, CHASE }
 enum LargeAttackState { NONE, TELEGRAPH, LUNGE, RECOVER }
-enum SpiderRole { CHARGER, AMBUSHER, ARMORED, LUNGER }
+enum SpiderRole { CHARGER, AMBUSHER, ARMORED, LUNGER, FLYER }
 enum ChargerState { NONE, TELEGRAPH, CHARGE, TIRED }
 enum AmbushState { NONE, TELEGRAPH, DROP, RECOVER }
 
@@ -27,7 +28,7 @@ enum AmbushState { NONE, TELEGRAPH, DROP, RECOVER }
 @export var aggro_range := 520.0
 @export var patrol_range := 155.0
 @export var boss := false
-@export_range(1, 4) var spider_variant := 1
+@export_range(1, 5) var spider_variant := 1
 @export var debug_test_spawn := false
 @export var enemy_archetype: EnemyArchetype
 
@@ -98,6 +99,7 @@ var _current_animation := ""
 var _sprite_rest_position := Vector2.ZERO
 var _sprite_rest_rotation := 0.0
 var _base_spider_scale := Vector2.ONE
+var _flyer_base_y := 0.0
 var _player: CharacterBody2D
 var _foot_probe: RayCast2D
 var wall_climb_time := 0.0
@@ -145,6 +147,7 @@ func _ready() -> void:
 		$Sprite2D.position.y = -72.0
 	else:
 		_configure_spider_role()
+		_flyer_base_y = global_position.y
 		if _role == SpiderRole.AMBUSHER:
 			_create_ambush_warning()
 		$Name.text = _spider_name()
@@ -153,6 +156,9 @@ func _ready() -> void:
 			spider_scale = Vector2(0.36, 0.36) if hp == 3 else Vector2(0.70, 0.70)
 		else:
 			spider_scale = Vector2(0.13, 0.13)
+		if _role == SpiderRole.FLYER:
+			spider_scale = Vector2(0.54, 0.54)
+			$Sprite2D.modulate = Color(0.62, 0.91, 1.0, 1.0)
 		_base_spider_scale = spider_scale
 		$Sprite2D.scale = spider_scale
 		if hp == 3:
@@ -177,21 +183,57 @@ func _physics_process(delta: float) -> void:
 		$ContactDamage.monitoring = false
 		return
 	var previous_x := global_position.x
-	if not is_on_floor():
-		velocity.y += GRAVITY * delta
-	else:
-		velocity.y = 0.0
 	if not boss:
-		_update_spider_ai(delta)
+		if _role == SpiderRole.FLYER:
+			_update_flyer_ai(delta)
+		else:
+			if not is_on_floor():
+				velocity.y += GRAVITY * delta
+			else:
+				velocity.y = 0.0
+			_update_spider_ai(delta)
 	else:
+		if not is_on_floor():
+			velocity.y += GRAVITY * delta
+		else:
+			velocity.y = 0.0
 		_update_boss_movement(delta)
 	move_and_slide()
-	if not boss and is_on_wall() and wall_climb_time <= 0.0:
+	if not boss and _role != SpiderRole.FLYER and is_on_wall() and wall_climb_time <= 0.0:
 		wall_climb_time = 0.45
 		velocity.y = SPIDER_JUMP * 1.7
 		velocity.x = direction * chase_speed * 0.7
-	if not boss:
+	if not boss and _role != SpiderRole.FLYER:
 		_update_spider_walk(delta, absf(global_position.x - previous_x))
+
+
+func _update_flyer_ai(delta: float) -> void:
+	if not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group("player") as CharacterBody2D
+	if not is_instance_valid(_player):
+		velocity = Vector2.ZERO
+		return
+	var offset := _player.global_position - global_position
+	var pursuing := offset.length() <= aggro_range
+	if pursuing and absf(offset.x) > 1.0:
+		direction = signf(offset.x)
+	elif not pursuing and absf(global_position.x - home_x) >= patrol_range:
+		direction = signf(home_x - global_position.x)
+	var horizontal_target := chase_speed if pursuing else speed
+	velocity.x = move_toward(velocity.x, direction * horizontal_target, chase_speed * 2.5 * delta)
+	var altitude_target := _player.global_position.y - 130.0 if pursuing else _flyer_base_y
+	var vertical_error := clampf(altitude_target - global_position.y, -180.0, 180.0)
+	velocity.y = move_toward(velocity.y, vertical_error * 0.75, 420.0 * delta)
+	web_shot_cooldown = maxf(0.0, web_shot_cooldown - delta)
+	var facing_direction := signf(offset.x)
+	$Sprite2D.flip_h = facing_direction < 0.0
+	if (
+		pursuing
+		and absf(offset.y) <= 460.0
+		and web_shot_cooldown <= 0.0
+		and _can_start_squad_attack()
+	):
+		_shoot_web(direction, offset.normalized())
 
 func _update_spider_walk(delta: float, traveled: float) -> void:
 	if large_attack_state != LargeAttackState.NONE:
@@ -414,7 +456,7 @@ func _reserve_squad_attack() -> void:
 		enemy.set("squad_lockout", maxf(float(enemy.get("squad_lockout")), lockout))
 
 
-func _shoot_web(toward_player: float) -> void:
+func _shoot_web(toward_player: float, aim_direction: Vector2 = Vector2.ZERO) -> void:
 	web_shot_cooldown = special_cooldown
 	_reserve_squad_attack()
 	$Sprite2D.modulate = Color(0.35, 0.72, 1.0, 1.0)
@@ -422,7 +464,11 @@ func _shoot_web(toward_player: float) -> void:
 	var projectile = WEB_SHOT.instantiate()
 	get_tree().current_scene.add_child(projectile)
 	projectile.global_position = global_position + Vector2(0.0, -30.0)
-	projectile.direction = Vector2(toward_player, 0.0)
+	projectile.direction = (
+		aim_direction.normalized()
+		if aim_direction.length_squared() > 0.0
+		else Vector2(toward_player, 0.0)
+	)
 	_update_spider_name("Web!")
 
 func _create_ambush_warning() -> void:
@@ -612,7 +658,7 @@ func _update_large_spider_lunge(delta: float) -> void:
 func _build_spider_animation_frames() -> void:
 	_walk_frames.clear()
 	_lunge_frames.clear()
-	var row := spider_variant - 1
+	var row := clampi(spider_variant - 1, 0, 3)
 	for frame_index in range(WALK_FRAME_COUNT):
 		var walk_region := Rect2(frame_index * 256, row * 256, 256, 256)
 		_walk_frames.append(_make_atlas_frame(SPIDER_WALK_SHEET, walk_region))
@@ -659,12 +705,14 @@ func _spider_name() -> String:
 			base_name = "Armored Spider"
 		SpiderRole.LUNGER:
 			base_name = "Lunge Spider"
+		SpiderRole.FLYER:
+			base_name = "Flying Sentry"
 	return "TEST " + base_name if debug_test_spawn else base_name
 
 func _configure_spider_role() -> void:
 	if enemy_archetype == null:
 		enemy_archetype = (
-			ENEMY_ARCHETYPES[clampi(spider_variant, 1, 4) - 1]
+			ENEMY_ARCHETYPES[clampi(spider_variant, 1, 5) - 1]
 			as EnemyArchetype
 		)
 	if hp <= 0:
@@ -692,6 +740,8 @@ func _configure_spider_role() -> void:
 			_role = SpiderRole.ARMORED
 		"lunger":
 			_role = SpiderRole.LUNGER
+		"flyer":
+			_role = SpiderRole.FLYER
 		_:
 			_role = SpiderRole.CHARGER
 

@@ -2,6 +2,7 @@ extends Node2D
 
 const MOVING_PLATFORM_SCRIPT := preload("res://moving_platform.gd")
 const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
+const ROUTE_HAZARD_SCRIPT := preload("res://route_hazard.gd")
 const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const FLAT_GROUND_Y := 650.0
 
@@ -301,13 +302,28 @@ func add_goal_pole() -> void:
 
 
 func spawn_route_hazards() -> void:
-	for hazard_x in level_data.hazard_positions:
-		spawn_hazard(hazard_x, route_surface_y(hazard_x))
+	if level_data.hazards.is_empty():
+		for hazard_x in level_data.hazard_positions:
+			spawn_hazard(hazard_x, route_surface_y(hazard_x))
+	else:
+		for definition in level_data.hazards:
+			var hazard_x := float(definition.get("x", 0.0))
+			var hazard_y := route_surface_y(hazard_x) + float(definition.get("y_offset", 0.0))
+			spawn_hazard(hazard_x, hazard_y, definition)
+	for secret in level_data.secret_collectibles:
+		var secret_id := str(secret.get("id", ""))
+		if secret_id.is_empty() or bool(GameState.secret_collectibles.get(secret_id, false)):
+			continue
+		var secret_x := float(secret.get("x", 0.0))
+		var secret_y := route_surface_y(secret_x) - float(secret.get("height_offset", 180.0))
+		gameplay.spawn_secret_collectible(Vector2(secret_x, secret_y), StringName(secret_id))
 
 
-func spawn_hazard(x: float, y: float) -> void:
+func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	var hazard := Area2D.new()
 	hazard.add_to_group("spike_hazards")
+	hazard.set_script(ROUTE_HAZARD_SCRIPT)
+	hazard.call("configure", definition)
 	hazard.position = Vector2(x, y)
 	hazard.collision_layer = 0
 	hazard.collision_mask = 1
@@ -323,6 +339,7 @@ func spawn_hazard(x: float, y: float) -> void:
 	hazard.add_child(warning_glow)
 	var visual := Sprite2D.new()
 	visual.texture = THORN_ART
+	visual.name = "HazardVisual"
 	visual.region_enabled = true
 	visual.region_rect = Rect2(460, 45, 620, 840)
 	visual.scale = Vector2(0.12, 0.12)
@@ -351,8 +368,9 @@ func spawn_hazard(x: float, y: float) -> void:
 	warning_sign.add_child(warning_mark)
 	hazard.add_child(warning_sign)
 	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
-	shape.size = Vector2(64, 50)
+	shape.size = Vector2(float(definition.get("width", 64.0)), 50.0)
 	collision.position.y = -25.0
 	collision.shape = shape
 	hazard.add_child(collision)

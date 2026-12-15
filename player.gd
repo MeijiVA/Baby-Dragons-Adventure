@@ -319,13 +319,16 @@ func perform_melee(charged: bool = false) -> void:
 	melee_indicator.visible = false
 
 func set_debug_flight(enabled: bool) -> void:
+	if not OS.is_debug_build():
+		debug_flight = false
+		return
 	debug_flight = enabled
 	collision_layer = 0 if enabled else 1
 	collision_mask = 0 if enabled else NORMAL_COLLISION_MASK
 	velocity = Vector2.ZERO
 
 func set_debug_invulnerable(enabled: bool) -> void:
-	debug_invulnerable = enabled
+	debug_invulnerable = OS.is_debug_build() and enabled
 
 func _update_debug_flight(delta: float) -> void:
 	var horizontal := Input.get_axis("move_left", "move_right")
@@ -384,7 +387,7 @@ func _register_damage() -> void:
 	dash_clock = 0.0
 	GameState.hearts -= 1
 	AudioManager.play_sfx("hurt")
-	invulnerable = 1.25
+	invulnerable = GameSettings.hit_invulnerability_duration()
 	hurt_flash = 0.3
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):

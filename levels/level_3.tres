@@ -47,3 +47,5 @@ boss_intro_flag = &"dragon_lady_intro_seen"
 boss_defeat_notice = "Dragon Lady defeated. Daddy Dragon is in the prison!"
 boss_defeat_quest = &"dragon_lady"
 boss_defeat_flag = &"dragon_lady_defeated"
+secret_collectibles = Array[Dictionary]([{"id": "castle_scale", "x": 9100.0, "height_offset": 245.0}])
+optional_objectives = Array[Dictionary]([{"id": "find_castle_scale", "text": "Find the hidden Castle Scale", "type": "collect_secret", "secret_id": "castle_scale", "target": 1, "reward_coins": 0}])

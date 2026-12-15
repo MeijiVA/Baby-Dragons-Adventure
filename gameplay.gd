@@ -10,12 +10,6 @@ const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const STORY_NPCS := preload("res://assets/characters/story_npcs.png")
 const SHOP_STALL_ART := preload("res://assets/characters/ate_mj_shop_stall.png")
 const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
-const LEVEL_DATA_RESOURCES: Array[Resource] = [
-	preload("res://levels/level_1.tres"),
-	preload("res://levels/level_2.tres"),
-	preload("res://levels/level_3.tres"),
-	preload("res://levels/level_4.tres")
-]
 const COMBAT_UPGRADE_RESOURCES: Array[Resource] = [
 	preload("res://combat_upgrades/charged_melee.tres"),
 	preload("res://combat_upgrades/multi_shot.tres"),
@@ -25,6 +19,8 @@ const BACKGROUND_Y := 333.0
 const BACKGROUND_SCALE_X := 0.72
 const BACKGROUND_SCALE_Y := 1.45
 const BACKGROUND_BLEND := 0.12
+const CAMERA_LOOK_AHEAD_DISTANCE := 92.0
+const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
 @onready var player: CharacterBody2D = $Player
 @onready var player_camera: Camera2D = $Player/Camera2D
 @onready var actors: Node2D = $Actors
@@ -34,6 +30,7 @@ const BACKGROUND_BLEND := 0.12
 @onready var shop_panel: Panel = $HUD/ShopPanel
 @onready var shop_balance: Label = $HUD/ShopPanel/Balance
 @onready var shop_buy: Button = $HUD/ShopPanel/Buy
+@onready var shop_heart_container: Button = $HUD/ShopPanel/BuyHeartContainer
 @onready var shop_boots: Button = $HUD/ShopPanel/BuyBoots
 @onready var shop_charged_melee: Button = $HUD/ShopPanel/BuyChargedMelee
 @onready var shop_multi_shot: Button = $HUD/ShopPanel/BuyMultiShot
@@ -64,6 +61,7 @@ var escaping_npc_base_y := 0.0
 var boss_defeat_transition_started := false
 var boss_camera_center_x := 0.0
 var boss_camera_active := false
+var _level_completion_started := false
 var boss_intro_seen := false
 var level_data: LevelData
 var optional_objective_progress: Dictionary = {}
@@ -80,6 +78,7 @@ func _ready() -> void:
 	$HUD/GameOver/Retry.pressed.connect(_on_retry_pressed)
 	$Rescue/Finish.pressed.connect(_on_finish_pressed)
 	$HUD/ShopPanel/Buy.pressed.connect(_purchase_shop_refill)
+	shop_heart_container.pressed.connect(_purchase_heart_container)
 	shop_boots.pressed.connect(_purchase_boots)
 	shop_charged_melee.pressed.connect(
 		_purchase_combat_upgrade.bind(COMBAT_UPGRADE_RESOURCES[0] as CombatUpgrade)
@@ -117,14 +116,22 @@ func _ready() -> void:
 
 func setup_level() -> void:
 	GameState.level = level_data.level_order
-	GameState.hearts = 3
+	GameState.begin_level_stats(level_data.level_order)
+	GameState.hearts = GameState.max_hearts
+	_level_completion_started = false
 	optional_objective_progress.clear()
 	for optional in level_data.optional_objectives:
 		var optional_id := str(optional.get("id", ""))
 		if not optional_id.is_empty():
-			optional_objective_progress[optional_id] = GameState.get_objective_progress(
-				StringName(optional_id)
-			)
+			var progress := GameState.get_objective_progress(StringName(optional_id))
+			if (
+				str(optional.get("type", "")) == "collect_secret"
+				and bool(GameState.secret_collectibles.get(str(optional.get("secret_id", "")), false))
+			):
+				progress = int(optional.get("target", 1))
+				GameState.set_objective_progress(StringName(optional_id), progress)
+				GameState.complete_quest(StringName("optional_" + optional_id))
+			optional_objective_progress[optional_id] = progress
 	$HUD/Title.text = level_data.level_name
 	objective.text = level_data.objective
 	required = level_data.required
@@ -132,8 +139,12 @@ func setup_level() -> void:
 	checkpoint_x = level_data.checkpoint_x
 	boss_bar.visible = level_data.has_boss
 	if level_data.has_boss:
-		boss_bar.max_value = level_data.boss_hp
-		boss_bar.value = level_data.boss_hp
+		var boss_hp := maxi(
+			1,
+			roundi(float(level_data.boss_hp) * GameSettings.enemy_health_multiplier())
+		)
+		boss_bar.max_value = boss_hp
+		boss_bar.value = boss_hp
 	for spawn in level_data.enemy_spawns:
 		var spawn_x := float(spawn.get("x", 0.0))
 		var spawn_hp := int(spawn.get("hp", 0))
@@ -205,6 +216,7 @@ func setup_level() -> void:
 	var continuation_textures: Array[Texture2D] = []
 	for background_path in level_data.background_paths:
 		continuation_textures.append(load(background_path) as Texture2D)
+	_add_parallax_layer(continuation_textures[0])
 	var background_x := -continuation_textures[0].get_width() * BACKGROUND_SCALE_X
 	var continuation_index := 0
 	while background_x < level_length + 1400.0:
@@ -222,6 +234,25 @@ func setup_level() -> void:
 		add_child(tile)
 		background_x += tile_width - overlap
 		continuation_index += 1
+
+
+func _add_parallax_layer(texture: Texture2D) -> void:
+	var parallax := Parallax2D.new()
+	parallax.name = "FarParallax"
+	parallax.scroll_scale = Vector2(0.34, 0.62)
+	var scale_x := BACKGROUND_SCALE_X * 0.78
+	var scale_y := BACKGROUND_SCALE_Y * 0.70
+	var repeat_width := texture.get_width() * scale_x
+	parallax.repeat_size = Vector2(repeat_width, 0.0)
+	parallax.repeat_times = 8
+	parallax.z_index = -9
+	var layer_sprite := Sprite2D.new()
+	layer_sprite.texture = texture
+	layer_sprite.position = Vector2(repeat_width * 0.5, BACKGROUND_Y - 36.0)
+	layer_sprite.scale = Vector2(scale_x, scale_y)
+	layer_sprite.modulate = Color(0.68, 0.78, 0.92, 0.28)
+	parallax.add_child(layer_sprite)
+	add_child(parallax)
 
 func _make_background_material(fade_in: float, fade_out: float) -> ShaderMaterial:
 	var shader := Shader.new()
@@ -318,16 +349,16 @@ func _add_goal_pole() -> void:
 	$Goal.add_child(flag)
 
 func spawn_route_hazards() -> void:
-	hazard_count = level_data.hazard_positions.size()
+	hazard_count = (
+		level_data.hazards.size()
+		if not level_data.hazards.is_empty()
+		else level_data.hazard_positions.size()
+	)
 	level_builder.spawn_route_hazards()
 
 
 func _find_level_data(level_order: int) -> LevelData:
-	for resource in LEVEL_DATA_RESOURCES:
-		var data := resource as LevelData
-		if data.level_order == level_order:
-			return data
-	return null
+	return LevelCatalog.get_level(level_order)
 
 func spawn_hazard(x: float, y: float) -> void:
 	var hazard := Area2D.new()
@@ -395,7 +426,7 @@ func find_nearest_safe_position(origin: Vector2) -> Vector2:
 func spawn_enemy(at: Vector2, hp: int, is_boss: bool, spider_variant: int = 0, counts_for_clear: bool = true, is_test_spawn: bool = false) -> void:
 	var e = ENEMY.instantiate()
 	e.position = at
-	e.hp = hp
+	e.hp = maxi(1, roundi(float(hp) * GameSettings.enemy_health_multiplier()))
 	e.boss = is_boss
 	e.spider_variant = spider_variant
 	e.debug_test_spawn = is_test_spawn
@@ -423,6 +454,58 @@ func spawn_coin(at: Vector2) -> void:
 	c.add_child(shape)
 	c.body_entered.connect(_on_coin_body.bind(c))
 	actors.add_child(c)
+
+
+func spawn_secret_collectible(at: Vector2, secret_id: StringName) -> void:
+	var collectible := Area2D.new()
+	collectible.name = "SecretScale_%s" % str(secret_id)
+	collectible.position = at
+	collectible.collision_layer = 0
+	collectible.collision_mask = 1
+	collectible.add_to_group("secret_collectibles")
+	var outer := Polygon2D.new()
+	outer.polygon = PackedVector2Array([
+		Vector2(0.0, -30.0),
+		Vector2(19.0, -8.0),
+		Vector2(12.0, 20.0),
+		Vector2(0.0, 30.0),
+		Vector2(-12.0, 20.0),
+		Vector2(-19.0, -8.0)
+	])
+	outer.color = Color(0.25, 0.88, 1.0, 1.0)
+	collectible.add_child(outer)
+	var inner := Polygon2D.new()
+	inner.polygon = PackedVector2Array([
+		Vector2(0.0, -17.0),
+		Vector2(9.0, -3.0),
+		Vector2(0.0, 17.0),
+		Vector2(-9.0, -3.0)
+	])
+	inner.color = Color(0.96, 1.0, 1.0, 1.0)
+	collectible.add_child(inner)
+	var shape := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = 38.0
+	shape.shape = circle
+	collectible.add_child(shape)
+	collectible.body_entered.connect(_on_secret_collectible_body.bind(secret_id, collectible))
+	actors.add_child(collectible)
+
+
+func _on_secret_collectible_body(
+	body: Node2D,
+	secret_id: StringName,
+	collectible: Area2D
+) -> void:
+	if not body.is_in_group("player") or not GameState.collect_secret(secret_id):
+		return
+	GameState.coins += 4
+	_update_optional_objectives("collect_secret", 1)
+	notice.text = "Secret Dragon Scale found! (+4 coins)"
+	AudioManager.play_sfx("coin")
+	GameState.save_progress()
+	collectible.queue_free()
+	update_hud()
 
 func spawn_shop(at: Vector2) -> void:
 	var shop := Area2D.new()
@@ -526,6 +609,7 @@ func _on_daddy_animation_finished() -> void:
 func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 	if body.is_in_group("player"):
 		GameState.coins += 1
+		GameState.record_coin_pickup()
 		_update_optional_objectives("collect_coins", 1)
 		GameState.save_progress()
 		AudioManager.play_sfx("coin")
@@ -543,6 +627,12 @@ func _open_shop() -> void:
 		"Wind Boots Owned"
 		if GameState.boots_purchased
 		else "Buy Wind Boots (%d Coins)" % GameState.boots_cost
+	)
+	shop_heart_container.disabled = GameState.max_hearts >= 5 or GameState.coins < 12
+	shop_heart_container.text = (
+		"Heart Containers Maxed"
+		if GameState.max_hearts >= 5
+		else "Heart Container (%d/5) - 12 Coins" % GameState.max_hearts
 	)
 	_update_upgrade_buttons()
 	shop_panel.visible = true
@@ -573,6 +663,21 @@ func _purchase_boots() -> void:
 		GameState.save_progress()
 	else:
 		notice.text = "Wind Boots cost %d Dragon Coins and can only be purchased once." % GameState.boots_cost
+	update_hud()
+
+
+func _purchase_heart_container() -> void:
+	if GameState.buy_heart_container():
+		notice.text = "Heart Container purchased. Maximum health increased!"
+		AudioManager.play_sfx("shop")
+		GameState.save_progress()
+	else:
+		notice.text = (
+			"Maximum health is already 5 hearts."
+			if GameState.max_hearts >= 5
+			else "A Heart Container costs 12 Dragon Coins."
+		)
+	_open_shop()
 	update_hud()
 
 
@@ -761,17 +866,12 @@ func on_enemy_defeated() -> void:
 			GameState.complete_quest(level_data.boss_defeat_quest)
 		if level_data.boss_defeat_flag != &"":
 			GameState.set_story_flag(level_data.boss_defeat_flag)
-		GameState.save_progress()
 		AudioManager.play_sfx("boss_defeat")
 		notice.text = level_data.boss_defeat_notice
-		GameState.checkpoint = level_data.next_level
-		GameState.checkpoint_position = 110.0
 		await get_tree().create_timer(1.4).timeout
-		if GameState.level != level_data.level_order:
+		if not is_inside_tree() or GameState.level != level_data.level_order:
 			return
-		GameState.level = level_data.next_level
-		GameState.save_progress()
-		get_tree().reload_current_scene()
+		_complete_level()
 	elif cleared >= required:
 		notice.text = level_data.encounter_clear_notice
 		if not level_data.encounter_clear_speaker.is_empty():
@@ -784,6 +884,28 @@ func on_enemy_defeated() -> void:
 				level_data.encounter_clear_reaction
 			))
 	update_hud()
+
+
+func _complete_level() -> void:
+	if _level_completion_started or level_data == null:
+		return
+	_level_completion_started = true
+	var completed_level := level_data.level_order
+	var next_level := level_data.next_level
+	GameState.record_level_completion(completed_level, next_level, level_data.has_daddy)
+	if next_level > 0:
+		GameState.level = next_level
+		GameState.checkpoint = next_level
+		GameState.checkpoint_position = 110.0
+	else:
+		GameState.level = completed_level
+		GameState.checkpoint = completed_level
+		GameState.checkpoint_position = 110.0
+	GameState.hearts = GameState.max_hearts
+	GameState.paused = true
+	GameState.save_progress()
+	get_tree().change_scene_to_file("res://results.tscn")
+
 
 func kill_all_entities() -> void:
 	for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -798,6 +920,8 @@ func kill_all_entities() -> void:
 func _process(_delta: float) -> void:
 	if GameState.paused:
 		return
+	GameState.advance_play_time(_delta)
+	_update_camera_lookahead(_delta)
 	_update_camera_shake(_delta)
 	_update_boss_camera()
 	_update_story_npc_escape(_delta)
@@ -853,13 +977,8 @@ func _process(_delta: float) -> void:
 		if level_data.has_daddy:
 			return
 		if cleared >= required:
-			GameState.level = level_data.next_level
 			AudioManager.play_sfx("level_complete")
-			GameState.checkpoint = GameState.level
-			GameState.checkpoint_position = 110
-			GameState.save_progress()
-			player.position.x = 100
-			get_tree().reload_current_scene()
+			_complete_level()
 		else:
 			notice.text = "Clear the required encounter before leaving this area."
 	if player.position.x >= checkpoint_x and GameState.checkpoint == GameState.level and GameState.checkpoint_position < checkpoint_x:
@@ -883,6 +1002,22 @@ func _update_boss_camera() -> void:
 		player_camera.limit_left = -10000000
 		player_camera.limit_right = 10000000
 		boss_camera_active = false
+
+
+func _update_camera_lookahead(delta: float) -> void:
+	var target_offset := 0.0
+	if not boss_camera_active:
+		target_offset = clampf(
+			player.velocity.x * 0.24,
+			-CAMERA_LOOK_AHEAD_DISTANCE,
+			CAMERA_LOOK_AHEAD_DISTANCE
+		)
+	player_camera.position.x = move_toward(
+		player_camera.position.x,
+		target_offset,
+		CAMERA_LOOK_AHEAD_RESPONSE * delta
+	)
+
 
 func _start_story_npc_escape(character_name: String) -> void:
 	var npc := story_npc_actors.get(character_name) as Node2D
@@ -940,7 +1075,7 @@ func _update_optional_objectives(objective_type: String, amount: int) -> void:
 
 func update_hud() -> void:
 	if is_instance_valid(hud):
-		hud.text = "♥ %d    Lives %d    Milk %d/50    Dragon coins %d    Enemies %d/%d" % [GameState.hearts, GameState.lives, GameState.milk, GameState.coins, cleared, required]
+		hud.text = "♥ %d/%d    Lives %d    Milk %d/50    Dragon coins %d    Enemies %d/%d" % [GameState.hearts, GameState.max_hearts, GameState.lives, GameState.milk, GameState.coins, cleared, required]
 	if is_instance_valid(objective):
 		if level_data != null and level_data.has_boss:
 			objective.text = "%s — %d HP" % [level_data.objective, int(boss_bar.value)]
@@ -1009,7 +1144,7 @@ func _spawn_combat_particles(
 
 
 func _trigger_camera_shake(intensity: float) -> void:
-	if GameSettings.reduced_flash:
+	if GameSettings.reduced_flash or not GameSettings.screen_shake_enabled:
 		return
 	_camera_shake_time = 0.12
 	_camera_shake_strength = clampf(intensity * 18.0, 2.0, 12.0)
@@ -1070,20 +1205,21 @@ func _on_retry_pressed() -> void:
 	retry()
 
 func _on_finish_pressed() -> void:
-	GameState.reset_game()
-	get_tree().change_scene_to_file("res://menu.tscn")
+	_complete_level()
 
 func game_over() -> void:
+	GameState.record_death()
 	if GameState.consume_life():
 		GameState.paused = false
 		GameState.save_progress()
 		get_tree().reload_current_scene()
 		return
 	GameState.paused = true
+	GameState.save_progress()
 	$HUD/GameOver.visible = true
 
 func retry() -> void:
-	GameState.hearts = 3
+	GameState.hearts = GameState.max_hearts
 	GameState.lives = 3
 	GameState.milk = 50
 	GameState.boots_purchased = false

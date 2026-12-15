@@ -23,6 +23,7 @@ class_name LevelData
 @export var bridge_enemy_variant := 2
 @export var set_pieces: Array[Dictionary] = []
 @export var hazard_positions: Array[float] = []
+@export var hazards: Array[Dictionary] = []
 @export var coin_caches: Array[Dictionary] = []
 @export var enemy_spawns: Array[Dictionary] = []
 @export var coin_count := 0
@@ -46,6 +47,8 @@ class_name LevelData
 @export_multiline var boss_intro_text := ""
 @export var boss_intro_flag := &""
 @export var has_daddy := false
+@export var secret_collectibles: Array[Dictionary] = []
+@export var is_bonus_level := false
 @export var rescue_message := ""
 @export var encounter_clear_speaker := ""
 @export_multiline var encounter_clear_text := ""

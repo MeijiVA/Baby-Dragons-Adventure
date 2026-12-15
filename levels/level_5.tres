@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://level_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+level_name = "Skyway Challenge"
+level_id = &"skyway"
+level_order = 5
+next_level = 6
+music_track = 2
+objective = "Objective: Defeat the flying sentries"
+intro_title = "Skyway Challenge"
+intro_message = "A bonus route above the mountain. Find the hidden scale and clear the flying sentries."
+intro_flag = &"level_5_intro_seen"
+background_paths = Array[String](["res://assets/backgrounds/areas/dragon_lady_mountain_castle_01.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_02.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_03.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_04.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_05.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_06.jpg"])
+platform_art_path = "res://assets/backgrounds/areas/mountain_stone_earth.png"
+ground_tint = Color(0.82, 0.86, 0.96, 1)
+route_length = 7600.0
+checkpoint_x = 3800.0
+required = 4
+terrain_profile = Array[Dictionary]([{"start_x": 0.0, "end_x": 1900.0, "top_y": 650.0}, {"start_x": 1900.0, "end_x": 3900.0, "top_y": 590.0}, {"start_x": 3900.0, "end_x": 5700.0, "top_y": 545.0}, {"start_x": 5700.0, "end_x": 7600.0, "top_y": 610.0}])
+terrain_blocks = Array[Dictionary]([{"x": 2100.0, "top_y": 500.0, "width": 180.0, "height": 90.0}, {"x": 5850.0, "top_y": 460.0, "width": 200.0, "height": 150.0}])
+set_pieces = Array[Dictionary]([{"x": 2600.0, "platforms": [{"x_offset": 0.0, "y_offset": -130.0, "width": 220.0, "height": 52.0}], "moving_platforms": [{"x_offset": 330.0, "y_offset": -185.0, "width": 180.0, "height": 36.0, "axis": Vector2(0, -1), "amplitude": 48.0, "period": 2.2, "phase": 0.4}], "obstacles": []}, {"x": 4700.0, "platforms": [{"x_offset": 0.0, "y_offset": -100.0, "width": 240.0, "height": 52.0}], "moving_platforms": [], "obstacles": [{"x_offset": 390.0}]}])
+enemy_spawns = Array[Dictionary]([{"x": 1400.0, "hp": 4, "variant": 5}, {"x": 3100.0, "hp": 4, "variant": 5}, {"x": 4850.0, "hp": 5, "variant": 4}, {"x": 6500.0, "hp": 4, "variant": 5}])
+coin_count = 22
+coin_start_x = 350.0
+coin_end_x = 7300.0
+coin_y_base = 530.0
+coin_y_variation = 36.0
+coin_caches = Array[Dictionary]([{"x": 4500.0, "count": 6, "spacing": 40.0, "height_offset": 190.0, "vertical_variation": 16.0}])
+hazard_count = 3
+hazards = Array[Dictionary]([{"type": "moving", "x": 1700.0, "y_offset": 0.0, "axis": Vector2(0, -1), "amplitude": 90.0, "period": 2.2}, {"type": "timed", "x": 4200.0, "y_offset": 0.0, "active_time": 1.4, "inactive_time": 2.0, "phase": 0.8}, {"type": "moving", "x": 6900.0, "y_offset": 0.0, "axis": Vector2(1, 0), "amplitude": 78.0, "period": 2.8, "width": 76.0}])
+secret_collectibles = Array[Dictionary]([{"id": "skyway_scale", "x": 4300.0, "height_offset": 250.0}])
+is_bonus_level = true
+optional_objectives = Array[Dictionary]([{"id": "find_skyway_scale", "text": "Find the hidden Skyway Scale", "type": "collect_secret", "secret_id": "skyway_scale", "target": 1, "reward_coins": 0}])

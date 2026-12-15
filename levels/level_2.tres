@@ -45,4 +45,5 @@ encounter_clear_text = "You defeated the larger spiders. The village can rest!"
 encounter_clear_notice = "All ten larger spiders are defeated. Kuya Dion runs home crying."
 encounter_clear_quest = &"dion_spiders"
 encounter_clear_reaction = &"dion_escape"
-optional_objectives = Array[Dictionary]([{"id": "collect_20_coins", "text": "Collect 20 dragon coins", "type": "collect_coins", "target": 20, "reward_coins": 3}])
+secret_collectibles = Array[Dictionary]([{"id": "dion_scale", "x": 9300.0, "height_offset": 235.0}])
+optional_objectives = Array[Dictionary]([{"id": "collect_20_coins", "text": "Collect 20 dragon coins", "type": "collect_coins", "target": 20, "reward_coins": 3}, {"id": "find_dion_scale", "text": "Find the hidden Village Scale", "type": "collect_secret", "secret_id": "dion_scale", "target": 1, "reward_coins": 0}])

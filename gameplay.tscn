@@ -221,6 +221,12 @@ offset_top = 470.0
 offset_right = 415.0
 offset_bottom = 510.0
 text = "Long Dash (6 Coins)"
+[node name="BuyHeartContainer" type="Button" parent="HUD/ShopPanel"]
+offset_left = 65.0
+offset_top = 520.0
+offset_right = 415.0
+offset_bottom = 560.0
+text = "Heart Container (12 Coins)"
 [node name="BossHealth" type="ProgressBar" parent="HUD"]
 offset_left = 440.0
 offset_top = 56.0

@@ -6,6 +6,10 @@ Godot 4 single-player project based on the supplied source ZIP and design docume
 
 Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the keyboard controls or change them from the main menu's Controls screen. The project is designed for offline single-player play.
 
+## Tests
+
+Run the resource and progression checks with `godot --headless --path . --script res://tests/test_level_resources.gd` and `godot --headless --path . --script res://tests/test_content_progression.gd`. Run the six-level scene smoke test with `godot --headless --path . res://tests/level_runtime_smoke.tscn`.
+
 ## Controls
 
 - Left / Right arrows: move (defaults)
@@ -17,33 +21,39 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 - C: dash (default; direction locks at activation)
 - E: interact with Ate MJ or release Daddy Dragon (default)
 - Escape: pause (default)
+- Gamepad: left stick to move; A jump; D-pad Down drop-through; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
 - Android/touch screens: on-screen movement, jump, milk, dash, interact, and pause controls appear automatically.
-- Main menu > Controls: rebind keyboard actions; Backspace cancels a capture and Reset Defaults restores the defaults.
+- Main menu > Controls: rebind keyboard and gamepad actions; Backspace cancels a capture and Reset Defaults restores the defaults.
 
 ## Implemented
 
 - Main menu and story introduction using facts from the design document.
 - Four-stage story: Natnat's area, Dion's area, Dragon Lady's castle, and Daddy Dragon's rescue.
+- Two replayable bonus stages, Skyway Challenge and Crystal Caverns Challenge, unlock after Daddy Dragon is rescued. Use Main Menu > Level Select to replay unlocked stages.
 - Compact side-scrolling routes with continuous flat ground, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
 - Documented encounter outcomes: Natnat runs away crying after his five spiders are defeated; Dion runs home crying after his ten larger spiders are defeated.
 - Player movement, jumping, directional milk projectiles, and idle, walk, jump, and hurt sprite-sheet frames.
-- Persisted, rebindable keyboard controls for movement, jump, milk, dash, interaction, and pause.
+- Persisted, rebindable keyboard and gamepad controls for movement, jump, milk, dash, interaction, and pause.
 - Persistent Continue/Start selection, with level, milk, and coin progress saved across sessions.
 - Settings menu for master volume, fullscreen, and touch-button size.
 - First-run tutorial panel explaining movement, combat, dash, interact, and drop-through.
 - Objective HUD for each stage.
 - Procedural jump, shot, coin, stomp, damage, defeat, checkpoint, shop, and level audio without external audio files.
-- F1 debug mode for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload.
+- Debug builds provide F1 tools for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload. These controls are unavailable in release builds.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
 - Level data is stored in reusable `LevelData` resources for route length, terrain, authored set-piece layouts, exact hazard and cache placements, spawns, biome art, backgrounds, NPCs, shops, bosses, arena platforms, and stage transitions.
-- Stages 1 and 2 have optional coin-collection objectives with persistent progress and coin rewards; optional objectives never block the main route.
+- Level hazards support stationary, moving, and timed types. Stages include a flying sentry archetype alongside the existing web-shooting armored spider.
+- Every level has one persistent secret Dragon Scale and an optional objective; earlier coin objectives remain optional and never block the main route.
 - Spider tuning is stored in `EnemyArchetype` resources. Nearby spiders coordinate special attacks, armored spiders have breakable armor windows, and repeated hits can stagger them.
 - Ate MJ offers three persistent combat upgrades: Charged Melee, Multi-Shot Milk, and Long Dash.
 - Three-phase Dragon Lady battle with phase-specific movement and attack timing.
-- Three hearts, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
+- Three starting hearts, up to five hearts through shop upgrades, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
 - Fifty shots per bottle; milk and hearts are separate.
 - Collectible coins and an Ate MJ shop prompt where a two-coin purchase refills the bottle to 50 shots.
 - Ate MJ also sells Wind Boots for 8 Dragon Coins. Boots increase sprint speed and jump height.
+- Per-level results show elapsed time, coins collected, and deaths; the story ending includes a campaign summary and credits screen.
+- Area scenery includes a slower-moving parallax layer. Camera smoothing, boss-arena locking, and screen shake remain available; screen shake has its own setting.
+- Settings include Story/Adventure/Challenge difficulty, Assist Mode, reduced flash, screen shake, and Protanopia/Deuteranopia/Tritanopia display filters.
 - Milk Laser pierces through enemies and deals 2 damage without adding a new art texture.
 - Five three-hit spiders in Stage 1; ten five-hit larger spiders in Stage 2.
 - The four in-game spider variants have six-frame walking animations. Larger spiders telegraph, lunge, and recover using a four-pose animation while keeping the existing contact-damage rules. The small purple spider is not used.

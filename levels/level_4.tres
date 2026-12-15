@@ -35,3 +35,5 @@ coin_caches = Array[Dictionary]([{"x": 2960.0, "count": 5, "spacing": 44.0, "hei
 has_daddy = true
 markers = Array[Dictionary]([{"x": 900.0, "text": "Castle Prison"}, {"x": 4000.0, "text": "Find Daddy Dragon"}])
 rescue_message = "Daddy Dragon is being held in the castle prison. Reach the end of the passage and press C to release him."
+secret_collectibles = Array[Dictionary]([{"id": "prison_scale", "x": 4300.0, "height_offset": 220.0}])
+optional_objectives = Array[Dictionary]([{"id": "find_prison_scale", "text": "Find the hidden Prison Scale", "type": "collect_secret", "secret_id": "prison_scale", "target": 1, "reward_coins": 0}])
