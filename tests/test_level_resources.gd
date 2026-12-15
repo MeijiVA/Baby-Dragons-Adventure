@@ -43,6 +43,8 @@ func _init() -> void:
 		assert(archetype.default_hp > 0)
 		assert(archetype.aggro_range > 0.0)
 		assert(archetype.special_cooldown > 0.0)
+	assert((load("res://archetypes/armored.tres") as EnemyArchetype).armor_points > 0)
+	assert((load("res://archetypes/lunger.tres") as EnemyArchetype).armor_points == 0)
 
 	print("Level and enemy resource smoke test passed.")
 	quit()

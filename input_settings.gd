@@ -3,10 +3,11 @@ extends Node
 const SETTINGS_PATH := "user://input_settings.cfg"
 const BINDINGS_SECTION := "bindings"
 const LAYOUT_SECTION := "layout"
-const CONTROL_LAYOUT_VERSION := 7
+const CONTROL_LAYOUT_VERSION := 8
 const DEFAULT_BINDINGS := {
 	"move_left": KEY_LEFT,
 	"move_right": KEY_RIGHT,
+	"aim_up": KEY_UP,
 	"jump": KEY_SPACE,
 	"drop_down": KEY_DOWN,
 	"crouch": KEY_S,
@@ -20,6 +21,7 @@ const DEFAULT_BINDINGS := {
 const DEFAULT_GAMEPAD_BINDINGS := {
 	"move_left": {"kind": "axis", "index": JOY_AXIS_LEFT_X, "value": -1.0},
 	"move_right": {"kind": "axis", "index": JOY_AXIS_LEFT_X, "value": 1.0},
+	"aim_up": {"kind": "axis", "index": JOY_AXIS_RIGHT_Y, "value": -1.0},
 	"jump": {"kind": "button", "index": JOY_BUTTON_A, "value": 0.0},
 	"drop_down": {"kind": "button", "index": JOY_BUTTON_DPAD_DOWN, "value": 0.0},
 	"crouch": {"kind": "button", "index": JOY_BUTTON_LEFT_STICK, "value": 0.0},

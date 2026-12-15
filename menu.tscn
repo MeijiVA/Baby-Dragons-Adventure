@@ -179,9 +179,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -300.0
-offset_top = -320.0
+offset_top = -350.0
 offset_right = 300.0
-offset_bottom = 320.0
+offset_bottom = 350.0
 [node name="Title" type="Label" parent="SettingsPanel"]
 offset_left = 30.0
 offset_top = 24.0
@@ -192,85 +192,156 @@ text = "Settings"
 horizontal_alignment = 1
 [node name="VolumeLabel" type="Label" parent="SettingsPanel"]
 offset_left = 70.0
-offset_top = 100.0
+offset_top = 89.0
 offset_right = 250.0
-offset_bottom = 135.0
+offset_bottom = 124.0
 text = "Master Volume"
 [node name="Volume" type="HSlider" parent="SettingsPanel"]
 offset_left = 270.0
-offset_top = 102.0
+offset_top = 91.0
 offset_right = 530.0
-offset_bottom = 132.0
+offset_bottom = 121.0
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.8
+[node name="MusicLabel" type="Label" parent="SettingsPanel"]
+offset_left = 70.0
+offset_top = 133.0
+offset_right = 250.0
+offset_bottom = 168.0
+text = "Music Volume"
+[node name="MusicVolume" type="HSlider" parent="SettingsPanel"]
+offset_left = 270.0
+offset_top = 135.0
+offset_right = 530.0
+offset_bottom = 165.0
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.8
+[node name="SfxLabel" type="Label" parent="SettingsPanel"]
+offset_left = 70.0
+offset_top = 177.0
+offset_right = 250.0
+offset_bottom = 212.0
+text = "SFX Volume"
+[node name="SfxVolume" type="HSlider" parent="SettingsPanel"]
+offset_left = 270.0
+offset_top = 179.0
+offset_right = 530.0
+offset_bottom = 209.0
 min_value = 0.0
 max_value = 1.0
 step = 0.05
 value = 0.8
 [node name="Fullscreen" type="CheckButton" parent="SettingsPanel"]
 offset_left = 70.0
-offset_top = 165.0
+offset_top = 218.0
 offset_right = 530.0
-offset_bottom = 205.0
+offset_bottom = 258.0
 text = "Fullscreen"
 [node name="TouchLabel" type="Label" parent="SettingsPanel"]
 offset_left = 70.0
-offset_top = 235.0
+offset_top = 263.0
 offset_right = 250.0
-offset_bottom = 270.0
+offset_bottom = 298.0
 text = "Touch Size"
 [node name="TouchSensitivity" type="HSlider" parent="SettingsPanel"]
 offset_left = 270.0
-offset_top = 237.0
+offset_top = 265.0
 offset_right = 530.0
-offset_bottom = 267.0
+offset_bottom = 295.0
 min_value = 0.75
 max_value = 1.25
 step = 0.05
 value = 1.0
+[node name="BlockoutTestingMode" type="CheckButton" parent="SettingsPanel"]
+offset_left = 70.0
+offset_top = 303.0
+offset_right = 530.0
+offset_bottom = 343.0
+text = "Block-Out Test Mode"
+tooltip_text = "Replaces character and environment art with collision-sized colored shapes for testing."
 [node name="ReducedFlash" type="CheckButton" parent="SettingsPanel"]
 offset_left = 70.0
-offset_top = 295.0
+offset_top = 345.0
 offset_right = 530.0
-offset_bottom = 335.0
+offset_bottom = 385.0
 text = "Reduced Flash"
+tooltip_text = "Reduces rapid visual flashes and intense hit feedback."
 [node name="ScreenShake" type="CheckButton" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 340.0
-offset_right = 530.0
-offset_bottom = 380.0
-text = "Screen Shake"
-[node name="AssistMode" type="CheckButton" parent="SettingsPanel"]
 offset_left = 70.0
 offset_top = 385.0
 offset_right = 530.0
 offset_bottom = 425.0
+text = "Screen Shake"
+tooltip_text = "Turn off camera shake during impacts and boss attacks."
+[node name="AssistMode" type="CheckButton" parent="SettingsPanel"]
+offset_left = 70.0
+offset_top = 425.0
+offset_right = 530.0
+offset_bottom = 465.0
 text = "Assist Mode"
+tooltip_text = "Reduces enemy health and extends damage invulnerability."
 [node name="DifficultyLabel" type="Label" parent="SettingsPanel"]
 offset_left = 70.0
-offset_top = 440.0
+offset_top = 470.0
 offset_right = 250.0
-offset_bottom = 475.0
+offset_bottom = 505.0
 text = "Difficulty"
 [node name="Difficulty" type="OptionButton" parent="SettingsPanel"]
 offset_left = 270.0
-offset_top = 440.0
+offset_top = 470.0
 offset_right = 530.0
-offset_bottom = 475.0
+offset_bottom = 505.0
 [node name="ColorblindLabel" type="Label" parent="SettingsPanel"]
 offset_left = 70.0
-offset_top = 490.0
+offset_top = 510.0
 offset_right = 250.0
-offset_bottom = 525.0
-text = "Color Vision"
+offset_bottom = 545.0
+text = "Color Filter"
 [node name="ColorblindMode" type="OptionButton" parent="SettingsPanel"]
 offset_left = 270.0
-offset_top = 490.0
+offset_top = 510.0
 offset_right = 530.0
-offset_bottom = 525.0
+offset_bottom = 545.0
+tooltip_text = "Applies a palette filter for Protanopia, Deuteranopia, or Tritanopia."
+[node name="DialogueSizeLabel" type="Label" parent="SettingsPanel"]
+offset_left = 70.0
+offset_top = 550.0
+offset_right = 250.0
+offset_bottom = 585.0
+text = "Dialogue Text Size"
+[node name="DialogueSize" type="HSlider" parent="SettingsPanel"]
+offset_left = 270.0
+offset_top = 552.0
+offset_right = 530.0
+offset_bottom = 582.0
+min_value = 0.8
+max_value = 1.4
+step = 0.1
+value = 1.0
+[node name="DialogueSpeedLabel" type="Label" parent="SettingsPanel"]
+offset_left = 70.0
+offset_top = 590.0
+offset_right = 250.0
+offset_bottom = 625.0
+text = "Dialogue Text Speed"
+[node name="DialogueSpeed" type="HSlider" parent="SettingsPanel"]
+offset_left = 270.0
+offset_top = 592.0
+offset_right = 530.0
+offset_bottom = 622.0
+min_value = 0.5
+max_value = 2.0
+step = 0.1
+value = 1.0
 [node name="Close" type="Button" parent="SettingsPanel"]
 offset_left = 205.0
-offset_top = 550.0
+offset_top = 630.0
 offset_right = 395.0
-offset_bottom = 600.0
+offset_bottom = 670.0
 text = "Back"
 [node name="LevelSelectPanel" type="Panel" parent="."]
 visible = false

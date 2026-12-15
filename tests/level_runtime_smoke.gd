@@ -7,9 +7,14 @@ func _ready() -> void:
 
 func _start() -> void:
 	GameState.tutorial_seen = true
+	GameSettings.blockout_testing_mode = true
 	GameState.boots_purchased = false
 	GameState.wing_boost_purchased = false
 	GameState.wall_grips_purchased = false
+	GameState.collected_coin_ids.clear()
+	InputSettings._bindings = InputSettings.DEFAULT_BINDINGS.duplicate()
+	InputSettings._gamepad_bindings = InputSettings.DEFAULT_GAMEPAD_BINDINGS.duplicate(true)
+	InputSettings._apply_all_bindings()
 	_assert_jump_binding()
 	var hazard_script := load("res://route_hazard.gd") as Script
 	var hazard = hazard_script.new()
@@ -28,11 +33,66 @@ func _start() -> void:
 	assert(menu_scene.get_node("ControlsPanel").visible)
 	assert(not menu_scene.get_node("VBox").visible)
 	menu_scene.get_node("ControlsPanel/Close").emit_signal("pressed")
+	menu_scene.open_settings()
+	var blockout_toggle := menu_scene.get_node("SettingsPanel/BlockoutTestingMode") as CheckButton
+	assert(blockout_toggle is CheckButton)
+	assert(
+		blockout_toggle.toggled.is_connected(
+			Callable(GameSettings, "set_blockout_testing_mode")
+		)
+	)
+	menu_scene.close_settings()
 	menu_scene.get_node("VBox/Start").emit_signal("pressed")
 	assert(menu_scene.get_node("Story").visible)
 	assert(not menu_scene.get_node("VBox").visible)
 	menu_scene.queue_free()
 	await get_tree().process_frame
+	GameState.level = 1
+	GameState.hearts = 3
+	GameState.max_hearts = 3
+	GameState.lives = 3
+	GameState.milk = 50
+	GameState.level_start_milk = 50
+	GameState.coins = 0
+	GameState.boots_purchased = false
+	GameState.wing_boost_purchased = false
+	GameState.wall_grips_purchased = false
+	GameState.combat_upgrades.clear()
+	GameState.current_area_purchases.clear()
+	GameState.collected_coin_ids.clear()
+	GameState.purchase_area_level = 1
+	GameState.active_stats_level = 0
+	GameState.highest_level_unlocked = 1
+	GameState.bonus_levels_unlocked = false
+	GameState.story_completed = false
+	GameState.story_flags.clear()
+	GameState.secret_collectibles.clear()
+	GameState.paused = false
+	GameSettings.difficulty = 1
+	GameSettings.assist_mode = false
+	GameState.checkpoint = 1
+	GameState.checkpoint_position = 110.0
+	GameSettings.blockout_testing_mode = false
+	var art_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(art_scene)
+	await get_tree().process_frame
+	assert(not art_scene.blockout_test_mode)
+	assert(art_scene.player.get_node("Sprite2D").visible)
+	assert(art_scene.player.get_node("Sprite2D").texture != null)
+	assert(not art_scene.get_node("Backdrop").visible)
+	var visible_enemy_found := false
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if not bool(enemy.get("boss")):
+			assert(enemy.get_node("Sprite2D").visible)
+			assert(enemy.get_node("Sprite2D").texture != null)
+			visible_enemy_found = true
+			break
+	assert(visible_enemy_found)
+	art_scene.free()
+	await get_tree().process_frame
+	GameSettings.blockout_testing_mode = true
+	var collected_test_coin := &"level_1_route_coin_0"
+	assert(GameState.claim_coin(collected_test_coin))
 
 	for level_order in range(1, 7):
 		GameState.level = level_order
@@ -44,6 +104,31 @@ func _start() -> void:
 		await get_tree().process_frame
 		assert(gameplay_scene.level_data.level_order == level_order)
 		assert(gameplay_scene.level_builder.get_child_count() > 0)
+		assert(gameplay_scene.blockout_test_mode)
+		assert(gameplay_scene.get_node("Backdrop").visible)
+		assert(not gameplay_scene.get_node("OriginalForest").visible)
+		assert(not gameplay_scene.player.get_node("Sprite2D").visible)
+		assert(gameplay_scene.player.get_node("Sprite2D").texture != null)
+		assert(is_instance_valid(gameplay_scene.player.blockout_body_visual))
+		assert(gameplay_scene.level_builder.blockout_test_mode)
+		if level_order == 1:
+			for coin in get_tree().get_nodes_in_group("coins"):
+				assert(StringName(str(coin.get_meta("coin_id"))) != collected_test_coin)
+		for enemy in get_tree().get_nodes_in_group("enemies"):
+			assert(not enemy.get_node("Sprite2D").visible)
+			assert(enemy.get_node("Sprite2D").texture != null)
+			assert(is_instance_valid(enemy.get_node_or_null("BlockoutEnemyBody")))
+			assert(is_instance_valid(enemy.get_node_or_null("BlockoutContactHitbox")))
+		if level_order == 1:
+			gameplay_scene.show_story_card("Dialogue test", "Readable dialogue appears gradually.")
+			assert(gameplay_scene.story_card_text.visible_characters == 0)
+			gameplay_scene._update_dialogue_reveal(0.1)
+			assert(gameplay_scene.story_card_text.visible_characters > 0)
+			gameplay_scene._close_story_card()
+			assert(gameplay_scene.story_card_text.visible_characters == -1)
+			assert(gameplay_scene.story_card.visible)
+			gameplay_scene._close_story_card()
+			assert(not gameplay_scene.story_card.visible)
 		var expected_hazard_count: int = (
 			gameplay_scene.level_data.hazards.size()
 			if not gameplay_scene.level_data.hazards.is_empty()
@@ -102,6 +187,10 @@ func _start() -> void:
 			await get_tree().physics_frame
 			assert(gameplay_scene.player.dash_active)
 			assert(gameplay_scene.player.dash_direction == 1)
+			assert(
+				(gameplay_scene.player.effect_markers["DashTrailOrigin"] as Marker2D)
+				.position.x < 0.0
+			)
 			Input.action_release("dash")
 			Input.action_release("move_right")
 			Input.action_press("move_left")
@@ -118,13 +207,46 @@ func _start() -> void:
 				await get_tree().physics_frame
 			Input.action_release("move_right")
 			assert(gameplay_scene.player.global_position.x > start_x + 20.0)
+			await _test_gamepad_up_aim_and_charge(gameplay_scene.player)
+			await _test_touch_up_aim_and_charge(gameplay_scene)
+			_assert_effect_marker_alignment(gameplay_scene.player)
+			var initial_milk := GameState.milk
+			GameState.milk = 50
+			gameplay_scene.player.attack_cooldown = 0.0
+			gameplay_scene.player.fire(false, Vector2.UP)
+			assert(gameplay_scene.player.last_attack_direction == Vector2.UP)
+			assert(GameState.milk == 49)
+			var shot_cooldown: float = gameplay_scene.player.attack_cooldown
 			gameplay_scene.player.perform_melee(false, Vector2.RIGHT)
+			assert(not gameplay_scene.player.melee_area.monitoring)
+			assert(is_equal_approx(gameplay_scene.player.attack_cooldown, shot_cooldown))
+			gameplay_scene.player.attack_cooldown = 0.0
+			gameplay_scene.player.perform_melee(false, Vector2.UP)
+			assert(gameplay_scene.player.last_attack_direction == Vector2.UP)
+			assert(gameplay_scene.player.melee_area.monitoring)
+			var milk_before_blocked_shot := GameState.milk
+			gameplay_scene.player.fire(false, Vector2.RIGHT)
+			assert(GameState.milk == milk_before_blocked_shot)
 			for _frame in range(5):
 				await get_tree().physics_frame
 			assert(gameplay_scene.player.melee_area.monitoring)
 			for _frame in range(15):
 				await get_tree().physics_frame
 			assert(not gameplay_scene.player.melee_area.monitoring)
+			GameState.milk = initial_milk
+
+			GameState.combat_upgrades["charged_melee"] = true
+			gameplay_scene.player.attack_cooldown = 0.0
+			Input.action_press("melee")
+			await get_tree().physics_frame
+			assert(gameplay_scene.player.charging_melee)
+			assert(gameplay_scene.player.charge_particles.visible)
+			Input.action_release("melee")
+			await get_tree().physics_frame
+			assert(not gameplay_scene.player.charging_melee)
+			assert(gameplay_scene.player.attack_cooldown > 0.0)
+			assert(not gameplay_scene.player.charge_particles.visible)
+			GameState.combat_upgrades.erase("charged_melee")
 			Input.action_press("jump")
 			for _frame in range(2):
 				await get_tree().physics_frame
@@ -166,6 +288,9 @@ func _start() -> void:
 				await get_tree().physics_frame
 			assert(gameplay_scene.player.is_on_floor())
 
+			var standing_block_height := _polygon_bounds(
+				gameplay_scene.player.blockout_body_visual.polygon
+			).size.y
 			Input.action_press("crouch")
 			await get_tree().physics_frame
 			assert(gameplay_scene.player.is_crouching)
@@ -176,9 +301,19 @@ func _start() -> void:
 			assert(
 				(player_shape.shape as CapsuleShape2D).height < 62.0
 			)
+			assert(
+				_polygon_bounds(gameplay_scene.player.blockout_body_visual.polygon).size.y
+				< standing_block_height
+			)
 			Input.action_release("crouch")
 			await get_tree().physics_frame
 			assert(not gameplay_scene.player.is_crouching)
+			assert(
+				is_equal_approx(
+					_polygon_bounds(gameplay_scene.player.blockout_body_visual.polygon).size.y,
+					standing_block_height
+				)
+			)
 
 			GameState.wing_boost_purchased = false
 			Input.action_press("jump")
@@ -199,11 +334,20 @@ func _start() -> void:
 			for _frame in range(100):
 				await get_tree().physics_frame
 			assert(gameplay_scene.player.is_on_floor())
-			Input.action_press("jump")
+			Input.action_press("aim_up")
 			assert(gameplay_scene.player.get_attack_direction() == Vector2.UP)
+			assert(not Input.is_action_pressed("jump"))
 			gameplay_scene.player._set_melee_hitbox(Vector2.UP)
 			assert(gameplay_scene.player._melee_shape.size.y > gameplay_scene.player._melee_shape.size.x)
-			Input.action_release("jump")
+			gameplay_scene.player.attack_cooldown = 0.0
+			Input.action_press("shoot")
+			await get_tree().physics_frame
+			assert(gameplay_scene.player.charge_particles.visible)
+			Input.action_release("shoot")
+			await get_tree().physics_frame
+			assert(gameplay_scene.player.last_attack_direction == Vector2.UP)
+			assert(not gameplay_scene.player.charge_particles.visible)
+			Input.action_release("aim_up")
 			Input.action_press("drop_down")
 			assert(gameplay_scene.player.get_attack_direction() == Vector2.DOWN)
 			gameplay_scene.player._set_melee_hitbox(Vector2.DOWN)
@@ -232,6 +376,14 @@ func _start() -> void:
 			assert(not gameplay_scene.player.is_ledge_grabbing)
 			assert(gameplay_scene.player.velocity.x < 0.0)
 			assert(gameplay_scene.player.velocity.y < 0.0)
+			gameplay_scene.player.global_position = Vector2(220.0, 550.0)
+			gameplay_scene.player.velocity = Vector2.ZERO
+			gameplay_scene.player.play_life_loss_animation()
+			assert(gameplay_scene.player.life_loss_animation_active)
+			for _frame in range(90):
+				await get_tree().physics_frame
+			assert(not gameplay_scene.player.life_loss_animation_active)
+			assert(is_zero_approx(gameplay_scene.player.sprite.rotation))
 			var ambusher: CharacterBody2D
 			for enemy in get_tree().get_nodes_in_group("enemies"):
 				if enemy.enemy_archetype.role == "ambusher":
@@ -242,15 +394,19 @@ func _start() -> void:
 			ambusher._start_ambush()
 			var ambush_start_position: Vector2 = ambusher.global_position
 			assert(ambusher.ambush_warning.visible)
+			assert(ambusher.ambush_drop_position.x == ambush_start_position.x)
+			var ambush_hitbox := ambusher.ambush_warning.get_node("Hitbox") as Polygon2D
+			assert(ambush_hitbox.polygon.size() > 20)
+			var ambush_bounds := _polygon_bounds(ambush_hitbox.polygon)
+			assert(is_equal_approx(ambush_bounds.size.x, ambusher.AMBUSH_DAMAGE_RADIUS * 2.0))
+			assert(ambush_bounds.size.y > ambusher.AMBUSH_HIDDEN_HEIGHT)
 			ambusher.ambush_timer = ambusher.special_telegraph_time / 2.0
 			ambusher._update_ambush(0.0)
-			var ambush_path: Vector2 = ambusher.ambush_drop_position - ambush_start_position
-			var ambush_sweep := ambusher.ambush_warning.get_node("Sweep") as Line2D
-			assert(ambush_sweep.points[1].distance_to(ambush_path * 0.5) < 0.01)
 			ambusher.ambush_timer = 0.0
 			ambusher._update_ambush(0.01)
 			assert(ambusher.ambush_state == ambusher.AmbushState.LEAP)
 			assert(ambusher.velocity.y < 0.0)
+			assert(is_zero_approx(ambusher.velocity.x))
 			assert(ambusher.global_position == ambush_start_position)
 			ambusher.ambush_timer = 0.0
 			ambusher._update_ambush(0.01)
@@ -258,10 +414,11 @@ func _start() -> void:
 			assert(not ambusher.get_node("Sprite2D").visible)
 			assert(ambusher.ambush_timer >= 2.0)
 			assert(ambusher.global_position == ambusher.ambush_hidden_position)
+			assert(not ambusher._blockout_body_visual.visible)
 			ambusher.ambush_timer = 0.0
 			ambusher._update_ambush(0.01)
 			assert(ambusher.ambush_state == ambusher.AmbushState.DROP)
-			assert(ambusher.get_node("Sprite2D").visible)
+			assert(ambusher._blockout_body_visual.visible)
 
 			var charger: CharacterBody2D
 			for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -271,11 +428,12 @@ func _start() -> void:
 			assert(is_instance_valid(charger))
 			charger._start_charger(1.0)
 			assert(charger.charger_warning.visible)
+			var charger_hitbox := charger.charger_warning.get_node("Hitbox") as Polygon2D
+			assert(charger_hitbox.polygon.size() > 20)
+			var charger_bounds := _polygon_bounds(charger_hitbox.polygon)
+			assert(charger_bounds.size.y >= charger.CONTACT_DAMAGE_RADIUS * 2.0)
 			charger.charger_timer = charger.special_telegraph_time / 2.0
 			charger._update_charger(0.0)
-			var charger_path: Vector2 = charger.charger_warning.get_node("Track").points[1]
-			var charger_sweep := charger.charger_warning.get_node("Sweep") as Line2D
-			assert(charger_sweep.points[1].distance_to(charger_path * 0.5) < 0.01)
 			charger.charger_timer = 0.0
 			charger._update_charger(0.01)
 			assert(charger.charger_state == charger.ChargerState.CHARGE)
@@ -293,6 +451,10 @@ func _start() -> void:
 			if level_order == 3:
 				assert(gameplay_scene.level_data.boss_hp == 10)
 				assert(is_instance_valid(dragon_lady))
+				assert(
+					dragon_lady.BOSS_TIRED_TIME
+					>= gameplay_scene.player.ATTACK_COOLDOWN * 3.0
+				)
 				assert(
 					dragon_lady.get_node("Sprite2D").texture.resource_path
 					== "res://assets/characters/dragon_lady_animation_strip.svg"
@@ -321,6 +483,8 @@ func _start() -> void:
 				== bridge_ambush_flag
 			)
 			assert(not reloaded_trigger.monitoring)
+			for coin in get_tree().get_nodes_in_group("coins"):
+				assert(StringName(str(coin.get_meta("coin_id"))) != collected_test_coin)
 			var enemies_before_reload_trigger := get_tree().get_nodes_in_group("enemies").size()
 			reloaded_scene.level_builder._on_bridge_trigger(
 				reloaded_scene.player,
@@ -334,6 +498,34 @@ func _start() -> void:
 			await get_tree().process_frame
 			if not bridge_ambush_was_set:
 				GameState.story_flags.erase(str(bridge_ambush_flag))
+	GameState.level = 1
+	GameState.checkpoint = 1
+	GameState.checkpoint_position = 880.0
+	GameState.lives = 0
+	GameSettings.blockout_testing_mode = true
+	var game_over_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(game_over_scene)
+	await get_tree().process_frame
+	assert(game_over_scene.get_node("HUD/GameOver").visible)
+	assert(game_over_scene.player.global_position.x == 880.0)
+	assert(
+		game_over_scene.get_node("HUD/GameOver/Retry").pressed.is_connected(
+			Callable(game_over_scene, "_on_retry_pressed")
+		)
+	)
+	assert(
+		game_over_scene.get_node("HUD/GameOver/Menu").pressed.is_connected(
+			Callable(game_over_scene, "_on_menu_pressed")
+		)
+	)
+	assert(
+		str(game_over_scene.get_node("HUD/GameOver/Details").text).contains(
+			"previous-area upgrades"
+		)
+	)
+	game_over_scene.free()
+	GameState.paused = false
+	GameState.lives = 3
 	GameState.story_completed = true
 	GameState.last_completed_level = 4
 	GameState.last_level_results = {"level": 4}
@@ -343,12 +535,47 @@ func _start() -> void:
 	assert(results_scene.get_node("Panel/Reunion").visible)
 	assert(results_scene.get_node("Panel/Reunion/Mommy").texture is AtlasTexture)
 	results_scene.free()
+
+	GameState.paused = true
+	var enemy_scene := load("res://enemy.tscn") as PackedScene
+	var armored = enemy_scene.instantiate()
+	armored.enemy_archetype = load("res://archetypes/armored.tres") as EnemyArchetype
+	armored.hp = 5
+	armored.blockout_test_mode = true
+	get_tree().root.add_child(armored)
+	await get_tree().process_frame
+	assert(armored.has_active_armor())
+	armored.take_hit(1)
+	assert(armored.armor_broken_time > 0.0)
+	armored._update_armor_cooldowns(armored.armor_break_time)
+	assert(is_equal_approx(armored.armor_reactivation_timer, 3.0))
+	assert(not armored.has_active_armor())
+	armored._update_armor_cooldowns(2.99)
+	assert(not armored.has_active_armor())
+	armored._update_armor_cooldowns(0.02)
+	assert(armored.has_active_armor())
+	armored.free()
+	GameState.paused = false
 	print("All six level and player movement smoke tests passed.")
 	get_tree().quit()
 
 
 func _assert_jump_binding() -> void:
 	assert(int(InputSettings.DEFAULT_BINDINGS["jump"]) == KEY_SPACE)
+	assert(int(InputSettings.DEFAULT_BINDINGS["aim_up"]) == KEY_UP)
+	assert(
+		str(InputSettings.DEFAULT_GAMEPAD_BINDINGS["aim_up"]["kind"]) == "axis"
+	)
+	assert(
+		int(InputSettings.DEFAULT_GAMEPAD_BINDINGS["aim_up"]["index"])
+		== JOY_AXIS_RIGHT_Y
+	)
+	assert(
+		is_equal_approx(
+			float(InputSettings.DEFAULT_GAMEPAD_BINDINGS["aim_up"]["value"]),
+			-1.0
+		)
+	)
 	assert(int(InputSettings.DEFAULT_BINDINGS["dash"]) == KEY_SHIFT)
 	assert(int(InputSettings.DEFAULT_BINDINGS["run"]) == KEY_C)
 	for event in InputMap.action_get_events("jump"):
@@ -365,3 +592,121 @@ func _assert_jump_binding() -> void:
 				or key_event.physical_keycode == KEY_UP
 			)
 	assert(debug_up_is_bound)
+
+
+func _test_gamepad_up_aim_and_charge(player) -> void:
+	GameState.milk = 50
+	player.attack_cooldown = 0.0
+	var aim_event := InputEventJoypadMotion.new()
+	aim_event.axis = JOY_AXIS_RIGHT_Y
+	aim_event.axis_value = -1.0
+	Input.parse_input_event(aim_event)
+	var shoot_event := InputEventJoypadButton.new()
+	shoot_event.button_index = JOY_BUTTON_X
+	shoot_event.pressed = true
+	Input.parse_input_event(shoot_event)
+	for _frame in range(44):
+		await get_tree().physics_frame
+	assert(player.charging_shot)
+	assert(player.get_attack_direction() == Vector2.UP)
+	assert(not Input.is_action_pressed("jump"))
+	Input.action_release("shoot")
+	await get_tree().physics_frame
+	assert(not player.charging_shot)
+	assert(player.last_attack_direction == Vector2.UP)
+	assert(GameState.milk == 47)
+	Input.action_release("aim_up")
+	await get_tree().physics_frame
+
+
+func _test_touch_up_aim_and_charge(gameplay_scene) -> void:
+	GameState.milk = 50
+	gameplay_scene.player.attack_cooldown = 0.0
+	var touch_controls: Node = gameplay_scene.get_node("TouchControls")
+	var aim_button: Button = touch_controls._create_action_button(
+		"aim_up",
+		"Aim Up",
+		Vector2.ZERO
+	)
+	var milk_button: Button = touch_controls._create_action_button(
+		"shoot",
+		"Milk",
+		Vector2.ZERO
+	)
+	aim_button.button_down.emit()
+	milk_button.button_down.emit()
+	for _frame in range(44):
+		await get_tree().physics_frame
+	assert(gameplay_scene.player.charging_shot)
+	assert(gameplay_scene.player.get_attack_direction() == Vector2.UP)
+	assert(not Input.is_action_pressed("jump"))
+	milk_button.button_up.emit()
+	await get_tree().physics_frame
+	aim_button.button_up.emit()
+	assert(not gameplay_scene.player.charging_shot)
+	assert(gameplay_scene.player.last_attack_direction == Vector2.UP)
+	assert(GameState.milk == 47)
+
+
+func _assert_effect_marker_alignment(player) -> void:
+	player.facing = 1
+	player._position_directional_marker(
+		"MuzzleOrigin",
+		Vector2.UP,
+		player.MUZZLE_HORIZONTAL_OFFSET,
+		player.MUZZLE_UP_OFFSET,
+		player.MUZZLE_DOWN_OFFSET
+	)
+	var muzzle := player.effect_markers["MuzzleOrigin"] as Marker2D
+	assert(muzzle.position == player.MUZZLE_UP_OFFSET)
+	player._position_directional_marker(
+		"MuzzleOrigin",
+		Vector2.LEFT,
+		player.MUZZLE_HORIZONTAL_OFFSET,
+		player.MUZZLE_UP_OFFSET,
+		player.MUZZLE_DOWN_OFFSET
+	)
+	assert(muzzle.position == Vector2(-48.0, -54.0))
+	player._set_melee_hitbox(Vector2.UP)
+	assert(
+		(player.effect_markers["MeleeOrigin"] as Marker2D).position
+		== player.MELEE_UP_OFFSET
+	)
+	assert(player.melee_area.position == player.MELEE_UP_OFFSET)
+	assert(
+		player.charge_particles.get_parent()
+		== player.effect_markers["ChargeOrigin"]
+	)
+	player.charging_shot = true
+	player._update_charge_particle_effect(0.016)
+	assert(
+		(player.effect_markers["ChargeOrigin"] as Marker2D).position
+		== (player.effect_markers["MuzzleOrigin"] as Marker2D).position
+	)
+	player.charging_shot = false
+	player.charging_melee = true
+	player._update_charge_particle_effect(0.016)
+	assert(
+		(player.effect_markers["ChargeOrigin"] as Marker2D).position
+		== (player.effect_markers["MeleeOrigin"] as Marker2D).position
+	)
+	player.charging_melee = false
+	player._update_charge_particle_effect(0.016)
+	assert(
+		(player.effect_markers["HurtOrigin"] as Marker2D).position
+		== player.HURT_EFFECT_OFFSET
+	)
+	assert(
+		(player.effect_markers["FootOrigin"] as Marker2D).position
+		== player.FOOT_ORIGIN_OFFSET
+	)
+
+
+func _polygon_bounds(points: PackedVector2Array) -> Rect2:
+	assert(not points.is_empty())
+	var minimum := points[0]
+	var maximum := points[0]
+	for point in points:
+		minimum = minimum.min(point)
+		maximum = maximum.max(point)
+	return Rect2(minimum, maximum - minimum)

@@ -13,9 +13,10 @@ Run the resource and progression checks with `godot --headless --path . --script
 ## Controls
 
 - Left / Right arrows: move (defaults)
+- Up Arrow: aim up while attacking; hold it with X or Z to fire/strike upward (default)
 - Down: drop through a one-way boss-arena platform; aim down while attacking
 - Space: jump; hold for a higher jump, and hold while falling to glide after buying Wing Boost
-- Wind Boots unlock one midair double-jump; Up Arrow is not a jump key (hold Jump to aim up while attacking)
+- Wind Boots unlock one midair double-jump; Up Arrow is not a jump key
 - Hold Left / Right toward a solid wall to cling and wall-jump after buying Wall Grips; S: crouch
 - Left Shift: dash (direction locks when it starts; default)
 - C: run when Wind Boots are owned (default)
@@ -23,8 +24,8 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Z: melee attack (default)
 - E: interact with Ate MJ or release Daddy Dragon (default)
 - Escape: pause (default)
-- Gamepad: left stick to move/grab walls; A jump (hold while falling to glide with Wing Boost; Wind Boots unlock one midair jump); left stick click crouch; D-pad Down drop-through/aim down; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
-- Android/touch screens: hold Jump/Glide while falling to glide with Wing Boost; press a movement button toward a wall to cling with Wall Grips. No extra buttons are needed.
+- Gamepad: left stick to move/grab walls; right stick up to aim up; A jump (hold while falling to glide with Wing Boost; Wind Boots unlock one midair jump); left stick click crouch; D-pad Down drop-through/aim down; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
+- Android/touch screens: use Aim Up with Milk or Hit for upward attacks; hold Jump/Glide while falling to glide with Wing Boost; press toward a wall to cling with Wall Grips.
 - Main menu > Controls: rebind keyboard and gamepad actions; Backspace cancels a capture and Reset Defaults restores the defaults.
 
 ## Implemented
@@ -35,20 +36,26 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Compact side-scrolling routes with continuous flat ground, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
 - Documented encounter outcomes: Natnat runs away crying after his five spiders are defeated; Dion runs home crying after his ten larger spiders are defeated.
 - Player movement includes buffered/coyote jumps, Wind Boots' midair double-jump, Wing Boost's hold-to-glide, Wall Grips' wall cling/jump, wall sliding, ledge grabs, and crouching. Milk and melee attacks aim horizontally or vertically.
+- Milk and melee now share a 0.55-second attack cooldown; held attacks show animated charge sparks at the weapon origin, and the up/down aim applies to both weapons.
+- Losing a life plays a knockback, fall, and brief ground-settle sequence before retrying. Shop upgrades from earlier areas persist while upgrades bought in the current area are removed on life loss.
+- Settings > Block-Out Test Mode toggles colored collision-sized player, enemy, hazard, and terrain shapes in place of art. Art textures remain assigned and the normal visual mode is the default.
+- Look-up aim is independent of jump: Up Arrow, gamepad right-stick up, and the touch Aim Up button work while charging milk or melee.
+- Game Over offers checkpoint retry or the main menu. Retry restores 3 lives, full hearts, and area-start milk; keeps coins, earlier-area upgrades, and records; and removes current-area purchases. The exact checkpoint position and collected coin state persist.
 - Melee hitboxes stay active briefly while hitting each target only once per swing. Level retries restore the milk amount held on entry to that level.
 - Persisted, rebindable keyboard and gamepad controls for movement, jump, milk, dash, interaction, and pause.
 - Persistent Continue/Start selection, with level, milk, and coin progress saved across sessions.
-- Settings menu for master volume, fullscreen, and touch-button size.
+- Settings menu for master/music/SFX volume, fullscreen, touch-button size, dialogue text speed/size, difficulty, and visual accessibility options.
+- Versioned progress saves keep a last-known-good backup and restore it if the primary save is invalid.
 - First-run tutorial panel explaining movement, combat, dash, interact, and drop-through.
 - Objective HUD for each stage.
 - Procedural menu and stage music plus jump, shot, dash, coin, stomp, damage, defeat, boss telegraph/swing, checkpoint, shop, and cage-release sounds without external audio files.
 - Debug builds provide F1 tools for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload. These controls are unavailable in release builds.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
-- Spider skills use visible windup/recoil poses and red path sweeps that show ambush landing points and charger lanes; ambushers leap offscreen, wait above the route, then drop onto their marked target.
+- Spider skills use visible windup/recoil poses and translucent hitbox-shaped warnings for charger lanes and ambusher drops; ambushers jump straight up, wait above the route, then drop vertically.
 - Level data is stored in reusable `LevelData` resources for route length, terrain, authored set-piece layouts, exact hazard and cache placements, spawns, biome art, backgrounds, NPCs, shops, bosses, arena platforms, and stage transitions.
 - Level hazards support stationary, moving, and timed types. Stages include a flying sentry archetype alongside the existing web-shooting armored spider.
 - Every level has one persistent secret Dragon Scale and an optional objective; earlier coin objectives remain optional and never block the main route.
-- Spider tuning is stored in `EnemyArchetype` resources. Nearby spiders coordinate special attacks, armored spiders have breakable armor windows, and repeated hits can stagger them.
+- Spider tuning is stored in `EnemyArchetype` resources. Nearby spiders coordinate special attacks, armored spiders have breakable armor windows plus a three-second reactivation cooldown, and repeated hits can stagger them. Lunge spiders have no armor.
 - Ate MJ offers three persistent combat upgrades: Charged Melee, Multi-Shot Milk, and Long Dash.
 - Three-phase Dragon Lady battle with phase-specific movement and attack timing; her seven-pose sprite strip animates idle, walking, telegraphs, strikes, hurt, and defeat.
 - Three starting hearts, up to five hearts through shop upgrades, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
@@ -56,9 +63,9 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Collectible coins and an Ate MJ shop prompt where a two-coin purchase refills the bottle to 50 shots.
 - Ate MJ also sells Wind Boots for 8 Dragon Coins. Boots increase sprint speed and jump height.
 - Ate MJ sells Wing Boost for 10 Dragon Coins (hold Jump while falling to glide) and Wall Grips for 12 Dragon Coins (cling to solid walls and wall-jump). Each movement upgrade is a one-time purchase.
-- Per-level results show elapsed time, coins collected, and deaths; the story ending includes a campaign summary and credits screen.
+- Per-level results show elapsed time, coins, secrets, deaths, and a Bronze/Silver/Gold rank; best time, coin, secret, and rank records persist per level.
 - Area scenery includes a slower-moving parallax layer. Camera smoothing, boss-arena locking, and screen shake remain available; screen shake has its own setting.
-- Settings include Story/Adventure/Challenge difficulty, Assist Mode, reduced flash, screen shake, and Protanopia/Deuteranopia/Tritanopia display filters.
+- Settings include Story/Adventure/Challenge difficulty, Assist Mode, reduced flash, screen shake, dialogue text speed/size, and Protanopia/Deuteranopia/Tritanopia display filters.
 - Milk Laser pierces through enemies and deals 2 damage without adding a new art texture.
 - Five three-hit spiders in Stage 1; ten five-hit larger spiders in Stage 2.
 - The four in-game spider variants have six-frame walking animations. Larger spiders telegraph, lunge, and recover using a four-pose animation while keeping the existing contact-damage rules. The small purple spider is not used.
@@ -74,7 +81,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Only one painted environment background set was supplied. The four areas now use six locally generated variants each, derived from that source art with area-specific palettes and village, mountain-castle, or prison details; these are stylized compositions, not newly hand-painted scenes.
 - Dragon Lady's club strike uses a custom strike pose, but no frame-by-frame club motion or hand-painted animation was supplied.
 - Story text appears in the menu and rescue panel, with a brief animated kidnapping introduction and staged family reunion. No recorded dialogue or voice assets were supplied.
-- Android touch controls are included in `touch_controls.gd`; `export_presets.cfg` provides an Android preset, but a real export still requires the Android SDK and release signing configuration.
+- Android touch controls are included in `touch_controls.gd`; `export_presets.cfg` provides an Android preset, but a real export still requires a locally configured Android SDK and release signing configuration. Signing credentials are intentionally not stored in the repository.
 - The shortened routes total 68,000 px. At the configured 180 px/s movement speed, uninterrupted walking takes about 6 minutes 18 seconds (Level 1: 1:40; Level 2: 2:13; Level 3: 1:40; Level 4: 0:44). Jumps, encounters, missed shots, coin collection, and retries add play time. This is a movement-speed estimate, not a measured playthrough.
 - Route sequence and pacing: Forest/Natnat (18,000 px; about 1:40), village/Dion (24,000 px; about 2:13), rocky mountain/Dragon Lady (18,000 px; about 1:40), and prison/Daddy Dragon (8,000 px; about 0:44). Total route distance is 68,000 px. The story beats and required spider/boss counts remain those in the supplied document.
 

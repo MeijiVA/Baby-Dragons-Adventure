@@ -45,8 +45,24 @@ const BOOT_SPEED := 220.0
 const BOOT_JUMP_VELOCITY := -715.0
 const NORMAL_COLLISION_MASK := 13
 const MILK_BURST_CHARGE_TIME := 0.65
-const MELEE_COOLDOWN := 0.55
+const ATTACK_COOLDOWN := 0.55
 const MELEE_ACTIVE_DURATION := 0.24
+const CHARGE_PARTICLE_COUNT := 4
+const FOOT_ORIGIN_OFFSET := Vector2(0.0, 46.0)
+const MUZZLE_HORIZONTAL_OFFSET := Vector2(48.0, -54.0)
+const MUZZLE_UP_OFFSET := Vector2(0.0, -110.0)
+const MUZZLE_DOWN_OFFSET := Vector2(0.0, -8.0)
+const MELEE_HORIZONTAL_OFFSET := Vector2(74.0, -64.0)
+const MELEE_UP_OFFSET := Vector2(0.0, -112.0)
+const MELEE_DOWN_OFFSET := Vector2(0.0, -4.0)
+const CHARGE_HORIZONTAL_OFFSET := Vector2(56.0, -54.0)
+const CHARGE_UP_OFFSET := Vector2(0.0, -100.0)
+const CHARGE_DOWN_OFFSET := Vector2(0.0, -8.0)
+const DASH_TRAIL_OFFSET := Vector2(58.0, -32.0)
+const HURT_EFFECT_OFFSET := Vector2(0.0, -54.0)
+const LIFE_LOSS_FALL_DURATION := 0.72
+const LIFE_LOSS_SETTLE_DURATION := 0.28
+const LIFE_LOSS_KNOCKBACK := Vector2(210.0, -340.0)
 const IDLE_SPRITE_SCALE := 1.026
 const IDLE_FRAME_OFFSETS := [Vector2(-5.5, -95.0), Vector2(1.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
 const WALK_FRAME_OFFSETS := [Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(2, -94.5)]
@@ -56,9 +72,11 @@ const SHOOT_FRAME_OFFSETS := [Vector2(0, -84), Vector2(0, -83), Vector2(0, -80),
 const DASH_FRAME_OFFSETS := [Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100)]
 var facing := 1
 var invulnerable := 0.0
-var shot_wait := 0.0
+var attack_cooldown := 0.0
 var shot_charge := 0.0
 var charging_shot := false
+var charging_melee := false
+var last_attack_direction := Vector2.RIGHT
 var animation_state := ""
 var animation_clock := 0.0
 var idle_clock := 0.0
@@ -97,10 +115,19 @@ var jump_buffer_time := 0.0
 var coyote_time := 0.0
 var knockback_time := 0.0
 var drop_down_time := 0.0
-var melee_cooldown := 0.0
 var melee_charge := 0.0
 var melee_area: Area2D
 var melee_indicator: Line2D
+var charge_particles: Node2D
+var effect_markers: Dictionary = {}
+var charge_particle_orbs: Array[Polygon2D] = []
+var charge_particle_clock := 0.0
+var life_loss_animation_active := false
+var life_loss_animation_time := 0.0
+var life_loss_settle_time := 0.0
+var life_loss_landed := false
+var blockout_body_visual: Polygon2D
+var blockout_test_mode := false
 var _melee_hit_targets: Dictionary = {}
 var _melee_swing_damage := 1
 var debug_flight := false
@@ -127,6 +154,8 @@ func _ready() -> void:
 	_collision_shape.position = STANDING_COLLISION_POSITION
 	_create_traversal_probes()
 	_create_melee_area()
+	_create_effect_markers()
+	_create_charge_particle_effect()
 	if GameState.has_combat_upgrade(&"dash_boost"):
 		dash_duration = DASH_BOOST_UPGRADE.value
 	update_animation(0.0)
@@ -176,6 +205,143 @@ func _create_melee_area() -> void:
 	add_child(melee_area)
 
 
+func _create_charge_particle_effect() -> void:
+	charge_particles = Node2D.new()
+	charge_particles.name = "ChargeParticles"
+	charge_particles.visible = false
+	charge_particles.z_index = 4
+	(effect_markers["ChargeOrigin"] as Marker2D).add_child(charge_particles)
+	for index in range(CHARGE_PARTICLE_COUNT):
+		var particle := Polygon2D.new()
+		particle.name = "Spark%d" % index
+		particle.polygon = PackedVector2Array([
+			Vector2(0.0, -5.0),
+			Vector2(3.0, 0.0),
+			Vector2(0.0, 5.0),
+			Vector2(-3.0, 0.0)
+		])
+		particle.color = Color(1.0, 0.53, 0.12, 0.95)
+		charge_particles.add_child(particle)
+		charge_particle_orbs.append(particle)
+
+
+func _create_effect_markers() -> void:
+	var definitions := {
+		"FootOrigin": FOOT_ORIGIN_OFFSET,
+		"MuzzleOrigin": MUZZLE_HORIZONTAL_OFFSET,
+		"MeleeOrigin": MELEE_HORIZONTAL_OFFSET,
+		"ChargeOrigin": CHARGE_HORIZONTAL_OFFSET,
+		"DashTrailOrigin": Vector2(-DASH_TRAIL_OFFSET.x, DASH_TRAIL_OFFSET.y),
+		"HurtOrigin": HURT_EFFECT_OFFSET
+	}
+	for marker_name in definitions:
+		var marker := Marker2D.new()
+		marker.name = marker_name
+		marker.position = definitions[marker_name]
+		add_child(marker)
+		effect_markers[marker_name] = marker
+
+
+func _position_directional_marker(
+	marker_name: String,
+	direction: Vector2,
+	horizontal_offset: Vector2,
+	up_offset: Vector2,
+	down_offset: Vector2
+) -> void:
+	var marker := effect_markers.get(marker_name) as Marker2D
+	if absf(direction.y) > 0.5:
+		marker.position = up_offset if direction.y < 0.0 else down_offset
+	else:
+		var horizontal_direction := signf(direction.x)
+		if horizontal_direction == 0.0:
+			horizontal_direction = float(facing)
+		marker.position = Vector2(
+			absf(horizontal_offset.x) * horizontal_direction,
+			horizontal_offset.y
+		)
+
+
+func _marker_global_position(marker_name: String) -> Vector2:
+	var marker := effect_markers.get(marker_name) as Marker2D
+	return marker.global_position if is_instance_valid(marker) else global_position
+
+
+func _update_charge_particle_effect(delta: float) -> void:
+	var active := charging_shot or charging_melee
+	charge_particles.visible = active
+	if not active:
+		return
+	charge_particle_clock += delta
+	var direction := get_attack_direction()
+	_position_directional_marker(
+		"MuzzleOrigin",
+		direction,
+		MUZZLE_HORIZONTAL_OFFSET,
+		MUZZLE_UP_OFFSET,
+		MUZZLE_DOWN_OFFSET
+	)
+	_position_directional_marker(
+		"MeleeOrigin",
+		direction,
+		MELEE_HORIZONTAL_OFFSET,
+		MELEE_UP_OFFSET,
+		MELEE_DOWN_OFFSET
+	)
+	var intensity := (
+		clampf(shot_charge / MILK_BURST_CHARGE_TIME, 0.0, 1.0)
+		if charging_shot
+		else clampf(melee_charge / 0.35, 0.0, 1.0)
+	)
+	var source_marker := (
+		effect_markers["MeleeOrigin"] as Marker2D
+		if charging_melee
+		else effect_markers["MuzzleOrigin"] as Marker2D
+	)
+	(effect_markers["ChargeOrigin"] as Marker2D).position = source_marker.position
+	for index in range(charge_particle_orbs.size()):
+		var angle := TAU * float(index) / float(CHARGE_PARTICLE_COUNT) - charge_particle_clock * 3.2
+		var radius := 8.0 + intensity * 9.0 + sin(charge_particle_clock * 5.0 + float(index)) * 2.0
+		var particle := charge_particle_orbs[index]
+		particle.position = Vector2(cos(angle), sin(angle)) * radius
+		particle.scale = Vector2.ONE * (0.75 + intensity * 0.55)
+		particle.color = Color(1.0, 0.32, 0.08, 0.95).lerp(
+			Color(1.0, 0.9, 0.25, 1.0),
+			intensity
+		)
+
+
+func set_blockout_test_mode(enabled: bool) -> void:
+	blockout_test_mode = enabled
+	sprite.visible = not enabled
+	if enabled:
+		if not is_instance_valid(blockout_body_visual):
+			blockout_body_visual = Polygon2D.new()
+			blockout_body_visual.name = "BlockoutBody"
+			blockout_body_visual.color = Color(0.24, 0.78, 0.92, 1.0)
+			blockout_body_visual.z_index = 1
+			add_child(blockout_body_visual)
+		_update_blockout_body_visual()
+		blockout_body_visual.visible = true
+	elif is_instance_valid(blockout_body_visual):
+		blockout_body_visual.visible = false
+
+
+func _update_blockout_body_visual() -> void:
+	if not is_instance_valid(blockout_body_visual):
+		return
+	var bounds := _collision_shape.shape.get_rect()
+	var scaled_min := bounds.position * _collision_shape.scale
+	var scaled_size := bounds.size * _collision_shape.scale.abs()
+	blockout_body_visual.position = _collision_shape.position + scaled_min
+	blockout_body_visual.polygon = PackedVector2Array([
+		Vector2.ZERO,
+		Vector2(scaled_size.x, 0.0),
+		scaled_size,
+		Vector2(0.0, scaled_size.y)
+	])
+
+
 func _create_traversal_probes() -> void:
 	_ledge_high_probe = RayCast2D.new()
 	_ledge_high_probe.name = "LedgeHighProbe"
@@ -200,6 +366,7 @@ func _update_crouching(requested: bool) -> void:
 		is_crouching = false
 		_collision_shape.shape = _standing_capsule
 		_collision_shape.position = STANDING_COLLISION_POSITION
+	_update_blockout_body_visual()
 
 
 func _can_stand_up() -> bool:
@@ -246,7 +413,7 @@ func _perform_wall_jump(wall_normal: Vector2) -> void:
 	coyote_time = 0.0
 	dash_active = false
 	AudioManager.play_sfx("jump")
-	_spawn_dust(global_position + Vector2(0.0, 46.0))
+	_spawn_dust(_marker_global_position("FootOrigin"))
 
 
 func _get_grabbable_wall_normal() -> Vector2:
@@ -300,7 +467,7 @@ func _can_glide(jump_held: bool) -> bool:
 
 
 func get_attack_direction() -> Vector2:
-	var aim_up := Input.is_action_pressed("jump")
+	var aim_up := Input.is_action_pressed("aim_up")
 	var aim_down := Input.is_action_pressed("drop_down")
 	if aim_up and not aim_down:
 		return Vector2.UP
@@ -310,13 +477,16 @@ func get_attack_direction() -> Vector2:
 
 
 func _physics_process(delta: float) -> void:
+	if life_loss_animation_active:
+		_update_life_loss_animation(delta)
+		return
 	if GameState.paused:
 		return
 	invulnerable = maxf(0.0, invulnerable - delta)
 	hurt_flash = maxf(0.0, hurt_flash - delta)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	wall_grab_lockout = maxf(0.0, wall_grab_lockout - delta)
-	melee_cooldown = maxf(0.0, melee_cooldown - delta)
+	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	knockback_time = maxf(0.0, knockback_time - delta)
 	drop_down_time = maxf(0.0, drop_down_time - delta)
 	if drop_down_time > 0.0:
@@ -327,12 +497,16 @@ func _physics_process(delta: float) -> void:
 		shoot_animation_clock += delta
 		if shoot_animation_clock >= SHOOT_ANIMATION_DURATION:
 			shoot_animation_active = false
-	shot_wait = maxf(0.0, shot_wait - delta)
 	var shoot_down := Input.is_action_pressed("shoot")
 	var shoot_pressed := shoot_down and not shoot_was_down
 	var shoot_released := not shoot_down and shoot_was_down
 	shoot_was_down = shoot_down
-	if shoot_pressed and shot_wait <= 0.0 and GameState.milk > 0:
+	if (
+		shoot_pressed
+		and attack_cooldown <= 0.0
+		and not charging_melee
+		and GameState.milk > 0
+	):
 		charging_shot = true
 		shot_charge = 0.0
 	if charging_shot:
@@ -454,6 +628,18 @@ func _physics_process(delta: float) -> void:
 		dash_cooldown = DASH_COOLDOWN
 		dash_active = true
 		AudioManager.play_sfx("dash")
+		var dash_marker := effect_markers["DashTrailOrigin"] as Marker2D
+		dash_marker.position = Vector2(
+			-DASH_TRAIL_OFFSET.x * float(dash_direction),
+			DASH_TRAIL_OFFSET.y
+		)
+		_spawn_player_effect(
+			"DashTrailOrigin",
+			Color(0.35, 0.88, 1.0, 1.0),
+			10,
+			340.0,
+			0.22
+		)
 	if is_wall_grabbing and not wall_jump_requested:
 		velocity.x = 0.0
 	elif is_ledge_grabbing and not wall_jump_requested:
@@ -509,7 +695,7 @@ func _physics_process(delta: float) -> void:
 			is_ledge_grabbing = false
 			is_gliding = false
 			AudioManager.play_sfx("jump")
-			_spawn_dust(global_position + Vector2(0.0, 46.0))
+			_spawn_dust(_marker_global_position("FootOrigin"))
 		elif _can_double_jump():
 			velocity.y = DOUBLE_JUMP_VELOCITY
 			jump_buffer_time = 0.0
@@ -517,7 +703,7 @@ func _physics_process(delta: float) -> void:
 			is_ledge_grabbing = false
 			is_gliding = false
 			AudioManager.play_sfx("jump")
-			_spawn_dust(global_position + Vector2(0.0, 46.0))
+			_spawn_dust(_marker_global_position("FootOrigin"))
 	if not jump_down and jump_was_down and velocity.y < 0.0:
 		# Releasing jump during ascent produces a controllable short hop.
 		velocity.y *= 0.5
@@ -527,26 +713,36 @@ func _physics_process(delta: float) -> void:
 	var melee_released := not melee_down and melee_was_down
 	if melee_pressed:
 		melee_charge = 0.0
-	if melee_down and GameState.has_combat_upgrade(&"charged_melee"):
+		if (
+			GameState.has_combat_upgrade(&"charged_melee")
+			and attack_cooldown <= 0.0
+			and not charging_shot
+		):
+			charging_melee = true
+	if melee_down and charging_melee:
 		melee_charge += delta
 	melee_was_down = melee_down
 	if (
 		melee_pressed
 		and not GameState.has_combat_upgrade(&"charged_melee")
-		and melee_cooldown <= 0.0
+		and attack_cooldown <= 0.0
+		and not charging_shot
 	):
 		perform_melee(false, get_attack_direction())
 	elif (
 		melee_released
-		and GameState.has_combat_upgrade(&"charged_melee")
-		and melee_cooldown <= 0.0
+		and charging_melee
+		and attack_cooldown <= 0.0
 	):
 		perform_melee(melee_charge >= 0.35, get_attack_direction())
+	if melee_released:
+		charging_melee = false
+	_update_charge_particle_effect(delta)
 	var previous_x := global_position.x
 	var floor_before_move := is_on_floor()
 	move_and_slide()
 	if not floor_before_move and is_on_floor():
-		_spawn_dust(global_position + Vector2(0.0, 46.0))
+		_spawn_dust(_marker_global_position("FootOrigin"))
 	if is_on_floor():
 		walk_distance += absf(global_position.x - previous_x)
 	update_animation(delta)
@@ -555,12 +751,20 @@ func _physics_process(delta: float) -> void:
 
 func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 	var milk_cost := 3 if burst else 1
-	if shot_wait > 0 or GameState.milk < milk_cost:
+	if attack_cooldown > 0.0 or charging_melee or GameState.milk < milk_cost:
 		return
 	if aim_direction == Vector2.ZERO:
 		aim_direction = get_attack_direction()
+	last_attack_direction = aim_direction.normalized()
+	_position_directional_marker(
+		"MuzzleOrigin",
+		last_attack_direction,
+		MUZZLE_HORIZONTAL_OFFSET,
+		MUZZLE_UP_OFFSET,
+		MUZZLE_DOWN_OFFSET
+	)
 	GameState.milk -= milk_cost
-	shot_wait = 0.42
+	attack_cooldown = ATTACK_COOLDOWN
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
 	if burst or not GameState.has_combat_upgrade(&"multi_shot"):
@@ -570,7 +774,15 @@ func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 		_spawn_milk_projectile(false, aim_direction)
 		_spawn_milk_projectile(false, aim_direction, 6.0)
 	shot_charge = 0.0
+	charging_shot = false
 	AudioManager.play_sfx("shoot")
+	_spawn_player_effect(
+		"MuzzleOrigin",
+		Color(1.0, 0.86, 0.35, 1.0),
+		7,
+		240.0,
+		0.14
+	)
 	changed.emit()
 
 
@@ -582,7 +794,14 @@ func _spawn_milk_projectile(
 	var projectile_direction := aim_direction.rotated(deg_to_rad(spread_degrees)).normalized()
 	var projectile = SHOT.instantiate()
 	get_tree().current_scene.add_child(projectile)
-	projectile.global_position = global_position + Vector2(0.0, -54.0) + projectile_direction * 48.0
+	_position_directional_marker(
+		"MuzzleOrigin",
+		projectile_direction,
+		MUZZLE_HORIZONTAL_OFFSET,
+		MUZZLE_UP_OFFSET,
+		MUZZLE_DOWN_OFFSET
+	)
+	projectile.global_position = _marker_global_position("MuzzleOrigin")
 	projectile.direction = projectile_direction
 	projectile.rotation = projectile_direction.angle()
 	projectile.burst = burst
@@ -599,16 +818,27 @@ func perform_melee(
 	charged: bool = false,
 	attack_direction: Vector2 = Vector2.ZERO
 ) -> void:
+	if attack_cooldown > 0.0 or charging_shot:
+		return
 	if attack_direction == Vector2.ZERO:
 		attack_direction = get_attack_direction()
+	last_attack_direction = attack_direction.normalized()
 	_set_melee_hitbox(attack_direction)
-	melee_cooldown = MELEE_COOLDOWN
+	attack_cooldown = ATTACK_COOLDOWN
+	charging_melee = false
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
 	_melee_hit_targets.clear()
 	_melee_swing_damage = 2 if charged else 1
 	melee_area.monitoring = true
 	melee_indicator.visible = true
+	_spawn_player_effect(
+		"MeleeOrigin",
+		Color(1.0, 0.48, 0.18, 1.0),
+		8,
+		210.0,
+		0.16
+	)
 	await get_tree().physics_frame
 	for area in melee_area.get_overlapping_areas():
 		_hit_melee_target(area)
@@ -636,14 +866,16 @@ func _hit_melee_target(area: Area2D) -> void:
 
 func _set_melee_hitbox(attack_direction: Vector2) -> void:
 	var hitbox_size := Vector2(164.0, 118.0)
+	_position_directional_marker(
+		"MeleeOrigin",
+		attack_direction,
+		MELEE_HORIZONTAL_OFFSET,
+		MELEE_UP_OFFSET,
+		MELEE_DOWN_OFFSET
+	)
 	if absf(attack_direction.y) > 0.5:
 		hitbox_size = Vector2(118.0, 164.0)
-		melee_area.position = Vector2(
-			0.0,
-			-112.0 if attack_direction.y < 0.0 else -4.0
-		)
-	else:
-		melee_area.position = Vector2(74.0 * facing, -64.0)
+	melee_area.position = (effect_markers["MeleeOrigin"] as Marker2D).position
 	_melee_shape.size = hitbox_size
 	var half_size := hitbox_size * 0.5
 	melee_indicator.points = PackedVector2Array([
@@ -680,7 +912,7 @@ func _update_debug_flight(delta: float) -> void:
 	if absf(horizontal) > 0.05:
 		facing = 1 if horizontal > 0.0 else -1
 		sprite.flip_h = facing < 0
-	if Input.is_action_pressed("shoot") and shot_wait <= 0.0:
+	if Input.is_action_pressed("shoot") and attack_cooldown <= 0.0:
 		fire()
 	move_and_slide()
 	update_animation(delta)
@@ -741,6 +973,9 @@ func _register_damage() -> void:
 	is_wall_grabbing = false
 	_wall_grab_normal = Vector2.ZERO
 	is_gliding = false
+	charging_shot = false
+	charging_melee = false
+	charge_particles.visible = false
 	GameState.hearts -= 1
 	AudioManager.play_sfx("hurt")
 	invulnerable = GameSettings.hit_invulnerability_duration()
@@ -748,7 +983,7 @@ func _register_damage() -> void:
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
 		current_scene.combat_feedback(
-			global_position,
+			_marker_global_position("HurtOrigin"),
 			0.16,
 			Color(1.0, 0.18, 0.08, 1.0),
 			8
@@ -763,9 +998,83 @@ func _spawn_dust(position: Vector2) -> void:
 	if is_instance_valid(current_scene) and current_scene.has_method("spawn_dust"):
 		current_scene.spawn_dust(position)
 
+
+func _spawn_player_effect(
+	marker_name: String,
+	color: Color,
+	particle_count: int,
+	velocity: float,
+	lifetime: float
+) -> void:
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("spawn_player_effect"):
+		current_scene.spawn_player_effect(
+			_marker_global_position(marker_name),
+			color,
+			particle_count,
+			velocity,
+			lifetime
+		)
+
+
+func play_life_loss_animation() -> void:
+	if life_loss_animation_active:
+		return
+	life_loss_animation_active = true
+	life_loss_animation_time = 0.0
+	life_loss_settle_time = 0.0
+	life_loss_landed = false
+	dash_active = false
+	is_wall_grabbing = false
+	is_ledge_grabbing = false
+	is_gliding = false
+	charging_shot = false
+	charging_melee = false
+	charge_particles.visible = false
+	velocity = Vector2(-facing * LIFE_LOSS_KNOCKBACK.x, LIFE_LOSS_KNOCKBACK.y)
+	while life_loss_animation_active:
+		await get_tree().physics_frame
+
+
+func _update_life_loss_animation(delta: float) -> void:
+	life_loss_animation_time += delta
+	if not life_loss_landed:
+		if not is_on_floor():
+			velocity.y += GRAVITY * delta
+		else:
+			velocity.y = 0.0
+			life_loss_landed = true
+			life_loss_settle_time = LIFE_LOSS_SETTLE_DURATION
+		velocity.x = move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
+		move_and_slide()
+		update_animation(delta)
+		if is_on_floor() or life_loss_animation_time >= LIFE_LOSS_FALL_DURATION:
+			life_loss_landed = true
+			life_loss_settle_time = LIFE_LOSS_SETTLE_DURATION
+			velocity = Vector2.ZERO
+		var fall_progress := clampf(life_loss_animation_time / LIFE_LOSS_FALL_DURATION, 0.0, 1.0)
+		sprite.rotation = float(facing) * fall_progress * 0.32
+		if is_instance_valid(blockout_body_visual):
+			blockout_body_visual.rotation = sprite.rotation
+	else:
+		life_loss_settle_time -= delta
+		sprite.rotation = float(facing) * PI * 0.5
+		sprite.scale = _base_sprite_scale * Vector2(1.12, 0.62)
+		if is_instance_valid(blockout_body_visual):
+			blockout_body_visual.rotation = sprite.rotation
+			blockout_body_visual.scale = Vector2(1.12, 0.62)
+		if life_loss_settle_time <= 0.0:
+			life_loss_animation_active = false
+			sprite.rotation = 0.0
+			sprite.scale = _base_sprite_scale
+			if is_instance_valid(blockout_body_visual):
+				blockout_body_visual.rotation = 0.0
+				blockout_body_visual.scale = Vector2.ONE
+
+
 func update_animation(delta: float) -> void:
 	var next_state := "idle"
-	if hurt_flash > 0:
+	if life_loss_animation_active or hurt_flash > 0:
 		next_state = "hurt"
 	elif dash_active:
 		next_state = "dash"

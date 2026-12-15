@@ -1,10 +1,15 @@
 extends Node
 
 const MIX_RATE := 44100.0
+const MUSIC_BUS := "Music"
+const SFX_BUS := "SFX"
 
-var _player: AudioStreamPlayer
-var _playback: AudioStreamGeneratorPlayback
-var _tones: Array[Dictionary] = []
+var _sfx_player: AudioStreamPlayer
+var _music_player: AudioStreamPlayer
+var _sfx_playback: AudioStreamGeneratorPlayback
+var _music_playback: AudioStreamGeneratorPlayback
+var _sfx_tones: Array[Dictionary] = []
+var _music_tones: Array[Dictionary] = []
 var _music_notes: Array[float] = []
 var _music_index := 0
 var _music_timer := 0.0
@@ -14,40 +19,59 @@ var _music_enabled := false
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	_player = AudioStreamPlayer.new()
+	_sfx_player = _create_generator_player(SFX_BUS)
+	_music_player = _create_generator_player(MUSIC_BUS)
+	_sfx_playback = _sfx_player.get_stream_playback() as AudioStreamGeneratorPlayback
+	_music_playback = _music_player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+
+func _create_generator_player(bus_name: String) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
 	var stream := AudioStreamGenerator.new()
 	stream.mix_rate = MIX_RATE
 	stream.buffer_length = 0.12
-	_player.stream = stream
-	add_child(_player)
-	_player.play()
-	_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
+	player.stream = stream
+	player.bus = bus_name
+	add_child(player)
+	player.play()
+	return player
 
 
 func _exit_tree() -> void:
-	if is_instance_valid(_player):
-		_player.stop()
-		_player.stream = null
-		_player.free()
-	_playback = null
-	_player = null
+	for player in [_sfx_player, _music_player]:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
+			player.free()
+	_sfx_playback = null
+	_music_playback = null
+	_sfx_player = null
+	_music_player = null
 
 
 func _process(delta: float) -> void:
-	if _playback == null:
+	if _sfx_playback == null or _music_playback == null:
 		return
 	if _music_enabled:
 		_music_timer -= delta
 		if _music_timer <= 0.0:
-			play_tone(_music_notes[_music_index], 0.30, 0.025, 0)
+			play_tone(_music_notes[_music_index], 0.30, 0.025, 0, -1.0, &"music")
 			_music_index = (_music_index + 1) % _music_notes.size()
 			_music_timer = 0.34
-	var frames_available := _playback.get_frames_available()
-	var expired_tones: Dictionary = {}
-	for frame_index in range(frames_available):
+	_mix_tones(_sfx_playback, _sfx_tones)
+	_mix_tones(_music_playback, _music_tones)
+
+
+func _mix_tones(
+	playback: AudioStreamGeneratorPlayback,
+	tones: Array[Dictionary]
+) -> void:
+	var frames_available := playback.get_frames_available()
+	var expired_tones: Array[int] = []
+	for _frame_index in range(frames_available):
 		var sample := 0.0
-		for tone_index in range(_tones.size()):
-			var tone: Dictionary = _tones[tone_index]
+		for tone_index in range(tones.size()):
+			var tone: Dictionary = tones[tone_index]
 			var elapsed := float(tone["elapsed"])
 			var duration := float(tone["duration"])
 			var frequency := float(tone["frequency"])
@@ -68,14 +92,13 @@ func _process(delta: float) -> void:
 			tone["phase"] = phase
 			tone["elapsed"] = elapsed + 1.0 / MIX_RATE
 			if elapsed + 1.0 / MIX_RATE >= duration:
-				expired_tones[tone_index] = true
-		_playback.push_frame(Vector2(sample, sample))
-	var expired_indices := expired_tones.keys()
-	expired_indices.sort()
-	expired_indices.reverse()
-	for tone_index in expired_indices:
-		if tone_index >= 0 and tone_index < _tones.size():
-			_tones.remove_at(tone_index)
+				expired_tones.append(tone_index)
+		playback.push_frame(Vector2(sample, sample))
+	expired_tones.sort()
+	expired_tones.reverse()
+	for tone_index in expired_tones:
+		if tone_index >= 0 and tone_index < tones.size():
+			tones.remove_at(tone_index)
 
 
 func play_tone(
@@ -83,13 +106,14 @@ func play_tone(
 	duration: float,
 	volume: float,
 	wave: int,
-	end_frequency: float = -1.0
+	end_frequency: float = -1.0,
+	channel: StringName = &"sfx"
 ) -> void:
-	if _playback == null:
+	if _sfx_playback == null or _music_playback == null:
 		return
 	if end_frequency < 0.0:
 		end_frequency = frequency
-	_tones.append({
+	var tone := {
 		"frequency": frequency,
 		"end_frequency": end_frequency,
 		"duration": duration,
@@ -97,7 +121,11 @@ func play_tone(
 		"wave": wave,
 		"elapsed": 0.0,
 		"phase": 0.0
-	})
+	}
+	if channel == &"music":
+		_music_tones.append(tone)
+	else:
+		_sfx_tones.append(tone)
 
 
 func play_sfx(sound_name: String) -> void:
@@ -158,6 +186,7 @@ func play_music(level: int) -> void:
 	_music_notes = pattern
 	_music_index = 0
 	_music_timer = 0.0
+	_music_tones.clear()
 	_music_enabled = true
 
 
@@ -168,8 +197,10 @@ func play_menu_music() -> void:
 	]
 	_music_index = 0
 	_music_timer = 0.0
+	_music_tones.clear()
 	_music_enabled = true
 
 
 func stop_music() -> void:
 	_music_enabled = false
+	_music_tones.clear()

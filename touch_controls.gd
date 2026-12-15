@@ -14,19 +14,29 @@ func _ready() -> void:
 	var right := visible_rect.position.x + visible_rect.size.x - button_size - 24.0
 	_create_action_button("move_left", "←", Vector2(left, bottom))
 	_create_action_button("move_right", "→", Vector2(left + button_size + 12.0, bottom))
+	_create_action_button(
+		"aim_up",
+		"Aim ↑",
+		Vector2(right - 144.0, bottom - button_size * 3.0 - 36.0)
+	)
 	_create_action_button("jump", "Jump\nGlide", Vector2(right - 252.0, bottom))
 	_create_action_button("run", "Run", Vector2(right - 252.0, bottom - button_size - 12.0))
 	_create_action_button("shoot", "Milk", Vector2(right - 144.0, bottom))
 	_create_action_button("dash", "Dash", Vector2(right, bottom))
 	_create_action_button("interact", "E", Vector2(right - 144.0, bottom - button_size - 12.0))
-	_create_action_button("drop_down", "Down", Vector2(right - 252.0, bottom - button_size * 2.0 - 24.0))
+	_create_action_button(
+		"drop_down",
+		"Aim ↓\nDrop",
+		Vector2(right - 252.0, bottom - button_size * 2.0 - 24.0)
+	)
 	_create_action_button("melee", "Hit", Vector2(right - 144.0, bottom - button_size * 2.0 - 24.0))
 	_create_action_button("crouch", "Duck", Vector2(right, bottom - button_size * 2.0 - 24.0))
 	_create_pause_button(Vector2(right, 24.0))
 
 
-func _create_action_button(action: String, label: String, position: Vector2) -> void:
+func _create_action_button(action: String, label: String, position: Vector2) -> Button:
 	var button := Button.new()
+	button.name = "ActionButton_%s" % action
 	button.text = label
 	button.position = position
 	button.size = Vector2(BASE_BUTTON_SIZE * GameSettings.touch_sensitivity, BASE_BUTTON_SIZE * GameSettings.touch_sensitivity)
@@ -35,6 +45,7 @@ func _create_action_button(action: String, label: String, position: Vector2) -> 
 	button.button_down.connect(_on_action_pressed.bind(action))
 	button.button_up.connect(_on_action_released.bind(action))
 	add_child(button)
+	return button
 
 
 func _create_pause_button(position: Vector2) -> void:

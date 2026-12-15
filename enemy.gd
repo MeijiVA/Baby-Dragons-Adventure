@@ -33,16 +33,21 @@ enum AmbushState { NONE, TELEGRAPH, LEAP, HIDDEN_WAIT, DROP, RECOVER }
 @export_range(1, 5) var spider_variant := 1
 @export var debug_test_spawn := false
 @export var enemy_archetype: EnemyArchetype
+@export var blockout_test_mode := false
 
 const GRAVITY := 1100.0
 const SPIDER_JUMP := -390.0
 const LUNGE_RECOVERY_TIME := 0.55
 const AMBUSH_RECOVER_TIME := 0.55
 const AMBUSH_FLEE_TIME := 1.25
-const AMBUSH_LEAP_TIME := 0.9
+const AMBUSH_LEAP_TIME := 0.72
 const AMBUSH_HIDDEN_WAIT := 2.2
 const AMBUSH_HIDDEN_HEIGHT := 800.0
 const AMBUSH_LEAP_VELOCITY := -1450.0
+const AMBUSH_DAMAGE_RADIUS := 68.0
+const CONTACT_DAMAGE_RADIUS := 68.0
+const ARMOR_REACTIVATION_COOLDOWN := 3.0
+const ATTACK_WARNING_HALF_CIRCLE_STEPS := 12
 const BOSS_ARENA_HALF_WIDTH := 520.0
 const BOSS_SWEEP_SPEED := 560.0
 const BOSS_SWEEP_HIT_WIDTH := 84.0
@@ -115,6 +120,8 @@ var _sprite_rest_rotation := 0.0
 var _base_spider_scale := Vector2.ONE
 var _flyer_base_y := 0.0
 var _player: CharacterBody2D
+var _blockout_body_visual: Polygon2D
+var _blockout_contact_visual: Polygon2D
 var _foot_probe: RayCast2D
 var wall_climb_time := 0.0
 var special_cooldown := 1.40
@@ -126,6 +133,7 @@ var special_jump_velocity := -780.0
 var armor_points := 0
 var armor_break_time := 1.20
 var armor_broken_time := 0.0
+var armor_reactivation_timer := 0.0
 var stagger_hits_required := 2
 var stagger_hits := 0
 var stagger_time := 0.55
@@ -182,6 +190,9 @@ func _ready() -> void:
 		_build_spider_animation_frames()
 		_sprite_rest_position = $Sprite2D.position
 		_sprite_rest_rotation = $Sprite2D.rotation
+	if blockout_test_mode:
+		_setup_blockout_visuals()
+	if not boss:
 		_set_spider_animation("walk", 0)
 		_build_health_pips()
 	if boss:
@@ -292,12 +303,10 @@ func _update_spider_ai(delta: float) -> void:
 	squad_lockout = maxf(0.0, squad_lockout - delta)
 	if squad_lockout <= 0.0 and _role == SpiderRole.ARMORED:
 		squad_attack_active = false
-	var was_armor_broken := armor_broken_time > 0.0
-	armor_broken_time = maxf(0.0, armor_broken_time - delta)
+	var was_armor_disabled := armor_points > 0 and not has_active_armor()
+	_update_armor_cooldowns(delta)
 	var was_staggered := stagger_timer > 0.0
 	stagger_timer = maxf(0.0, stagger_timer - delta)
-	if not boss and armor_broken_time > 0.0:
-		_update_spider_name("Armor Broken! Vulnerable!")
 	if stagger_timer > 0.0:
 		velocity.x = 0.0
 		$Sprite2D.modulate = Color(0.62, 1.0, 0.62, 1.0)
@@ -306,11 +315,16 @@ func _update_spider_ai(delta: float) -> void:
 	elif was_staggered:
 		$Sprite2D.modulate = Color.WHITE
 		_update_spider_name("")
-	if not boss and armor_broken_time > 0.0:
-		$Sprite2D.modulate = Color(0.72, 1.0, 0.72, 1.0)
-	elif was_armor_broken:
-		$Sprite2D.modulate = Color.WHITE
-		_update_spider_name("")
+	if not boss and armor_points > 0:
+		if armor_broken_time > 0.0:
+			$Sprite2D.modulate = Color(0.72, 1.0, 0.72, 1.0)
+			_update_spider_name("Armor Broken! Vulnerable!")
+		elif armor_reactivation_timer > 0.0:
+			$Sprite2D.modulate = Color.WHITE
+			_update_spider_name("Armor Recharging!")
+		elif was_armor_disabled:
+			$Sprite2D.modulate = Color.WHITE
+			_update_spider_name("")
 	var was_fleeing := ambush_flee_timer > 0.0
 	ambush_flee_timer = maxf(0.0, ambush_flee_timer - delta)
 	if _role == SpiderRole.AMBUSHER and was_fleeing and ambush_flee_timer <= 0.0:
@@ -511,76 +525,68 @@ func _create_attack_path_warning(warning_name: String) -> Node2D:
 	warning.name = warning_name
 	warning.visible = false
 	warning.z_index = 2
-	var track := Line2D.new()
-	track.name = "Track"
-	track.width = 14.0
-	track.default_color = Color(1.0, 0.04, 0.03, 0.24)
-	warning.add_child(track)
-	var sweep := Line2D.new()
-	sweep.name = "Sweep"
-	sweep.width = 8.0
-	sweep.default_color = Color(1.0, 0.06, 0.02, 0.9)
-	warning.add_child(sweep)
-	var marker := Polygon2D.new()
-	marker.name = "Marker"
-	marker.polygon = PackedVector2Array([
-		Vector2(-12.0, 0.0),
-		Vector2(0.0, -8.0),
-		Vector2(12.0, 0.0),
-		Vector2(0.0, 8.0)
-	])
-	marker.color = Color(1.0, 0.08, 0.03, 0.95)
-	warning.add_child(marker)
+	var hitbox := Polygon2D.new()
+	hitbox.name = "Hitbox"
+	hitbox.color = Color(1.0, 0.06, 0.02, 0.32)
+	warning.add_child(hitbox)
 	get_parent().add_child(warning)
 	return warning
 
 
 func _create_ambush_warning() -> void:
 	ambush_warning = _create_attack_path_warning("AmbushWarning")
-	var highlight := Polygon2D.new()
+	(ambush_warning.get_node("Hitbox") as Polygon2D).color = Color(1.0, 0.12, 0.08, 0.32)
+
+
+func _set_attack_warning_hitbox(warning: Node2D, path: Vector2, radius: float) -> void:
 	var points := PackedVector2Array()
-	for point_index in range(20):
-		var angle := TAU * float(point_index) / 20.0
-		points.append(Vector2(cos(angle) * 52.0, sin(angle) * 13.0))
-	highlight.polygon = points
-	highlight.name = "Landing"
-	highlight.color = Color(1.0, 0.12, 0.08, 0.68)
-	ambush_warning.add_child(highlight)
-
-
-func _update_attack_path_warning(warning: Node2D, path: Vector2, progress: float) -> void:
-	var clamped_progress := clampf(progress, 0.0, 1.0)
-	var track := warning.get_node("Track") as Line2D
-	var sweep := warning.get_node("Sweep") as Line2D
-	var marker := warning.get_node("Marker") as Polygon2D
-	track.points = PackedVector2Array([Vector2.ZERO, path])
-	sweep.points = PackedVector2Array([Vector2.ZERO, path * clamped_progress])
-	marker.position = path * clamped_progress
+	var direction := path.normalized()
+	if direction == Vector2.ZERO:
+		for point_index in range(24):
+			var angle := TAU * float(point_index) / 24.0
+			points.append(Vector2(cos(angle), sin(angle)) * radius)
+	else:
+		var normal := direction.orthogonal()
+		for point_index in range(ATTACK_WARNING_HALF_CIRCLE_STEPS + 1):
+			var angle := -PI * 0.5 + PI * float(point_index) / float(ATTACK_WARNING_HALF_CIRCLE_STEPS)
+			points.append(
+				path
+				+ direction * cos(angle) * radius
+				+ normal * sin(angle) * radius
+			)
+		for point_index in range(ATTACK_WARNING_HALF_CIRCLE_STEPS + 1):
+			var angle := PI * 0.5 + PI * float(point_index) / float(ATTACK_WARNING_HALF_CIRCLE_STEPS)
+			points.append(
+				direction * cos(angle) * radius
+				+ normal * sin(angle) * radius
+			)
+	(warning.get_node("Hitbox") as Polygon2D).polygon = points
 
 func _start_ambush() -> void:
 	if not is_instance_valid(_player):
 		return
-	var target_x := _player.global_position.x
 	var ground_y := global_position.y + 360.0
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
-		ground_y = current_scene.route_surface_y(target_x)
+		ground_y = current_scene.route_surface_y(global_position.x)
 	ambush_state = AmbushState.TELEGRAPH
 	ambush_timer = special_telegraph_time
 	_reserve_squad_attack()
 	ambush_hit_player = false
 	ambush_start_position = global_position
-	ambush_drop_position = Vector2(target_x, ground_y - 48.0)
+	ambush_drop_position = Vector2(global_position.x, ground_y - 48.0)
 	ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
-	if absf(target_x - global_position.x) > 1.0:
-		direction = signf(target_x - global_position.x)
+	if absf(_player.global_position.x - global_position.x) > 1.0:
+		direction = signf(_player.global_position.x - global_position.x)
 	$Sprite2D.flip_h = direction < 0.0
 	velocity = Vector2.ZERO
 	$ContactDamage.monitoring = false
-	ambush_warning.global_position = ambush_start_position
-	var landing_offset := ambush_drop_position - ambush_start_position
-	_update_attack_path_warning(ambush_warning, landing_offset, 0.0)
-	ambush_warning.get_node("Landing").position = landing_offset
+	ambush_warning.global_position = ambush_hidden_position
+	_set_attack_warning_hitbox(
+		ambush_warning,
+		Vector2.DOWN * AMBUSH_HIDDEN_HEIGHT,
+		AMBUSH_DAMAGE_RADIUS
+	)
 	ambush_warning.visible = true
 	_update_spider_name("Ambush!")
 
@@ -595,33 +601,10 @@ func _update_ambush(delta: float) -> void:
 			$Sprite2D.scale = _base_spider_scale * Vector2(1.08, 0.72 + pulse * 0.08)
 			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 10.0 - pulse * 5.0)
 			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.10
-			if is_instance_valid(ambush_warning):
-				var path := ambush_drop_position - ambush_start_position
-				_update_attack_path_warning(
-					ambush_warning,
-					path,
-					progress
-				)
-				var landing_pulse := (
-					0.0
-					if GameSettings.reduced_flash
-					else absf(sin(ambush_timer * 18.0)) * 0.12
-				)
-				(ambush_warning.get_node("Landing") as Polygon2D).scale = (
-					Vector2.ONE * (1.0 + landing_pulse)
-				)
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.LEAP
 				ambush_timer = AMBUSH_LEAP_TIME
-				var ambush_horizontal_speed := maxf(special_speed, chase_speed * 1.5)
-				velocity = Vector2(
-					clampf(
-						(ambush_drop_position.x - global_position.x) / AMBUSH_LEAP_TIME,
-						-ambush_horizontal_speed,
-						ambush_horizontal_speed
-					),
-					AMBUSH_LEAP_VELOCITY
-				)
+				velocity = Vector2(0.0, AMBUSH_LEAP_VELOCITY)
 				$CollisionShape2D.set_deferred("disabled", true)
 				AudioManager.play_sfx("jump")
 				_update_spider_name("Leaping!")
@@ -651,7 +634,7 @@ func _update_ambush(delta: float) -> void:
 			if (
 				not ambush_hit_player
 				and is_instance_valid(_player)
-				and _player.global_position.distance_to(global_position) < 96.0
+				and _player.global_position.distance_to(global_position) < AMBUSH_DAMAGE_RADIUS
 			):
 				ambush_hit_player = true
 				_player.hurt(global_position)
@@ -673,7 +656,11 @@ func _update_ambush(delta: float) -> void:
 
 
 func _set_ambush_visible(visible: bool) -> void:
-	$Sprite2D.visible = visible
+	$Sprite2D.visible = visible and not blockout_test_mode
+	if is_instance_valid(_blockout_body_visual):
+		_blockout_body_visual.visible = visible
+	if is_instance_valid(_blockout_contact_visual):
+		_blockout_contact_visual.visible = visible
 	$Name.visible = visible
 	if is_instance_valid(_health_pips):
 		_health_pips.visible = visible
@@ -728,7 +715,11 @@ func _start_charger(toward_player: float) -> void:
 		path_start.y = current_scene.route_surface_y(path_start.x) - 48.0
 		path_end.y = current_scene.route_surface_y(path_end.x) - 48.0
 	charger_warning.global_position = path_start
-	_update_attack_path_warning(charger_warning, path_end - path_start, 0.0)
+	_set_attack_warning_hitbox(
+		charger_warning,
+		path_end - path_start,
+		CONTACT_DAMAGE_RADIUS
+	)
 	charger_warning.visible = true
 	_update_spider_name("Charging...")
 
@@ -742,11 +733,6 @@ func _update_charger(delta: float) -> void:
 			$Sprite2D.scale = _base_spider_scale * Vector2(1.08 + pulse * 0.08, 0.76 - pulse * 0.06)
 			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0 - pulse * 4.0)
 			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
-			_update_attack_path_warning(
-				charger_warning,
-				charger_warning.get_node("Track").points[1],
-				progress
-			)
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.CHARGE
 				charger_timer = special_duration
@@ -921,6 +907,64 @@ func _configure_spider_role() -> void:
 			_role = SpiderRole.FLYER
 		_:
 			_role = SpiderRole.CHARGER
+
+
+func _update_armor_cooldowns(delta: float) -> void:
+	var was_broken := armor_broken_time > 0.0
+	armor_broken_time = maxf(0.0, armor_broken_time - delta)
+	if was_broken and armor_broken_time <= 0.0:
+		armor_reactivation_timer = ARMOR_REACTIVATION_COOLDOWN
+	elif armor_broken_time <= 0.0:
+		armor_reactivation_timer = maxf(0.0, armor_reactivation_timer - delta)
+
+
+func has_active_armor() -> bool:
+	return (
+		armor_points > 0
+		and armor_broken_time <= 0.0
+		and armor_reactivation_timer <= 0.0
+	)
+
+
+func _setup_blockout_visuals() -> void:
+	$Sprite2D.visible = false
+	var body_collision := $CollisionShape2D as CollisionShape2D
+	var body_bounds := body_collision.shape.get_rect()
+	var body_min := body_bounds.position * body_collision.scale
+	var body_size := body_bounds.size * body_collision.scale.abs()
+	_blockout_body_visual = Polygon2D.new()
+	_blockout_body_visual.name = "BlockoutEnemyBody"
+	_blockout_body_visual.position = body_collision.position + body_min
+	_blockout_body_visual.polygon = PackedVector2Array([
+		Vector2.ZERO,
+		Vector2(body_size.x, 0.0),
+		body_size,
+		Vector2(0.0, body_size.y)
+	])
+	_blockout_body_visual.color = (
+		Color(0.58, 0.28, 0.8, 1.0)
+		if _role == SpiderRole.AMBUSHER
+		else Color(0.9, 0.36, 0.17, 1.0)
+	)
+	_blockout_body_visual.z_index = -1
+	add_child(_blockout_body_visual)
+	var contact_collision := $ContactDamage/CollisionShape2D as CollisionShape2D
+	var contact_bounds := contact_collision.shape.get_rect()
+	var contact_min := contact_bounds.position * contact_collision.scale
+	var contact_size := contact_bounds.size * contact_collision.scale.abs()
+	_blockout_contact_visual = Polygon2D.new()
+	_blockout_contact_visual.name = "BlockoutContactHitbox"
+	_blockout_contact_visual.position = contact_collision.position + contact_min
+	_blockout_contact_visual.polygon = PackedVector2Array([
+		Vector2.ZERO,
+		Vector2(contact_size.x, 0.0),
+		contact_size,
+		Vector2(0.0, contact_size.y)
+	])
+	_blockout_contact_visual.color = Color(1.0, 0.1, 0.08, 0.16)
+	_blockout_contact_visual.z_index = -2
+	add_child(_blockout_contact_visual)
+
 
 func _build_health_pips() -> void:
 	_health_pips = Node2D.new()
@@ -1248,8 +1292,9 @@ func take_hit(damage: int = 1) -> void:
 	if boss and not vulnerable:
 		$Name.text = "Dragon Lady: Invulnerable!"
 		return
-	if not boss and armor_points > 0 and armor_broken_time <= 0.0:
+	if not boss and has_active_armor():
 		armor_broken_time = armor_break_time
+		armor_reactivation_timer = 0.0
 		if damage <= 1:
 			_update_spider_name("Armor!")
 			return
@@ -1345,7 +1390,7 @@ func _on_contact_body_entered(body: Node2D) -> void:
 			if stomp_flee_direction == 0.0:
 				stomp_flee_direction = direction
 			direction = stomp_flee_direction
-			$ContactDamage.monitoring = false
+			$ContactDamage.set_deferred("monitoring", false)
 		else:
 			body.hurt(global_position, 0.0)
 			if not boss:

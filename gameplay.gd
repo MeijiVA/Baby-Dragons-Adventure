@@ -21,6 +21,9 @@ const BACKGROUND_SCALE_Y := 1.45
 const BACKGROUND_BLEND := 0.12
 const CAMERA_LOOK_AHEAD_DISTANCE := 92.0
 const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
+const DIALOGUE_BASE_CHARS_PER_SECOND := 42.0
+const DIALOGUE_BASE_FONT_SIZE := 20
+@export var blockout_test_mode := false
 @onready var player: CharacterBody2D = $Player
 @onready var player_camera: Camera2D = $Player/Camera2D
 @onready var actors: Node2D = $Actors
@@ -63,12 +66,14 @@ var escaping_npc_base_y := 0.0
 var boss_defeat_transition_started := false
 var boss_camera_center_x := 0.0
 var boss_camera_active := false
+var _game_over_active := false
 var _level_completion_started := false
 var boss_intro_seen := false
 var level_data: LevelData
 var optional_objective_progress: Dictionary = {}
 var _dialogue_queue: Array[DialogueResource] = []
 var _active_dialogue: DialogueResource
+var _dialogue_reveal_progress := 0.0
 var _hit_stop_active := false
 var _camera_shake_time := 0.0
 var _camera_shake_strength := 0.0
@@ -78,6 +83,7 @@ func _ready() -> void:
 	$HUD/PausePanel/Resume.pressed.connect(_on_resume_pressed)
 	$HUD/PausePanel/Menu.pressed.connect(_on_menu_pressed)
 	$HUD/GameOver/Retry.pressed.connect(_on_retry_pressed)
+	$HUD/GameOver/Menu.pressed.connect(_on_menu_pressed)
 	$Rescue/Finish.pressed.connect(_on_finish_pressed)
 	$HUD/ShopPanel/Buy.pressed.connect(_purchase_shop_refill)
 	shop_heart_container.pressed.connect(_purchase_heart_container)
@@ -105,7 +111,10 @@ func _ready() -> void:
 	if level_data == null:
 		push_error("No LevelData resource found for level order %d." % GameState.level)
 		return
+	blockout_test_mode = GameSettings.blockout_testing_mode
+	_configure_blockout_test_mode()
 	level_builder.setup(self, level_data)
+	level_builder.blockout_test_mode = blockout_test_mode
 	debug_controller.setup(self)
 	setup_level()
 	if not GameState.tutorial_seen:
@@ -117,6 +126,8 @@ func _ready() -> void:
 	if GameState.checkpoint == GameState.level and GameState.checkpoint_position > 110:
 		player.global_position.x = GameState.checkpoint_position
 	update_hud()
+	if GameState.lives <= 0:
+		_show_game_over()
 
 func setup_level() -> void:
 	GameState.level = level_data.level_order
@@ -169,7 +180,10 @@ func setup_level() -> void:
 		if level_data.coin_use_surface:
 			coin_y = route_surface_y(coin_x) + level_data.coin_surface_offset
 			coin_y -= float(index % 3) * level_data.coin_y_variation
-		spawn_coin(Vector2(coin_x, coin_y))
+		spawn_coin(
+			Vector2(coin_x, coin_y),
+			StringName("level_%d_route_coin_%d" % [level_data.level_order, index])
+		)
 	if level_data.has_shop:
 		shop_position = Vector2(
 			level_data.shop_x,
@@ -214,30 +228,39 @@ func setup_level() -> void:
 	_add_goal_pole()
 	$HUD/Stats.text = ""
 	$HUD/Notice.text = ""
-	# The source forest plate lingered across the spawn area. Start the generated
-	# scenery before the camera's opening view and keep the source plate hidden.
 	$OriginalForest.visible = false
-	var continuation_textures: Array[Texture2D] = []
-	for background_path in level_data.background_paths:
-		continuation_textures.append(load(background_path) as Texture2D)
-	_add_parallax_layer(continuation_textures[0])
-	var background_x := -continuation_textures[0].get_width() * BACKGROUND_SCALE_X
-	var continuation_index := 0
-	while background_x < level_length + 1400.0:
-		var continuation: Texture2D = continuation_textures[continuation_index % continuation_textures.size()]
-		var tile_width := continuation.get_width() * BACKGROUND_SCALE_X
-		var overlap := tile_width * BACKGROUND_BLEND
-		var tile := Sprite2D.new()
-		tile.texture = continuation
-		tile.position = Vector2(background_x + tile_width * 0.5, BACKGROUND_Y)
-		tile.scale = Vector2(BACKGROUND_SCALE_X, BACKGROUND_SCALE_Y)
-		tile.material = _make_background_material(BACKGROUND_BLEND, BACKGROUND_BLEND)
-		# These sprites are added after gameplay nodes are constructed; keep
-		# them behind platforms, enemies, and Baby Dragon in CanvasItem draw order.
-		tile.z_index = -10
-		add_child(tile)
-		background_x += tile_width - overlap
-		continuation_index += 1
+	if not blockout_test_mode:
+		var continuation_textures: Array[Texture2D] = []
+		for background_path in level_data.background_paths:
+			continuation_textures.append(load(background_path) as Texture2D)
+		_add_parallax_layer(continuation_textures[0])
+		var background_x := -continuation_textures[0].get_width() * BACKGROUND_SCALE_X
+		var continuation_index := 0
+		while background_x < level_length + 1400.0:
+			var continuation: Texture2D = continuation_textures[continuation_index % continuation_textures.size()]
+			var tile_width := continuation.get_width() * BACKGROUND_SCALE_X
+			var overlap := tile_width * BACKGROUND_BLEND
+			var tile := Sprite2D.new()
+			tile.texture = continuation
+			tile.position = Vector2(background_x + tile_width * 0.5, BACKGROUND_Y)
+			tile.scale = Vector2(BACKGROUND_SCALE_X, BACKGROUND_SCALE_Y)
+			tile.material = _make_background_material(BACKGROUND_BLEND, BACKGROUND_BLEND)
+			tile.z_index = -10
+			add_child(tile)
+			background_x += tile_width - overlap
+			continuation_index += 1
+
+
+func _configure_blockout_test_mode() -> void:
+	$Backdrop.visible = blockout_test_mode
+	$OriginalForest.visible = false
+	$Background.visible = false
+	$Forest.visible = false
+	$Scenery.visible = false
+	if blockout_test_mode:
+		$Backdrop.position = Vector2(-1000.0, -1000.0)
+		$Backdrop.size = Vector2(level_data.route_length + 2000.0, 3000.0)
+	player.set_blockout_test_mode(blockout_test_mode)
 
 
 func _add_parallax_layer(texture: Texture2D) -> void:
@@ -283,7 +306,8 @@ func build_platform_route() -> void:
 
 
 func _spawn_hidden_coin_cache() -> void:
-	for cache in level_data.coin_caches:
+	for cache_index in range(level_data.coin_caches.size()):
+		var cache: Dictionary = level_data.coin_caches[cache_index]
 		var cache_x := float(cache.get("x", 0.0))
 		var count := int(cache.get("count", 5))
 		var spacing := float(cache.get("spacing", 44.0))
@@ -292,7 +316,13 @@ func _spawn_hidden_coin_cache() -> void:
 		for index in range(count):
 			var cache_y := route_surface_y(cache_x) - height_offset
 			cache_y -= float(index % 2) * vertical_variation
-			spawn_coin(Vector2(cache_x + float(index) * spacing, cache_y))
+			spawn_coin(
+				Vector2(cache_x + float(index) * spacing, cache_y),
+				StringName(
+					"level_%d_cache_%d_coin_%d"
+					% [level_data.level_order, cache_index, index]
+				)
+			)
 
 func route_surface_y(world_x: float) -> float:
 	return level_builder.route_surface_y(world_x)
@@ -380,9 +410,11 @@ func spawn_hazard(x: float, y: float) -> void:
 	warning_glow.position = Vector2(0, -4)
 	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
 	warning_glow.z_index = 0
+	warning_glow.visible = not blockout_test_mode
 	hazard.add_child(warning_glow)
 	var visual := Sprite2D.new()
 	visual.texture = THORN_ART
+	visual.visible = not blockout_test_mode
 	visual.region_enabled = true
 	visual.region_rect = Rect2(460, 45, 620, 840)
 	visual.scale = Vector2(0.12, 0.12)
@@ -390,9 +422,23 @@ func spawn_hazard(x: float, y: float) -> void:
 	visual.position.y = -35.5
 	visual.z_index = 1
 	hazard.add_child(visual)
+	if blockout_test_mode:
+		var hitbox_block := Polygon2D.new()
+		hitbox_block.name = "BlockoutHazardHitbox"
+		hitbox_block.position = Vector2(0.0, -25.0)
+		hitbox_block.polygon = PackedVector2Array([
+			Vector2(-32.0, -25.0),
+			Vector2(32.0, -25.0),
+			Vector2(32.0, 25.0),
+			Vector2(-32.0, 25.0)
+		])
+		hitbox_block.color = Color(1.0, 0.16, 0.12, 0.82)
+		hitbox_block.z_index = 1
+		hazard.add_child(hitbox_block)
 	var warning_sign := Node2D.new()
 	warning_sign.position = Vector2(0, -126)
 	warning_sign.z_index = 2
+	warning_sign.visible = not blockout_test_mode
 	var sign_border := Polygon2D.new()
 	sign_border.polygon = PackedVector2Array([Vector2(0, -22), Vector2(25, 18), Vector2(-25, 18)])
 	sign_border.color = Color(0.47, 0.07, 0.04, 1.0)
@@ -434,6 +480,7 @@ func spawn_enemy(at: Vector2, hp: int, is_boss: bool, spider_variant: int = 0, c
 	e.boss = is_boss
 	e.spider_variant = spider_variant
 	e.debug_test_spawn = is_test_spawn
+	e.blockout_test_mode = blockout_test_mode
 	e.patrol = not is_boss
 	if is_test_spawn:
 		e.add_to_group("debug_spawned")
@@ -443,9 +490,12 @@ func spawn_enemy(at: Vector2, hp: int, is_boss: bool, spider_variant: int = 0, c
 		e.health_changed.connect(_on_boss_health)
 	actors.add_child(e)
 
-func spawn_coin(at: Vector2) -> void:
+func spawn_coin(at: Vector2, coin_id: StringName) -> void:
+	if GameState.has_collected_coin(coin_id):
+		return
 	var c := Area2D.new()
 	c.position = at
+	c.set_meta("coin_id", coin_id)
 	c.add_to_group("coins")
 	var visual := Polygon2D.new()
 	visual.polygon = PackedVector2Array([Vector2(0,-30),Vector2(22,-14),Vector2(22,14),Vector2(0,30),Vector2(-22,14),Vector2(-22,-14)])
@@ -612,6 +662,10 @@ func _on_daddy_animation_finished() -> void:
 
 func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 	if body.is_in_group("player"):
+		var coin_id := StringName(str(coin.get_meta("coin_id", "")))
+		if not GameState.claim_coin(coin_id):
+			coin.queue_free()
+			return
 		GameState.coins += 1
 		GameState.record_coin_pickup()
 		_update_optional_objectives("collect_coins", 1)
@@ -808,11 +862,24 @@ func _show_next_dialogue() -> void:
 	_active_dialogue = next_dialogue
 	story_card_title.text = next_dialogue.speaker
 	story_card_text.text = next_dialogue.text
+	story_card_text.visible_characters = 0
+	story_card_text.add_theme_font_size_override(
+		"font_size",
+		roundi(float(DIALOGUE_BASE_FONT_SIZE) * GameSettings.dialogue_text_scale)
+	)
+	_dialogue_reveal_progress = 0.0
 	story_card.visible = true
 	GameState.paused = true
 
 
 func _close_story_card() -> void:
+	if (
+		story_card_text.visible_characters >= 0
+		and story_card_text.visible_characters < story_card_text.get_total_character_count()
+	):
+		story_card_text.visible_characters = -1
+		_dialogue_reveal_progress = 0.0
+		return
 	if _active_dialogue:
 		_apply_dialogue_state(_active_dialogue)
 		_active_dialogue = null
@@ -946,7 +1013,16 @@ func _complete_level() -> void:
 	_level_completion_started = true
 	var completed_level := level_data.level_order
 	var next_level := level_data.next_level
-	GameState.record_level_completion(completed_level, next_level, level_data.has_daddy)
+	var collectible_coin_total := level_data.coin_count
+	for cache in level_data.coin_caches:
+		collectible_coin_total += int(cache.get("count", 5))
+	GameState.record_level_completion(
+		completed_level,
+		next_level,
+		level_data.has_daddy,
+		collectible_coin_total,
+		level_data.secret_collectibles.size()
+	)
 	if next_level > 0:
 		GameState.level = next_level
 		GameState.checkpoint = next_level
@@ -972,6 +1048,7 @@ func kill_all_entities() -> void:
 			on_enemy_defeated()
 
 func _process(_delta: float) -> void:
+	_update_dialogue_reveal(_delta)
 	if GameState.paused:
 		return
 	GameState.advance_play_time(_delta)
@@ -1040,6 +1117,26 @@ func _process(_delta: float) -> void:
 		GameState.checkpoint_position = checkpoint_x
 		GameState.save_progress()
 		AudioManager.play_sfx("checkpoint")
+
+
+func _update_dialogue_reveal(delta: float) -> void:
+	if not story_card.visible or story_card_text.visible_characters < 0:
+		return
+	var total_characters := story_card_text.get_total_character_count()
+	if total_characters <= 0:
+		story_card_text.visible_characters = -1
+		return
+	_dialogue_reveal_progress += (
+		DIALOGUE_BASE_CHARS_PER_SECOND * GameSettings.dialogue_text_speed * delta
+	)
+	var newly_visible := floori(_dialogue_reveal_progress)
+	if newly_visible <= 0:
+		return
+	_dialogue_reveal_progress -= float(newly_visible)
+	var visible_characters := story_card_text.visible_characters + newly_visible
+	story_card_text.visible_characters = (
+		-1 if visible_characters >= total_characters else visible_characters
+	)
 
 func _update_boss_camera() -> void:
 	if not level_data.has_boss:
@@ -1169,6 +1266,16 @@ func spawn_dust(position: Vector2) -> void:
 	_spawn_combat_particles(position, Color(0.72, 0.62, 0.48, 1.0), 7, 70.0, 0.26)
 
 
+func spawn_player_effect(
+	position: Vector2,
+	color: Color,
+	particle_count: int,
+	velocity: float,
+	lifetime: float
+) -> void:
+	_spawn_combat_particles(position, color, particle_count, velocity, lifetime)
+
+
 func _spawn_combat_particles(
 	position: Vector2,
 	color: Color,
@@ -1263,27 +1370,26 @@ func _on_finish_pressed() -> void:
 	_complete_level()
 
 func game_over() -> void:
+	if _game_over_active:
+		return
+	_game_over_active = true
 	GameState.record_death()
-	if GameState.consume_life():
-		GameState.paused = false
-		GameState.save_progress()
+	var can_retry := GameState.consume_life()
+	GameState.paused = false
+	await player.play_life_loss_animation()
+	GameState.save_progress()
+	if can_retry:
 		get_tree().reload_current_scene()
 		return
+	_show_game_over()
+
+
+func _show_game_over() -> void:
 	GameState.paused = true
-	GameState.save_progress()
 	$HUD/GameOver.visible = true
 
 func retry() -> void:
-	GameState.hearts = GameState.max_hearts
-	GameState.lives = 3
-	GameState.restore_level_start_milk()
-	GameState.boots_purchased = false
-	GameState.boots_cost = 4
-	GameState.wing_boost_purchased = false
-	GameState.wall_grips_purchased = false
-	GameState.level = GameState.checkpoint
-	GameState.checkpoint = GameState.level
-	GameState.checkpoint_position = 110.0
+	GameState.prepare_checkpoint_retry()
 	GameState.paused = false
 	GameState.save_progress()
 	get_tree().reload_current_scene()

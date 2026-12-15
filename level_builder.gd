@@ -14,6 +14,7 @@ const AMBUSH_ROLE_VARIANTS := {
 
 var gameplay: Node2D
 var level_data: LevelData
+var blockout_test_mode := false
 
 
 func setup(owner: Node2D, data: LevelData) -> void:
@@ -306,7 +307,19 @@ func add_moving_platform(
 	return platform
 
 
-func _make_platform_visual(width: float, height: float, tint: Color) -> Sprite2D:
+func _make_platform_visual(width: float, height: float, tint: Color) -> Node:
+	if blockout_test_mode:
+		var block := Polygon2D.new()
+		block.name = "BlockoutPlatform"
+		block.polygon = PackedVector2Array([
+			Vector2(-width * 0.5, -height * 0.5),
+			Vector2(width * 0.5, -height * 0.5),
+			Vector2(width * 0.5, height * 0.5),
+			Vector2(-width * 0.5, height * 0.5)
+		])
+		block.color = tint
+		block.z_index = -1
+		return block
 	var platform_art := load(level_data.platform_art_path) as Texture2D
 	var visual := Sprite2D.new()
 	visual.texture = platform_art
@@ -403,19 +416,36 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	warning_glow.position = Vector2(0, -4)
 	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
 	warning_glow.z_index = 0
+	warning_glow.visible = not blockout_test_mode
 	hazard.add_child(warning_glow)
 	var visual := Sprite2D.new()
 	visual.texture = THORN_ART
 	visual.name = "HazardVisual"
+	visual.visible = not blockout_test_mode
 	visual.region_enabled = true
 	visual.region_rect = Rect2(460, 45, 620, 840)
 	visual.scale = Vector2(0.12, 0.12)
 	visual.position.y = -35.5
 	visual.z_index = 1
 	hazard.add_child(visual)
+	var hazard_width := float(definition.get("width", 64.0))
+	if blockout_test_mode:
+		var hazard_block := Polygon2D.new()
+		hazard_block.name = "BlockoutHazardHitbox"
+		hazard_block.position = Vector2(0.0, -25.0)
+		hazard_block.polygon = PackedVector2Array([
+			Vector2(-hazard_width * 0.5, -25.0),
+			Vector2(hazard_width * 0.5, -25.0),
+			Vector2(hazard_width * 0.5, 25.0),
+			Vector2(-hazard_width * 0.5, 25.0)
+		])
+		hazard_block.color = Color(1.0, 0.16, 0.12, 0.82)
+		hazard_block.z_index = 1
+		hazard.add_child(hazard_block)
 	var warning_sign := Node2D.new()
 	warning_sign.position = Vector2(0, -126)
 	warning_sign.z_index = 2
+	warning_sign.visible = not blockout_test_mode
 	var sign_border := Polygon2D.new()
 	sign_border.polygon = PackedVector2Array([Vector2(0, -22), Vector2(25, 18), Vector2(-25, 18)])
 	sign_border.color = Color(0.47, 0.07, 0.04, 1.0)
@@ -437,7 +467,7 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	var collision := CollisionShape2D.new()
 	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
-	shape.size = Vector2(float(definition.get("width", 64.0)), 50.0)
+	shape.size = Vector2(hazard_width, 50.0)
 	collision.position.y = -25.0
 	collision.shape = shape
 	hazard.add_child(collision)

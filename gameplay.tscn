@@ -35,6 +35,7 @@ z_index = -20
 position = Vector2(640, 340)
 scale = Vector2(0.72, 0.72)
 texture = ExtResource("5")
+visible = false
 [node name="Forest" type="Sprite2D" parent="."]
 position = Vector2(640, 300)
 scale = Vector2(0.65, 0.65)
@@ -297,9 +298,9 @@ text = "Main Menu"
 [node name="GameOver" type="Panel" parent="HUD"]
 visible = false
 offset_left = 400.0
-offset_top = 210.0
+offset_top = 170.0
 offset_right = 880.0
-offset_bottom = 500.0
+offset_bottom = 550.0
 [node name="GameOverTitle" type="Label" parent="HUD/GameOver"]
 offset_left = 130.0
 offset_top = 28.0
@@ -307,12 +308,27 @@ offset_right = 350.0
 offset_bottom = 80.0
 theme_override_font_sizes/font_size = 30
 text = "Game Over"
+[node name="Details" type="Label" parent="HUD/GameOver"]
+offset_left = 35.0
+offset_top = 86.0
+offset_right = 445.0
+offset_bottom = 205.0
+text = "Retry the last checkpoint. Lives reset to 3, hearts refill, and milk returns to the area's starting amount.\nCoins, previous-area upgrades, and records persist. Purchases from this area are lost."
+autowrap_mode = 2
+horizontal_alignment = 1
+vertical_alignment = 1
 [node name="Retry" type="Button" parent="HUD/GameOver"]
 offset_left = 155.0
-offset_top = 125.0
+offset_top = 220.0
 offset_right = 325.0
-offset_bottom = 180.0
-text = "Retry Level"
+offset_bottom = 275.0
+text = "Retry Checkpoint"
+[node name="Menu" type="Button" parent="HUD/GameOver"]
+offset_left = 155.0
+offset_top = 295.0
+offset_right = 325.0
+offset_bottom = 350.0
+text = "Main Menu"
 [node name="TouchControls" type="CanvasLayer" parent="."]
 layer = 50
 script = ExtResource("7")

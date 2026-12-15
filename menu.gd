@@ -8,6 +8,7 @@ const MOMMY_DRAGON_SHEET: Texture2D = preload(
 const ACTION_LABELS := [
 	["move_left", "Move Left"],
 	["move_right", "Move Right"],
+	["aim_up", "Aim Up"],
 	["jump", "Jump / Glide (Hold)"],
 	["drop_down", "Drop Through"],
 	["crouch", "Crouch"],
@@ -24,13 +25,18 @@ const ACTION_LABELS := [
 @onready var controls_status: Label = $ControlsPanel/Status
 @onready var settings_panel: Panel = $SettingsPanel
 @onready var settings_volume: HSlider = $SettingsPanel/Volume
+@onready var settings_music: HSlider = $SettingsPanel/MusicVolume
+@onready var settings_sfx: HSlider = $SettingsPanel/SfxVolume
 @onready var settings_fullscreen: CheckButton = $SettingsPanel/Fullscreen
 @onready var settings_touch: HSlider = $SettingsPanel/TouchSensitivity
+@onready var settings_dialogue_speed: HSlider = $SettingsPanel/DialogueSpeed
+@onready var settings_dialogue_size: HSlider = $SettingsPanel/DialogueSize
 @onready var settings_reduced_flash: CheckButton = $SettingsPanel/ReducedFlash
 @onready var settings_screen_shake: CheckButton = $SettingsPanel/ScreenShake
 @onready var settings_assist_mode: CheckButton = $SettingsPanel/AssistMode
 @onready var settings_difficulty: OptionButton = $SettingsPanel/Difficulty
 @onready var settings_colorblind: OptionButton = $SettingsPanel/ColorblindMode
+@onready var settings_blockout: CheckButton = $SettingsPanel/BlockoutTestingMode
 @onready var level_select_panel: Panel = $LevelSelectPanel
 @onready var level_select_rows: VBoxContainer = $LevelSelectPanel/Rows
 @onready var story_car: TextureRect = $Story/KidnappingVehicle
@@ -67,13 +73,18 @@ func _ready() -> void:
 	$SettingsPanel/Close.pressed.connect(close_settings)
 	$LevelSelectPanel/Close.pressed.connect(close_level_select)
 	settings_volume.value_changed.connect(GameSettings.set_volume)
+	settings_music.value_changed.connect(GameSettings.set_music_volume)
+	settings_sfx.value_changed.connect(GameSettings.set_sfx_volume)
 	settings_fullscreen.toggled.connect(GameSettings.set_fullscreen)
 	settings_touch.value_changed.connect(GameSettings.set_touch_sensitivity)
+	settings_dialogue_speed.value_changed.connect(GameSettings.set_dialogue_text_speed)
+	settings_dialogue_size.value_changed.connect(GameSettings.set_dialogue_text_scale)
 	settings_reduced_flash.toggled.connect(GameSettings.set_reduced_flash)
 	settings_screen_shake.toggled.connect(GameSettings.set_screen_shake_enabled)
 	settings_assist_mode.toggled.connect(GameSettings.set_assist_mode)
 	settings_difficulty.item_selected.connect(GameSettings.set_difficulty)
 	settings_colorblind.item_selected.connect(GameSettings.set_colorblind_mode)
+	settings_blockout.toggled.connect(GameSettings.set_blockout_testing_mode)
 	settings_difficulty.clear()
 	settings_difficulty.add_item("Story")
 	settings_difficulty.add_item("Adventure")
@@ -136,13 +147,18 @@ func close_settings() -> void:
 
 func _update_settings_values() -> void:
 	settings_volume.value = GameSettings.volume
+	settings_music.value = GameSettings.music_volume
+	settings_sfx.value = GameSettings.sfx_volume
 	settings_fullscreen.button_pressed = GameSettings.fullscreen
 	settings_touch.value = GameSettings.touch_sensitivity
+	settings_dialogue_speed.value = GameSettings.dialogue_text_speed
+	settings_dialogue_size.value = GameSettings.dialogue_text_scale
 	settings_reduced_flash.button_pressed = GameSettings.reduced_flash
 	settings_screen_shake.button_pressed = GameSettings.screen_shake_enabled
 	settings_assist_mode.button_pressed = GameSettings.assist_mode
 	settings_difficulty.select(GameSettings.difficulty)
 	settings_colorblind.select(GameSettings.colorblind_mode)
+	settings_blockout.button_pressed = GameSettings.blockout_testing_mode
 
 func close_controls() -> void:
 	_rebinding_action = ""
@@ -163,15 +179,15 @@ func _build_binding_rows() -> void:
 		var action: String = binding[0]
 		var label := Label.new()
 		label.text = binding[1]
-		label.custom_minimum_size = Vector2(175.0, 40.0)
+		label.custom_minimum_size = Vector2(175.0, 36.0)
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		binding_rows.add_child(label)
 		var keyboard_button := Button.new()
-		keyboard_button.custom_minimum_size = Vector2(220.0, 40.0)
+		keyboard_button.custom_minimum_size = Vector2(220.0, 36.0)
 		keyboard_button.pressed.connect(_begin_rebinding.bind(action, "keyboard"))
 		binding_rows.add_child(keyboard_button)
 		var gamepad_button := Button.new()
-		gamepad_button.custom_minimum_size = Vector2(250.0, 40.0)
+		gamepad_button.custom_minimum_size = Vector2(250.0, 36.0)
 		gamepad_button.pressed.connect(_begin_rebinding.bind(action, "gamepad"))
 		binding_rows.add_child(gamepad_button)
 		_binding_buttons[action] = {

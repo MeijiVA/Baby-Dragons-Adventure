@@ -1,5 +1,32 @@
 # Change log
 
+## Visual testing toggle, aim controls, and zero-lives flow
+
+- Made Block-Out Test Mode an opt-in, persisted Settings toggle. Normal sprites and backgrounds remain assigned and are restored by default.
+- Added explicit Marker2D origins for feet, charge, muzzle, melee, dash trail, and hurt effects; horizontal origins mirror with facing and vertical origins follow aim.
+- Added dedicated Up Arrow/right-stick-up/touch Aim Up controls, independent of jumping, for held milk and melee attacks.
+- Added Game Over checkpoint retry and Main Menu choices. Retry restores 3 lives, full hearts, and area-start milk; keeps coins, earlier upgrades, records, and exact checkpoint position; current-area purchases are removed.
+- Persisted unique level coin IDs so checkpoint retries do not duplicate currency; intentionally replaying a level clears that level's coin claims.
+- Checked the shared 0.55-second attack cooldown against Dragon Lady's 1.8-second recovery window, which allows at least three attacks per opening.
+- Verification: Godot 4.7.2 import, startup, resource/progression tests, and six-level runtime smoke pass. Gamepad events and touch button handlers were simulated; physical gamepad and Android-device playtesting remain outstanding.
+
+## Combat, lives, enemy telegraphs, and block-out mode
+
+- Unified milk and melee attacks behind a shared 0.55-second cooldown, restored upward aim for both, and added animated charge sparks at the weapon origin.
+- Added a knockback/fall/settle sequence when a life is lost. Upgrades purchased in previous areas persist; purchases from the current area are rolled back, including heart containers and combat upgrades.
+- Added a three-second armor reactivation delay to armored spiders and removed armor from lunge spiders. Charger and ambusher warnings now visualize the swept damage hitbox; ambushers rise and drop vertically.
+- Added collision-sized block-out visuals for player, enemies, and terrain; the mode is now disabled by default and can be toggled in Settings.
+- Updated automated checks for shared cooldowns, area-purchase retention/save migration, hitbox warnings, vertical ambushes, life-loss animation, armor cooldown, and block-out rendering.
+- Verification: Godot 4.7.2 editor import, main-scene startup, and all three requested headless suites pass without script errors. Godot 4.8 and interactive playtesting were unavailable.
+
+## Save resilience, records, and audio/accessibility options
+
+- Configured Master, Music, and SFX buses and routed procedural music/effects independently. Settings now persist separate music and SFX levels.
+- Added versioned save data and a last-known-good backup with automatic fallback when the primary save is invalid; legacy saves load using defaults for new fields.
+- Added per-level best time/coin/secret records and Bronze/Silver/Gold completion ranks. Silver requires at least half the coins or a secret; Gold requires at least 80% of coins and all level secrets.
+- Added configurable dialogue reveal speed and text size, plus tooltips explaining assist, screen-shake, reduced-flash, and color-filter options.
+- Verification: Godot 4.7.2 resource, progression/save-recovery, and six-level runtime tests pass. Android signing/device and interactive campaign checks still require local credentials and hardware.
+
 ## Boss animation and family reunion
 
 - Replaced Dragon Lady's static concept-sheet crop with a seven-pose animated sprite strip and added a short defeat animation. Dragon Lady now has 10 HP, so Adventure difficulty requires 10 successful recovery-window hits; phase thresholds scale with boss health.
@@ -11,7 +38,7 @@
 
 ## Movement upgrades and one-time ambushes
 
-- Changed the default jump key to Space and bumped the control layout version so old bindings reset. Up Arrow remains available for debug flight, not normal jumping.
+- Changed the default jump key to Space and bumped the control layout version so old bindings reset. Up Arrow aims upward; it does not jump.
 - Wind Boots unlock one midair jump; Wing Boost costs 10 Dragon Coins and unlocks held-jump gliding; Wall Grips cost 12 Dragon Coins and unlock wall clinging and wall-jump refresh.
 - Added saved upgrade flags with old-save defaults, shop owned states, purchase hints, touch-control guidance, and named movement tuning values.
 - Made bridge ambush triggers one-time per level/run and randomized their enemy archetype from the configured ambusher, armored, charger, and lunger list while preserving spawn count and placement.

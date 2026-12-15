@@ -48,17 +48,35 @@ func _ready() -> void:
 	daddy.texture = _make_atlas_frame(DADDY_DRAGON_RESCUED, Rect2(0.0, 0.0, 163.0, 221.0))
 	var completed_level := int(GameState.last_level_results.get("level", GameState.last_completed_level))
 	var level_data := LevelCatalog.get_level(completed_level)
+	var best_result: Dictionary = GameState.best_level_results.get(str(completed_level), {})
 	title.text = "Adventure Results" if level_data == null else "%s Results" % level_data.level_name
-	summary.text = (
-		"Time: %s\nCoins collected: %d\nDeaths: %d\n\nCampaign time: %s\nTotal deaths: %d"
-		% [
-			_format_time(float(GameState.last_level_results.get("time_seconds", 0.0))),
-			int(GameState.last_level_results.get("coins", 0)),
-			int(GameState.last_level_results.get("deaths", 0)),
-			_format_time(GameState.campaign_time_seconds),
-			GameState.deaths
-		]
+	var summary_template := (
+		"Time: %s    Coins: %d/%d    Scales: %d/%d\n"
+		+ "Deaths: %d    Rank: %s (best: %s)\n"
+		+ "Personal best: %s    Most coins: %d\n\n"
+		+ "Campaign time: %s    Total deaths: %d"
 	)
+	summary.text = summary_template % [
+		_format_time(float(GameState.last_level_results.get("time_seconds", 0.0))),
+		int(GameState.last_level_results.get("coins", 0)),
+		int(GameState.last_level_results.get("coin_total", 0)),
+		int(GameState.last_level_results.get("secrets", 0)),
+		int(GameState.last_level_results.get("secret_total", 0)),
+		int(GameState.last_level_results.get("deaths", 0)),
+		str(GameState.last_level_results.get("rank", "Bronze")),
+		str(GameState.last_level_results.get("best_rank", "Bronze")),
+		_format_time(
+			float(
+				best_result.get(
+					"time_seconds",
+					GameState.last_level_results.get("time_seconds", 0.0)
+				)
+			)
+		),
+		int(best_result.get("coins", GameState.last_level_results.get("coins", 0))),
+		_format_time(GameState.campaign_time_seconds),
+		GameState.deaths
+	]
 	reunion.visible = completed_level == 4 and GameState.story_completed
 	reunion_caption.visible = reunion.visible
 	if reunion.visible:

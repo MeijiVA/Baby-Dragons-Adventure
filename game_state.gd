@@ -1,7 +1,9 @@
 extends Node
 
 const SAVE_PATH := "user://save.cfg"
+const SAVE_BACKUP_PATH := "user://save.cfg.bak"
 const SAVE_SECTION := "progress"
+const SAVE_VERSION := 4
 const WING_BOOST_COST := 10
 const WALL_GRIPS_COST := 12
 
@@ -12,10 +14,13 @@ var lives := 3
 var milk := 50
 var level_start_milk := 50
 var coins := 0
+var collected_coin_ids: Dictionary = {}
 var boots_purchased := false
 var boots_cost := 8
 var wing_boost_purchased := false
 var wall_grips_purchased := false
+var current_area_purchases: Dictionary = {}
+var purchase_area_level := 0
 var tutorial_seen := false
 var checkpoint := 1
 var checkpoint_position := 110.0
@@ -33,10 +38,13 @@ var campaign_time_seconds := 0.0
 var level_time_seconds := 0.0
 var level_coins_collected := 0
 var level_deaths := 0
+var level_secret_collectibles_collected := 0
 var active_stats_level := 0
 var last_completed_level := 0
 var pending_next_level := 0
 var last_level_results: Dictionary = {}
+var best_level_results: Dictionary = {}
+var last_save_recovered := false
 
 func reset_game() -> void:
 	clear_save()
@@ -47,10 +55,13 @@ func reset_game() -> void:
 	milk = 50
 	level_start_milk = 50
 	coins = 0
+	collected_coin_ids.clear()
 	boots_purchased = false
 	boots_cost = 8
 	wing_boost_purchased = false
 	wall_grips_purchased = false
+	current_area_purchases.clear()
+	purchase_area_level = 1
 	tutorial_seen = false
 	checkpoint = 1
 	checkpoint_position = 110.0
@@ -68,10 +79,13 @@ func reset_game() -> void:
 	level_time_seconds = 0.0
 	level_coins_collected = 0
 	level_deaths = 0
+	level_secret_collectibles_collected = 0
 	active_stats_level = 0
 	last_completed_level = 0
 	pending_next_level = 0
 	last_level_results.clear()
+	best_level_results.clear()
+	last_save_recovered = false
 
 func refill() -> bool:
 	if coins < 2 or milk >= 50:
@@ -85,6 +99,7 @@ func buy_boots() -> bool:
 		return false
 	coins -= boots_cost
 	boots_purchased = true
+	mark_area_purchase(&"boots")
 	return true
 
 
@@ -93,6 +108,7 @@ func buy_wing_boost() -> bool:
 		return false
 	coins -= WING_BOOST_COST
 	wing_boost_purchased = true
+	mark_area_purchase(&"wing_boost")
 	return true
 
 
@@ -101,10 +117,12 @@ func buy_wall_grips() -> bool:
 		return false
 	coins -= WALL_GRIPS_COST
 	wall_grips_purchased = true
+	mark_area_purchase(&"wall_grips")
 	return true
 
 
 func consume_life() -> bool:
+	remove_current_area_purchases()
 	if lives > 1:
 		lives -= 1
 		hearts = max_hearts
@@ -112,11 +130,15 @@ func consume_life() -> bool:
 		return true
 	lives = 0
 	hearts = max_hearts
-	boots_purchased = false
-	boots_cost = 4
-	wing_boost_purchased = false
-	wall_grips_purchased = false
 	return false
+
+
+func prepare_checkpoint_retry() -> void:
+	remove_current_area_purchases()
+	lives = 3
+	hearts = max_hearts
+	restore_level_start_milk()
+	level = checkpoint
 
 
 func buy_heart_container(cost: int = 12) -> bool:
@@ -125,6 +147,7 @@ func buy_heart_container(cost: int = 12) -> bool:
 	coins -= cost
 	max_hearts += 1
 	hearts = max_hearts
+	mark_area_purchase(&"heart_container")
 	return true
 
 
@@ -141,10 +164,16 @@ func collect_secret(secret_id: StringName) -> bool:
 	if key.is_empty() or bool(secret_collectibles.get(key, false)):
 		return false
 	secret_collectibles[key] = true
+	level_secret_collectibles_collected += 1
 	return true
 
 
 func begin_level_stats(level_order: int, force_reset: bool = false) -> void:
+	if purchase_area_level > 0 and purchase_area_level != level_order:
+		commit_current_area_purchases()
+	purchase_area_level = level_order
+	if force_reset:
+		_clear_collected_coins_for_level(level_order)
 	if not force_reset and active_stats_level == level_order:
 		return
 	active_stats_level = level_order
@@ -152,6 +181,14 @@ func begin_level_stats(level_order: int, force_reset: bool = false) -> void:
 	level_time_seconds = 0.0
 	level_coins_collected = 0
 	level_deaths = 0
+	level_secret_collectibles_collected = 0
+
+
+func _clear_collected_coins_for_level(level_order: int) -> void:
+	var prefix := "level_%d_" % level_order
+	for coin_id in collected_coin_ids.keys():
+		if str(coin_id).begins_with(prefix):
+			collected_coin_ids.erase(coin_id)
 
 
 func restore_level_start_milk() -> void:
@@ -169,6 +206,18 @@ func record_coin_pickup() -> void:
 	level_coins_collected += 1
 
 
+func has_collected_coin(coin_id: StringName) -> bool:
+	return bool(collected_coin_ids.get(str(coin_id), false))
+
+
+func claim_coin(coin_id: StringName) -> bool:
+	var key := str(coin_id)
+	if key.is_empty() or bool(collected_coin_ids.get(key, false)):
+		return false
+	collected_coin_ids[key] = true
+	return true
+
+
 func record_death() -> void:
 	deaths += 1
 	level_deaths += 1
@@ -177,15 +226,58 @@ func record_death() -> void:
 func record_level_completion(
 	level_order: int,
 	next_level: int,
-	completes_story: bool = false
+	completes_story: bool = false,
+	coin_total: int = 0,
+	secret_total: int = 0
 ) -> void:
 	last_completed_level = level_order
 	pending_next_level = next_level
+	var level_key := str(level_order)
+	var previous: Dictionary = best_level_results.get(level_key, {})
+	var completed_coins := level_coins_collected
+	var completed_secrets := level_secret_collectibles_collected
+	var total_coins := maxi(coin_total, completed_coins)
+	var total_secrets := maxi(secret_total, completed_secrets)
+	var current_rank := _calculate_collectible_rank(
+		completed_coins,
+		total_coins,
+		completed_secrets,
+		total_secrets
+	)
+	var best_time := level_time_seconds
+	if previous.has("time_seconds"):
+		best_time = minf(float(previous["time_seconds"]), best_time)
+	var best_coins := maxi(int(previous.get("coins", 0)), completed_coins)
+	var best_secrets := maxi(int(previous.get("secrets", 0)), completed_secrets)
+	var best_coin_total := maxi(int(previous.get("coin_total", 0)), total_coins)
+	var best_secret_total := maxi(int(previous.get("secret_total", 0)), total_secrets)
+	var best_rank := _calculate_collectible_rank(
+		best_coins,
+		best_coin_total,
+		best_secrets,
+		best_secret_total
+	)
+	best_level_results[level_key] = {
+		"time_seconds": best_time,
+		"coins": best_coins,
+		"coin_total": best_coin_total,
+		"secrets": best_secrets,
+		"secret_total": best_secret_total,
+		"rank": best_rank
+	}
 	last_level_results = {
 		"level": level_order,
 		"time_seconds": level_time_seconds,
-		"coins": level_coins_collected,
-		"deaths": level_deaths
+		"coins": completed_coins,
+		"coin_total": total_coins,
+		"secrets": completed_secrets,
+		"secret_total": total_secrets,
+		"deaths": level_deaths,
+		"rank": current_rank,
+		"best_time_seconds": best_time,
+		"best_coins": best_coins,
+		"best_secrets": best_secrets,
+		"best_rank": best_rank
 	}
 	if next_level > 0:
 		highest_level_unlocked = maxi(highest_level_unlocked, next_level)
@@ -193,6 +285,25 @@ func record_level_completion(
 		story_completed = true
 		bonus_levels_unlocked = true
 		highest_level_unlocked = maxi(highest_level_unlocked, 4)
+	commit_current_area_purchases()
+
+
+func _calculate_collectible_rank(
+	coins_found: int,
+	coins_available: int,
+	secrets_found: int,
+	secrets_available: int
+) -> String:
+	var coin_ratio := (
+		float(coins_found) / float(coins_available)
+		if coins_available > 0
+		else 1.0
+	)
+	if coin_ratio >= 0.8 and secrets_found >= secrets_available:
+		return "Gold"
+	if coin_ratio >= 0.5 or secrets_found > 0:
+		return "Silver"
+	return "Bronze"
 
 
 func set_story_flag(flag: StringName) -> void:
@@ -231,10 +342,48 @@ func buy_combat_upgrade(upgrade: CombatUpgrade) -> bool:
 		return false
 	coins -= upgrade.cost
 	combat_upgrades[str(upgrade.id)] = true
+	mark_area_purchase(StringName("combat:%s" % upgrade.id))
 	return true
 
-func save_progress() -> bool:
+
+func mark_area_purchase(purchase_id: StringName, quantity: int = 1) -> void:
+	if purchase_id == &"" or quantity <= 0:
+		return
+	var key := str(purchase_id)
+	current_area_purchases[key] = int(current_area_purchases.get(key, 0)) + quantity
+
+
+func commit_current_area_purchases() -> void:
+	current_area_purchases.clear()
+
+
+func remove_current_area_purchases() -> void:
+	for key_variant in current_area_purchases.keys():
+		var key := str(key_variant)
+		var quantity := int(current_area_purchases[key_variant])
+		match key:
+			"boots":
+				boots_purchased = false
+				boots_cost = 8
+			"wing_boost":
+				wing_boost_purchased = false
+			"wall_grips":
+				wall_grips_purchased = false
+			"heart_container":
+				max_hearts = maxi(3, max_hearts - quantity)
+			_:
+				if key.begins_with("combat:"):
+					combat_upgrades.erase(key.trim_prefix("combat:"))
+	current_area_purchases.clear()
+	hearts = mini(hearts, max_hearts)
+
+
+func save_progress(
+	save_path: String = SAVE_PATH,
+	backup_path: String = SAVE_BACKUP_PATH
+) -> bool:
 	var config := ConfigFile.new()
+	config.set_value(SAVE_SECTION, "save_version", SAVE_VERSION)
 	config.set_value(SAVE_SECTION, "level", level)
 	config.set_value(SAVE_SECTION, "checkpoint", checkpoint)
 	config.set_value(SAVE_SECTION, "checkpoint_position", checkpoint_position)
@@ -243,10 +392,13 @@ func save_progress() -> bool:
 	config.set_value(SAVE_SECTION, "milk", milk)
 	config.set_value(SAVE_SECTION, "level_start_milk", level_start_milk)
 	config.set_value(SAVE_SECTION, "coins", coins)
+	config.set_value(SAVE_SECTION, "collected_coin_ids", collected_coin_ids)
 	config.set_value(SAVE_SECTION, "boots_purchased", boots_purchased)
 	config.set_value(SAVE_SECTION, "boots_cost", boots_cost)
 	config.set_value(SAVE_SECTION, "wing_boost_purchased", wing_boost_purchased)
 	config.set_value(SAVE_SECTION, "wall_grips_purchased", wall_grips_purchased)
+	config.set_value(SAVE_SECTION, "current_area_purchases", current_area_purchases)
+	config.set_value(SAVE_SECTION, "purchase_area_level", purchase_area_level)
 	config.set_value(SAVE_SECTION, "lives", lives)
 	config.set_value(SAVE_SECTION, "tutorial_seen", tutorial_seen)
 	config.set_value(SAVE_SECTION, "story_flags", story_flags)
@@ -262,22 +414,45 @@ func save_progress() -> bool:
 	config.set_value(SAVE_SECTION, "level_time_seconds", level_time_seconds)
 	config.set_value(SAVE_SECTION, "level_coins_collected", level_coins_collected)
 	config.set_value(SAVE_SECTION, "level_deaths", level_deaths)
+	config.set_value(
+		SAVE_SECTION,
+		"level_secret_collectibles_collected",
+		level_secret_collectibles_collected
+	)
 	config.set_value(SAVE_SECTION, "active_stats_level", active_stats_level)
 	config.set_value(SAVE_SECTION, "last_completed_level", last_completed_level)
 	config.set_value(SAVE_SECTION, "pending_next_level", pending_next_level)
 	config.set_value(SAVE_SECTION, "last_level_results", last_level_results)
-	var save_error := config.save(SAVE_PATH)
+	config.set_value(SAVE_SECTION, "best_level_results", best_level_results)
+	var backup_error := _backup_valid_save(save_path, backup_path)
+	if backup_error != OK:
+		push_error("Could not back up saved progress: %s" % error_string(backup_error))
+		return false
+	var save_error := config.save(save_path)
 	if save_error != OK:
 		push_error("Could not save progress: %s" % error_string(save_error))
 		return false
 	return true
 
 func load_progress() -> bool:
-	var config := ConfigFile.new()
-	var load_error := config.load(SAVE_PATH)
-	if load_error != OK:
-		return false
-	if not config.has_section_key(SAVE_SECTION, "level"):
+	return _load_progress_from_paths(SAVE_PATH, SAVE_BACKUP_PATH)
+
+
+func _load_progress_from_paths(
+	primary_path: String,
+	backup_path: String,
+	notify_recovery: bool = true
+) -> bool:
+	var config := _read_progress_config(primary_path)
+	last_save_recovered = false
+	if config == null:
+		config = _read_progress_config(backup_path)
+		if config == null:
+			return false
+		last_save_recovered = true
+		if notify_recovery:
+			push_warning("The main save could not be loaded; restored the previous valid save backup.")
+	if config == null:
 		return false
 	level = clampi(int(config.get_value(SAVE_SECTION, "level")), 1, 6)
 	checkpoint = clampi(int(config.get_value(SAVE_SECTION, "checkpoint", level)), 1, 6)
@@ -291,10 +466,20 @@ func load_progress() -> bool:
 		50
 	)
 	coins = maxi(int(config.get_value(SAVE_SECTION, "coins", 0)), 0)
+	collected_coin_ids = config.get_value(
+		SAVE_SECTION,
+		"collected_coin_ids",
+		{}
+	) as Dictionary
 	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))
 	boots_cost = clampi(int(config.get_value(SAVE_SECTION, "boots_cost", 8)), 4, 8)
 	wing_boost_purchased = bool(config.get_value(SAVE_SECTION, "wing_boost_purchased", false))
 	wall_grips_purchased = bool(config.get_value(SAVE_SECTION, "wall_grips_purchased", false))
+	current_area_purchases = config.get_value(
+		SAVE_SECTION,
+		"current_area_purchases",
+		{}
+	) as Dictionary
 	lives = clampi(int(config.get_value(SAVE_SECTION, "lives", 3)), 0, 3)
 	tutorial_seen = bool(config.get_value(SAVE_SECTION, "tutorial_seen", false))
 	story_flags = config.get_value(SAVE_SECTION, "story_flags", {}) as Dictionary
@@ -317,18 +502,61 @@ func load_progress() -> bool:
 	level_time_seconds = maxf(float(config.get_value(SAVE_SECTION, "level_time_seconds", 0.0)), 0.0)
 	level_coins_collected = maxi(int(config.get_value(SAVE_SECTION, "level_coins_collected", 0)), 0)
 	level_deaths = maxi(int(config.get_value(SAVE_SECTION, "level_deaths", 0)), 0)
+	level_secret_collectibles_collected = maxi(
+		int(config.get_value(SAVE_SECTION, "level_secret_collectibles_collected", 0)),
+		0
+	)
 	active_stats_level = clampi(int(config.get_value(SAVE_SECTION, "active_stats_level", 0)), 0, 6)
+	purchase_area_level = clampi(
+		int(config.get_value(SAVE_SECTION, "purchase_area_level", active_stats_level)),
+		0,
+		6
+	)
+	if purchase_area_level == 0:
+		purchase_area_level = level
 	last_completed_level = clampi(int(config.get_value(SAVE_SECTION, "last_completed_level", 0)), 0, 6)
 	pending_next_level = clampi(int(config.get_value(SAVE_SECTION, "pending_next_level", 0)), 0, 6)
 	last_level_results = config.get_value(SAVE_SECTION, "last_level_results", {}) as Dictionary
+	best_level_results = config.get_value(SAVE_SECTION, "best_level_results", {}) as Dictionary
 	paused = false
 	return true
 
-func has_save() -> bool:
+
+func _read_progress_config(path: String) -> ConfigFile:
 	var config := ConfigFile.new()
-	return config.load(SAVE_PATH) == OK and config.has_section_key(SAVE_SECTION, "level")
+	if config.load(path) != OK or not config.has_section_key(SAVE_SECTION, "level"):
+		return null
+	var saved_version := int(config.get_value(SAVE_SECTION, "save_version", 1))
+	if saved_version > SAVE_VERSION:
+		return null
+	return config
+
+
+func _backup_valid_save(
+	primary_path: String = SAVE_PATH,
+	backup_path: String = SAVE_BACKUP_PATH
+) -> Error:
+	if not FileAccess.file_exists(primary_path) or _read_progress_config(primary_path) == null:
+		return OK
+	var backup_absolute_path := ProjectSettings.globalize_path(backup_path)
+	if FileAccess.file_exists(backup_path):
+		var remove_error := DirAccess.remove_absolute(backup_absolute_path)
+		if remove_error != OK:
+			return remove_error
+	return DirAccess.copy_absolute(
+		ProjectSettings.globalize_path(primary_path),
+		backup_absolute_path
+	)
+
+
+func has_save() -> bool:
+	return (
+		_read_progress_config(SAVE_PATH) != null
+		or _read_progress_config(SAVE_BACKUP_PATH) != null
+	)
 
 func clear_save() -> void:
-	var save_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
-	if save_error != OK and save_error != ERR_FILE_NOT_FOUND:
-		push_error("Could not clear saved progress: %s" % error_string(save_error))
+	for save_path in [SAVE_PATH, SAVE_BACKUP_PATH]:
+		var save_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+		if save_error != OK and save_error != ERR_FILE_NOT_FOUND:
+			push_error("Could not clear saved progress: %s" % error_string(save_error))
