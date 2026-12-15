@@ -19,7 +19,7 @@ enum SpiderState { PATROL, CHASE }
 enum LargeAttackState { NONE, TELEGRAPH, LUNGE, RECOVER }
 enum SpiderRole { CHARGER, AMBUSHER, ARMORED, LUNGER, FLYER }
 enum ChargerState { NONE, TELEGRAPH, CHARGE, TIRED }
-enum AmbushState { NONE, TELEGRAPH, DROP, RECOVER }
+enum AmbushState { NONE, TELEGRAPH, LEAP, HIDDEN_WAIT, DROP, RECOVER }
 
 @export var hp := 3
 @export var patrol := true
@@ -37,6 +37,10 @@ const SPIDER_JUMP := -390.0
 const LUNGE_RECOVERY_TIME := 0.55
 const AMBUSH_RECOVER_TIME := 0.55
 const AMBUSH_FLEE_TIME := 1.25
+const AMBUSH_LEAP_TIME := 0.9
+const AMBUSH_HIDDEN_WAIT := 2.2
+const AMBUSH_HIDDEN_HEIGHT := 800.0
+const AMBUSH_LEAP_VELOCITY := -1450.0
 const BOSS_ARENA_HALF_WIDTH := 520.0
 const BOSS_SWEEP_SPEED := 560.0
 const BOSS_SWEEP_HIT_WIDTH := 84.0
@@ -84,7 +88,9 @@ var ambush_hit_player := false
 var ambush_warning: Node2D
 var ambush_start_position := Vector2.ZERO
 var ambush_drop_position := Vector2.ZERO
+var ambush_hidden_position := Vector2.ZERO
 var web_shot_cooldown := 0.65
+var web_attack_timer := 0.0
 var contact_knockback_time := 0.0
 var contact_knockback_direction := 1.0
 var hit_flash_time := 0.0
@@ -168,8 +174,6 @@ func _ready() -> void:
 		_sprite_rest_rotation = $Sprite2D.rotation
 		_set_spider_animation("walk", 0)
 		_build_health_pips()
-		if _role == SpiderRole.AMBUSHER:
-			_start_ambush()
 	if boss:
 		_sprite_rest_position = $Sprite2D.position
 		_sprite_rest_rotation = $Sprite2D.rotation
@@ -205,6 +209,8 @@ func _physics_process(delta: float) -> void:
 		velocity.x = direction * chase_speed * 0.7
 	if not boss and _role != SpiderRole.FLYER:
 		_update_spider_walk(delta, absf(global_position.x - previous_x))
+	if not boss:
+		_update_web_attack_animation(delta)
 
 
 func _update_flyer_ai(delta: float) -> void:
@@ -236,7 +242,11 @@ func _update_flyer_ai(delta: float) -> void:
 		_shoot_web(direction, offset.normalized())
 
 func _update_spider_walk(delta: float, traveled: float) -> void:
-	if large_attack_state != LargeAttackState.NONE:
+	if (
+		large_attack_state != LargeAttackState.NONE
+		or charger_state != ChargerState.NONE
+		or ambush_state != AmbushState.NONE
+	):
 		return
 	if is_on_floor() and traveled > 0.001:
 		walk_distance += traveled
@@ -458,6 +468,7 @@ func _reserve_squad_attack() -> void:
 
 func _shoot_web(toward_player: float, aim_direction: Vector2 = Vector2.ZERO) -> void:
 	web_shot_cooldown = special_cooldown
+	web_attack_timer = 0.22
 	_reserve_squad_attack()
 	$Sprite2D.modulate = Color(0.35, 0.72, 1.0, 1.0)
 	hit_flash_time = 0.12
@@ -470,6 +481,20 @@ func _shoot_web(toward_player: float, aim_direction: Vector2 = Vector2.ZERO) -> 
 		else Vector2(toward_player, 0.0)
 	)
 	_update_spider_name("Web!")
+
+
+func _update_web_attack_animation(delta: float) -> void:
+	if web_attack_timer <= 0.0:
+		return
+	web_attack_timer = maxf(0.0, web_attack_timer - delta)
+	if web_attack_timer <= 0.0:
+		_reset_skill_pose()
+		return
+	var progress := 1.0 - web_attack_timer / 0.22
+	var recoil := sin(progress * PI)
+	$Sprite2D.scale = _base_spider_scale * Vector2(1.0 + recoil * 0.16, 1.0 - recoil * 0.14)
+	$Sprite2D.rotation = _sprite_rest_rotation - direction * recoil * 0.14
+
 
 func _create_ambush_warning() -> void:
 	ambush_warning = Node2D.new()
@@ -498,9 +523,12 @@ func _start_ambush() -> void:
 	ambush_timer = special_telegraph_time
 	_reserve_squad_attack()
 	ambush_hit_player = false
-	ambush_start_position = Vector2(target_x, ground_y - 360.0)
-	ambush_drop_position = Vector2(target_x, ground_y)
-	global_position = ambush_start_position
+	ambush_start_position = global_position
+	ambush_drop_position = Vector2(target_x, ground_y - 48.0)
+	ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
+	if absf(target_x - global_position.x) > 1.0:
+		direction = signf(target_x - global_position.x)
+	$Sprite2D.flip_h = direction < 0.0
 	velocity = Vector2.ZERO
 	$ContactDamage.monitoring = false
 	ambush_warning.global_position = Vector2(target_x, ground_y)
@@ -508,28 +536,57 @@ func _start_ambush() -> void:
 	ambush_warning.scale = Vector2.ONE
 	_update_spider_name("Ambush!")
 
+
 func _update_ambush(delta: float) -> void:
 	ambush_timer -= delta
 	match ambush_state:
 		AmbushState.TELEGRAPH:
 			velocity = Vector2.ZERO
 			var progress := 1.0 - ambush_timer / special_telegraph_time
-			global_position = ambush_start_position + Vector2(
-				0.0,
-				sin(progress * TAU) * 8.0
-			)
-			$Sprite2D.position.y = _sprite_rest_position.y - sin(progress * PI) * 18.0
-			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
+			var pulse := absf(sin(progress * TAU))
+			$Sprite2D.scale = _base_spider_scale * Vector2(1.08, 0.72 + pulse * 0.08)
+			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 10.0 - pulse * 5.0)
+			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.10
 			if is_instance_valid(ambush_warning):
 				ambush_warning.scale = Vector2.ONE * (1.0 + sin(ambush_timer * 18.0) * 0.12)
 			if ambush_timer <= 0.0:
+				ambush_state = AmbushState.LEAP
+				ambush_timer = AMBUSH_LEAP_TIME
+				var ambush_horizontal_speed := maxf(special_speed, chase_speed * 1.5)
+				velocity = Vector2(
+					clampf(
+						(ambush_drop_position.x - global_position.x) / AMBUSH_LEAP_TIME,
+						-ambush_horizontal_speed,
+						ambush_horizontal_speed
+					),
+					AMBUSH_LEAP_VELOCITY
+				)
+				$CollisionShape2D.set_deferred("disabled", true)
+				AudioManager.play_sfx("jump")
+				_update_spider_name("Leaping!")
+		AmbushState.LEAP:
+			$Sprite2D.scale = _base_spider_scale * Vector2(1.18, 0.78)
+			$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.24
+			if ambush_timer <= 0.0:
+				ambush_state = AmbushState.HIDDEN_WAIT
+				ambush_timer = AMBUSH_HIDDEN_WAIT
+				global_position = ambush_hidden_position
+				velocity = Vector2.ZERO
+				_set_ambush_visible(false)
+				_update_spider_name("Waiting above!")
+		AmbushState.HIDDEN_WAIT:
+			global_position = ambush_hidden_position
+			velocity = Vector2.ZERO
+			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.DROP
 				ambush_timer = 0.0
-				global_position = ambush_start_position
-				$Sprite2D.position = _sprite_rest_position
-				$Sprite2D.rotation = _sprite_rest_rotation
+				$CollisionShape2D.set_deferred("disabled", false)
+				_set_ambush_visible(true)
+				_reset_skill_pose()
 				_update_spider_name("Dropping!")
 		AmbushState.DROP:
+			$Sprite2D.rotation = _sprite_rest_rotation + direction * 0.16
+			$Sprite2D.scale = _base_spider_scale * Vector2(1.12, 0.92)
 			if (
 				not ambush_hit_player
 				and is_instance_valid(_player)
@@ -541,11 +598,25 @@ func _update_ambush(delta: float) -> void:
 				ambush_state = AmbushState.RECOVER
 				ambush_timer = tired_time
 				velocity = Vector2.ZERO
+				$Sprite2D.rotation = _sprite_rest_rotation
+				$Sprite2D.scale = _base_spider_scale * Vector2(1.16, 0.72)
+				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 9.0)
 				_update_spider_name("Recovering")
 		AmbushState.RECOVER:
 			velocity = Vector2.ZERO
+			var recover_pulse := absf(sin(ambush_timer * 10.0))
+			$Sprite2D.scale = _base_spider_scale * Vector2(1.0 + recover_pulse * 0.10, 0.72 + recover_pulse * 0.08)
+			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 7.0 - recover_pulse * 5.0)
 			if ambush_timer <= 0.0:
 				_finish_ambush()
+
+
+func _set_ambush_visible(visible: bool) -> void:
+	$Sprite2D.visible = visible
+	$Name.visible = visible
+	if is_instance_valid(_health_pips):
+		_health_pips.visible = visible
+
 
 func _remove_ambush_warning() -> void:
 	if is_instance_valid(ambush_warning):
@@ -557,6 +628,9 @@ func _finish_ambush() -> void:
 	squad_attack_active = false
 	ambush_flee_timer = AMBUSH_FLEE_TIME
 	$ContactDamage.monitoring = false
+	$CollisionShape2D.set_deferred("disabled", false)
+	_set_ambush_visible(true)
+	_reset_skill_pose()
 	ambush_warning.visible = false
 	_update_spider_name("")
 	var away_direction := -direction
@@ -582,6 +656,8 @@ func _start_charger(toward_player: float) -> void:
 	velocity.x = 0.0
 	$Sprite2D.flip_h = direction < 0.0
 	$Sprite2D.modulate = Color(1.0, 0.58, 0.22, 1.0)
+	$Sprite2D.scale = _base_spider_scale * Vector2(1.08, 0.76)
+	$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0)
 	_update_spider_name("Charging...")
 
 func _update_charger(delta: float) -> void:
@@ -589,26 +665,42 @@ func _update_charger(delta: float) -> void:
 	match charger_state:
 		ChargerState.TELEGRAPH:
 			velocity.x = 0.0
+			var progress := 1.0 - charger_timer / special_telegraph_time
+			var pulse := absf(sin(progress * TAU))
+			$Sprite2D.scale = _base_spider_scale * Vector2(1.08 + pulse * 0.08, 0.76 - pulse * 0.06)
+			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0 - pulse * 4.0)
+			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.CHARGE
 				charger_timer = special_duration
+				$Sprite2D.scale = _base_spider_scale * Vector2(1.18, 0.90)
+				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, -3.0)
+				$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.16
 				_update_spider_name("Charge!")
 		ChargerState.CHARGE:
 			velocity.x = direction * special_speed
 			$Sprite2D.flip_h = direction < 0.0
+			$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.18
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.TIRED
 				charger_timer = tired_time
 				velocity.x = 0.0
+				$Sprite2D.scale = _base_spider_scale * Vector2(1.16, 0.68)
+				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 10.0)
+				$Sprite2D.rotation = _sprite_rest_rotation
 				_update_spider_name("Tired!")
 		ChargerState.TIRED:
 			velocity.x = move_toward(velocity.x, 0.0, 1500.0 * delta)
+			var tired_pulse := absf(sin(charger_timer * 10.0))
+			$Sprite2D.scale = _base_spider_scale * Vector2(1.0 + tired_pulse * 0.08, 0.68 + tired_pulse * 0.08)
+			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0 - tired_pulse * 4.0)
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.NONE
 				charger_cooldown = special_cooldown
 				squad_attack_active = false
 				velocity.x = 0.0
 				$Sprite2D.modulate = Color.WHITE
+				_reset_skill_pose()
 				_update_spider_name("")
 
 func _start_large_spider_lunge(toward_player: float) -> void:
@@ -695,6 +787,13 @@ func _set_spider_animation(animation_name: String, frame_index: int) -> void:
 		$Sprite2D.position = _sprite_rest_position
 	_current_animation = animation_name
 	_current_animation_frame = clipped_index
+
+
+func _reset_skill_pose() -> void:
+	$Sprite2D.scale = _base_spider_scale
+	$Sprite2D.position = _sprite_rest_position
+	$Sprite2D.rotation = _sprite_rest_rotation
+
 
 func _spider_name() -> String:
 	var base_name := "Charger"

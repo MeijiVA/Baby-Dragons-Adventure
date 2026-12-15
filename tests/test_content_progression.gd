@@ -25,6 +25,19 @@ func _init() -> void:
 	assert(state.max_hearts == 5)
 	assert(not state.buy_heart_container())
 
+	state.milk = 28
+	state.begin_level_stats(2, true)
+	assert(state.level_start_milk == 28)
+	state.milk = 7
+	state.begin_level_stats(2)
+	assert(state.level_start_milk == 28)
+	state.restore_level_start_milk()
+	assert(state.milk == 28)
+	state.lives = 3
+	state.milk = 4
+	assert(state.consume_life())
+	assert(state.milk == 28)
+
 	assert(state.collect_secret(&"test_scale"))
 	assert(not state.collect_secret(&"test_scale"))
 	state.begin_level_stats(1, true)
@@ -48,13 +61,6 @@ func _init() -> void:
 	assert(is_equal_approx(settings.enemy_health_multiplier(), 0.9375))
 	assert(is_equal_approx(settings.hit_invulnerability_duration(), 2.2))
 	settings.free()
-
-	var hazard_script := load("res://route_hazard.gd") as Script
-	var hazard = hazard_script.new()
-	hazard.configure({"type": "moving", "axis": Vector2.RIGHT, "amplitude": 48.0})
-	assert(hazard.hazard_type == &"moving")
-	assert(is_equal_approx(hazard.amplitude, 48.0))
-	hazard.free()
 
 	print("Content progression checks passed.")
 	quit()

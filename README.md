@@ -34,6 +34,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Compact side-scrolling routes with continuous flat ground, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
 - Documented encounter outcomes: Natnat runs away crying after his five spiders are defeated; Dion runs home crying after his ten larger spiders are defeated.
 - Player movement includes buffered/coyote jumps, a midair double-jump, hold-to-glide, wall slide/jump, ledge grabs, and crouching. Milk and melee attacks aim horizontally or vertically.
+- Melee hitboxes stay active briefly while hitting each target only once per swing. Level retries restore the milk amount held on entry to that level.
 - Persisted, rebindable keyboard and gamepad controls for movement, jump, milk, dash, interaction, and pause.
 - Persistent Continue/Start selection, with level, milk, and coin progress saved across sessions.
 - Settings menu for master volume, fullscreen, and touch-button size.
@@ -42,6 +43,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Procedural jump, shot, coin, stomp, damage, defeat, checkpoint, shop, and level audio without external audio files.
 - Debug builds provide F1 tools for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload. These controls are unavailable in release builds.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
+- Spider skills use visible windup/recoil poses; ambushers leap offscreen, wait above the route, then drop onto their marked target.
 - Level data is stored in reusable `LevelData` resources for route length, terrain, authored set-piece layouts, exact hazard and cache placements, spawns, biome art, backgrounds, NPCs, shops, bosses, arena platforms, and stage transitions.
 - Level hazards support stationary, moving, and timed types. Stages include a flying sentry archetype alongside the existing web-shooting armored spider.
 - Every level has one persistent secret Dragon Scale and an optional objective; earlier coin objectives remain optional and never block the main route.

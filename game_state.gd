@@ -8,6 +8,7 @@ var hearts := 3
 var max_hearts := 3
 var lives := 3
 var milk := 50
+var level_start_milk := 50
 var coins := 0
 var boots_purchased := false
 var boots_cost := 8
@@ -40,6 +41,7 @@ func reset_game() -> void:
 	max_hearts = 3
 	lives = 3
 	milk = 50
+	level_start_milk = 50
 	coins = 0
 	boots_purchased = false
 	boots_cost = 8
@@ -83,6 +85,7 @@ func consume_life() -> bool:
 	if lives > 1:
 		lives -= 1
 		hearts = max_hearts
+		restore_level_start_milk()
 		return true
 	lives = 0
 	hearts = max_hearts
@@ -120,9 +123,14 @@ func begin_level_stats(level_order: int, force_reset: bool = false) -> void:
 	if not force_reset and active_stats_level == level_order:
 		return
 	active_stats_level = level_order
+	level_start_milk = clampi(milk, 0, 50)
 	level_time_seconds = 0.0
 	level_coins_collected = 0
 	level_deaths = 0
+
+
+func restore_level_start_milk() -> void:
+	milk = clampi(level_start_milk, 0, 50)
 
 
 func advance_play_time(delta: float) -> void:
@@ -208,6 +216,7 @@ func save_progress() -> bool:
 	config.set_value(SAVE_SECTION, "hearts", hearts)
 	config.set_value(SAVE_SECTION, "max_hearts", max_hearts)
 	config.set_value(SAVE_SECTION, "milk", milk)
+	config.set_value(SAVE_SECTION, "level_start_milk", level_start_milk)
 	config.set_value(SAVE_SECTION, "coins", coins)
 	config.set_value(SAVE_SECTION, "boots_purchased", boots_purchased)
 	config.set_value(SAVE_SECTION, "boots_cost", boots_cost)
@@ -249,6 +258,11 @@ func load_progress() -> bool:
 	max_hearts = clampi(int(config.get_value(SAVE_SECTION, "max_hearts", 3)), 3, 5)
 	hearts = clampi(int(config.get_value(SAVE_SECTION, "hearts", max_hearts)), 0, max_hearts)
 	milk = clampi(int(config.get_value(SAVE_SECTION, "milk", 50)), 0, 50)
+	level_start_milk = clampi(
+		int(config.get_value(SAVE_SECTION, "level_start_milk", milk)),
+		0,
+		50
+	)
 	coins = maxi(int(config.get_value(SAVE_SECTION, "coins", 0)), 0)
 	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))
 	boots_cost = clampi(int(config.get_value(SAVE_SECTION, "boots_cost", 8)), 4, 8)

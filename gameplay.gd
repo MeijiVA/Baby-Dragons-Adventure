@@ -1221,7 +1221,7 @@ func game_over() -> void:
 func retry() -> void:
 	GameState.hearts = GameState.max_hearts
 	GameState.lives = 3
-	GameState.milk = 50
+	GameState.restore_level_start_milk()
 	GameState.boots_purchased = false
 	GameState.boots_cost = 4
 	GameState.level = GameState.checkpoint

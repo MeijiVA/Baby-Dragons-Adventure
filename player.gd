@@ -40,6 +40,7 @@ const BOOT_JUMP_VELOCITY := -715.0
 const NORMAL_COLLISION_MASK := 13
 const MILK_BURST_CHARGE_TIME := 0.65
 const MELEE_COOLDOWN := 0.55
+const MELEE_ACTIVE_DURATION := 0.24
 const IDLE_SPRITE_SCALE := 1.026
 const IDLE_FRAME_OFFSETS := [Vector2(-5.5, -95.0), Vector2(1.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
 const WALK_FRAME_OFFSETS := [Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(2, -94.5)]
@@ -91,6 +92,8 @@ var melee_cooldown := 0.0
 var melee_charge := 0.0
 var melee_area: Area2D
 var melee_indicator: Line2D
+var _melee_hit_targets: Dictionary = {}
+var _melee_swing_damage := 1
 var debug_flight := false
 var debug_invulnerable := false
 @onready var sprite: Sprite2D = $Sprite2D
@@ -160,6 +163,7 @@ func _create_melee_area() -> void:
 	melee_indicator.visible = false
 	melee_indicator.z_index = 4
 	melee_area.add_child(melee_indicator)
+	melee_area.area_entered.connect(_on_melee_area_entered)
 	add_child(melee_area)
 
 
@@ -508,19 +512,33 @@ func perform_melee(
 	melee_cooldown = MELEE_COOLDOWN
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
+	_melee_hit_targets.clear()
+	_melee_swing_damage = 2 if charged else 1
 	melee_area.monitoring = true
 	melee_indicator.visible = true
 	await get_tree().physics_frame
 	for area in melee_area.get_overlapping_areas():
-		if area.has_method("take_hit"):
-			var enemy := area.get_parent()
-			var is_boss: bool = enemy.get("boss") == true
-			var boss_tired: bool = (
-				enemy.get("boss_tired") == true if is_boss else false
-			)
-			area.take_hit(2 if boss_tired or charged else 1)
+		_hit_melee_target(area)
+	await get_tree().create_timer(MELEE_ACTIVE_DURATION).timeout
 	melee_area.monitoring = false
 	melee_indicator.visible = false
+
+
+func _on_melee_area_entered(area: Area2D) -> void:
+	_hit_melee_target(area)
+
+
+func _hit_melee_target(area: Area2D) -> void:
+	if not is_instance_valid(area) or not area.has_method("take_hit"):
+		return
+	var target_id := area.get_instance_id()
+	if _melee_hit_targets.has(target_id):
+		return
+	_melee_hit_targets[target_id] = true
+	var enemy := area.get_parent()
+	var is_boss: bool = enemy.get("boss") == true
+	var boss_tired: bool = enemy.get("boss_tired") == true if is_boss else false
+	area.take_hit(2 if boss_tired else _melee_swing_damage)
 
 
 func _set_melee_hitbox(attack_direction: Vector2) -> void:

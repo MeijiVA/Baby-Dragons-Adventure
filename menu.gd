@@ -1,5 +1,7 @@
 extends Control
 
+const LEVEL_CATALOG := preload("res://level_catalog.gd")
+
 const ACTION_LABELS := [
 	["move_left", "Move Left"],
 	["move_right", "Move Right"],
@@ -246,7 +248,7 @@ func open_level_select() -> void:
 	level_select_panel.visible = true
 	for child in level_select_rows.get_children():
 		child.queue_free()
-	for level_data in LevelCatalog.all_levels():
+	for level_data in LEVEL_CATALOG.all_levels():
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(520.0, 52.0)
 		button.text = level_data.level_name
