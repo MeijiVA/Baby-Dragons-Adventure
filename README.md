@@ -35,6 +35,10 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 - Procedural jump, shot, coin, stomp, damage, defeat, checkpoint, shop, and level audio without external audio files.
 - F1 debug mode for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
+- Level data is stored in reusable `LevelData` resources for route length, terrain, authored set-piece layouts, exact hazard and cache placements, spawns, biome art, backgrounds, NPCs, shops, bosses, arena platforms, and stage transitions.
+- Stages 1 and 2 have optional coin-collection objectives with persistent progress and coin rewards; optional objectives never block the main route.
+- Spider tuning is stored in `EnemyArchetype` resources. Nearby spiders coordinate special attacks, armored spiders have breakable armor windows, and repeated hits can stagger them.
+- Ate MJ offers three persistent combat upgrades: Charged Melee, Multi-Shot Milk, and Long Dash.
 - Three-phase Dragon Lady battle with phase-specific movement and attack timing.
 - Three hearts, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
 - Fifty shots per bottle; milk and hearts are separate.
@@ -44,7 +48,7 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 - Five three-hit spiders in Stage 1; ten five-hit larger spiders in Stage 2.
 - The four in-game spider variants have six-frame walking animations. Larger spiders telegraph, lunge, and recover using a four-pose animation while keeping the existing contact-damage rules. The small purple spider is not used.
 - In Godot debug builds, Stage 1 places labeled samples of the four in-game spider variants near the start. These use normal AI and combat but do not count toward the five story spiders.
-- Dragon Lady battle with fifteen health, timed close-range club damage, charged sweeps, and a vulnerable tired phase.
+- Dragon Lady battle with 20 health, timed close-range club damage, charged sweeps, and a vulnerable tired phase.
 - Three-layer Dragon Lady arena with one-way platforms, Down-key drop-through, red sweep telegraphs, invulnerable attack windows, and phase-three above-spawned spiders.
 - Daddy Dragon release and family-reunion ending text.
 - Keyboard and automatic Android/touch controls; no online services are used.

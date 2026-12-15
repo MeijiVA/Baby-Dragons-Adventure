@@ -6,49 +6,25 @@ const DADDY_IDLE := preload("res://assets/characters/Daddy_Dragon_Idle_SpriteStr
 const DADDY_WALK := preload("res://assets/characters/Daddy_Dragon_Walk_SpriteStrip.png")
 const DADDY_RUN := preload("res://assets/characters/Daddy_Dragon_Run_SpriteStrip.png")
 const DADDY_RESCUED := preload("res://assets/characters/Daddy_Dragon_Rescued_SpriteStrip.png")
-const AREA_BACKGROUND_SETS := [
-	[
-		preload("res://assets/backgrounds/areas/natnat_forest_01.jpg"),
-		preload("res://assets/backgrounds/areas/natnat_forest_02.jpg"),
-		preload("res://assets/backgrounds/areas/natnat_forest_03.jpg"),
-		preload("res://assets/backgrounds/areas/natnat_forest_04.jpg"),
-		preload("res://assets/backgrounds/areas/natnat_forest_05.jpg"),
-		preload("res://assets/backgrounds/areas/natnat_forest_06.jpg")
-	],
-	[
-		preload("res://assets/backgrounds/areas/dion_village_01.jpg"),
-		preload("res://assets/backgrounds/areas/dion_village_02.jpg"),
-		preload("res://assets/backgrounds/areas/dion_village_03.jpg"),
-		preload("res://assets/backgrounds/areas/dion_village_04.jpg"),
-		preload("res://assets/backgrounds/areas/dion_village_05.jpg"),
-		preload("res://assets/backgrounds/areas/dion_village_06.jpg")
-	],
-	[
-		preload("res://assets/backgrounds/areas/dragon_lady_mountain_castle_01.jpg"),
-		preload("res://assets/backgrounds/areas/dragon_lady_mountain_castle_02.jpg"),
-		preload("res://assets/backgrounds/areas/dragon_lady_mountain_castle_03.jpg"),
-		preload("res://assets/backgrounds/areas/dragon_lady_mountain_castle_04.jpg"),
-		preload("res://assets/backgrounds/areas/dragon_lady_mountain_castle_05.jpg"),
-		preload("res://assets/backgrounds/areas/dragon_lady_mountain_castle_06.jpg")
-	],
-	[
-		preload("res://assets/backgrounds/areas/daddys_castle_prison_01.jpg"),
-		preload("res://assets/backgrounds/areas/daddys_castle_prison_02.jpg"),
-		preload("res://assets/backgrounds/areas/daddys_castle_prison_03.jpg"),
-		preload("res://assets/backgrounds/areas/daddys_castle_prison_04.jpg"),
-		preload("res://assets/backgrounds/areas/daddys_castle_prison_05.jpg"),
-		preload("res://assets/backgrounds/areas/daddys_castle_prison_06.jpg")
-	]
-]
 const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const STORY_NPCS := preload("res://assets/characters/story_npcs.png")
 const SHOP_STALL_ART := preload("res://assets/characters/ate_mj_shop_stall.png")
 const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
+const LEVEL_DATA_RESOURCES: Array[Resource] = [
+	preload("res://levels/level_1.tres"),
+	preload("res://levels/level_2.tres"),
+	preload("res://levels/level_3.tres"),
+	preload("res://levels/level_4.tres")
+]
+const COMBAT_UPGRADE_RESOURCES: Array[Resource] = [
+	preload("res://combat_upgrades/charged_melee.tres"),
+	preload("res://combat_upgrades/multi_shot.tres"),
+	preload("res://combat_upgrades/dash_boost.tres")
+]
 const BACKGROUND_Y := 333.0
 const BACKGROUND_SCALE_X := 0.72
 const BACKGROUND_SCALE_Y := 1.45
 const BACKGROUND_BLEND := 0.12
-const LEVEL_NAMES := ["", "Kuya Natnat's Area", "Kuya Dion's Area", "Dragon Lady's Dark Castle", "Daddy's Rescue"]
 @onready var player: CharacterBody2D = $Player
 @onready var player_camera: Camera2D = $Player/Camera2D
 @onready var actors: Node2D = $Actors
@@ -59,6 +35,9 @@ const LEVEL_NAMES := ["", "Kuya Natnat's Area", "Kuya Dion's Area", "Dragon Lady
 @onready var shop_balance: Label = $HUD/ShopPanel/Balance
 @onready var shop_buy: Button = $HUD/ShopPanel/Buy
 @onready var shop_boots: Button = $HUD/ShopPanel/BuyBoots
+@onready var shop_charged_melee: Button = $HUD/ShopPanel/BuyChargedMelee
+@onready var shop_multi_shot: Button = $HUD/ShopPanel/BuyMultiShot
+@onready var shop_dash_boost: Button = $HUD/ShopPanel/BuyDashBoost
 @onready var objective: Label = $HUD/Objective
 @onready var tutorial_panel: Panel = $HUD/TutorialPanel
 @onready var tutorial_text: Label = $HUD/TutorialPanel/Text
@@ -86,6 +65,8 @@ var boss_defeat_transition_started := false
 var boss_camera_center_x := 0.0
 var boss_camera_active := false
 var boss_intro_seen := false
+var level_data: LevelData
+var optional_objective_progress: Dictionary = {}
 var _dialogue_queue: Array[DialogueResource] = []
 var _active_dialogue: DialogueResource
 var _hit_stop_active := false
@@ -100,6 +81,15 @@ func _ready() -> void:
 	$Rescue/Finish.pressed.connect(_on_finish_pressed)
 	$HUD/ShopPanel/Buy.pressed.connect(_purchase_shop_refill)
 	shop_boots.pressed.connect(_purchase_boots)
+	shop_charged_melee.pressed.connect(
+		_purchase_combat_upgrade.bind(COMBAT_UPGRADE_RESOURCES[0] as CombatUpgrade)
+	)
+	shop_multi_shot.pressed.connect(
+		_purchase_combat_upgrade.bind(COMBAT_UPGRADE_RESOURCES[1] as CombatUpgrade)
+	)
+	shop_dash_boost.pressed.connect(
+		_purchase_combat_upgrade.bind(COMBAT_UPGRADE_RESOURCES[2] as CombatUpgrade)
+	)
 	$HUD/ShopPanel/Close.pressed.connect(_close_shop)
 	tutorial_close.pressed.connect(_close_tutorial)
 	story_card_close.pressed.connect(_close_story_card)
@@ -108,7 +98,11 @@ func _ready() -> void:
 	player.defeated.connect(game_over)
 	$Floor/CollisionShape2D.set_deferred("disabled", true)
 	$Floor/GroundVisual.visible = false
-	level_builder.setup(self)
+	level_data = _find_level_data(GameState.level)
+	if level_data == null:
+		push_error("No LevelData resource found for level order %d." % GameState.level)
+		return
+	level_builder.setup(self, level_data)
 	debug_controller.setup(self)
 	setup_level()
 	if not GameState.tutorial_seen:
@@ -116,93 +110,89 @@ func _ready() -> void:
 		GameState.paused = true
 	else:
 		_show_level_intro()
-	AudioManager.play_music(GameState.level)
+	AudioManager.play_music(level_data.music_track)
 	if GameState.checkpoint == GameState.level and GameState.checkpoint_position > 110:
 		player.global_position.x = GameState.checkpoint_position
 	update_hud()
 
 func setup_level() -> void:
-	GameState.level = clampi(GameState.level, 1, 4)
+	GameState.level = level_data.level_order
 	GameState.hearts = 3
-	$HUD/Title.text = LEVEL_NAMES[GameState.level]
-	objective.text = [
-		"",
-		"Objective: Defeat the 5 spiders",
-		"Objective: Defeat the 10 larger spiders",
-		"Objective: Defeat Dragon Lady",
-		"Objective: Rescue Daddy Dragon"
-	][GameState.level]
-	boss_bar.visible = GameState.level == 3
-	if GameState.level == 3:
-		boss_bar.max_value = 15.0
-		boss_bar.value = 15.0
-	match GameState.level:
-		1:
-			# Forest approach and Natnat's five-spider encounter.
-			required = 5
-			level_length = 18000
-			checkpoint_x = 9000
-			shop_position = Vector2(checkpoint_x + 400.0, route_surface_y(checkpoint_x + 400.0) - 32.0)
-			for i in range(required):
-				var enemy_x := 2000.0 + float(i) * (level_length - 5200.0) / float(required - 1)
-				spawn_enemy(Vector2(enemy_x, route_surface_y(enemy_x) - 48.0), 3, false, 1 + (i % 2))
-			for i in range(24):
-				var x := 500.0 + float(i) * (level_length - 1000.0) / 23.0
-				spawn_coin(Vector2(x, 570 - (i % 3) * 28))
-			spawn_shop(shop_position)
-			add_level_marker(1800, "Forest Path")
-			add_level_marker(shop_position.x - 300.0, "Ate MJ's Shop")
-			add_level_marker(level_length - 2500.0, "Natnat's Spider Guard")
-			spawn_story_npc("Kuya Natnat", Vector2(level_length - 2500.0, route_surface_y(level_length - 2500.0) - 116.0), 1)
-		2:
-			# Village route with ten larger spiders and a mid-route refill.
-			required = 10
-			level_length = 24000
-			checkpoint_x = 12000
-			shop_position = Vector2(checkpoint_x + 400.0, route_surface_y(checkpoint_x + 400.0) - 32.0)
-			for i in range(required):
-				var enemy_x := 1800.0 + float(i) * (level_length - 6600.0) / float(required - 1)
-				spawn_enemy(Vector2(enemy_x, route_surface_y(enemy_x) - 48.0), 5, false, 3 + (i % 2))
-			for i in range(32):
-				var x := 500.0 + float(i) * (level_length - 1000.0) / 31.0
-				spawn_coin(Vector2(x, 565 - (i % 3) * 28))
-			spawn_shop(shop_position)
-			add_level_marker(2200, "Village Road")
-			add_level_marker(shop_position.x - 300.0, "Ate MJ's Refill Stop")
-			add_level_marker(level_length - 2800.0, "Dion's Larger Spiders")
-			spawn_story_npc("Kuya Dion", Vector2(level_length - 2800.0, route_surface_y(level_length - 2800.0) - 116.0), 2)
-		3:
-			# Mountain ascent followed by Dragon Lady's documented boss battle.
-			required = 1
-			level_length = 18000
-			checkpoint_x = 9000
-			shop_position = Vector2(checkpoint_x + 400.0, route_surface_y(checkpoint_x + 400.0) - 32.0)
-			for i in range(22):
-				var x := 350.0 + float(i) * (level_length - 700.0) / 21.0
-				spawn_coin(Vector2(x, route_surface_y(x) - 82.0 - (i % 3) * 20.0))
-			var boss_x := level_length - 1800.0
-			spawn_enemy(Vector2(boss_x, route_surface_y(boss_x) - 48.0), 15, true)
-			level_builder.build_boss_arena(boss_x, route_surface_y(boss_x))
-			boss_camera_center_x = boss_x
-			boss_camera_active = false
-			spawn_shop(shop_position)
-			add_level_marker(1500, "Rocky Mountain Path")
-			add_level_marker(checkpoint_x, "Castle Approach")
-			add_level_marker(boss_x, "Dragon Lady")
-		4:
-			# Short prison search and reunion finale, with no added story beats.
-			required = 0
-			level_length = 8000
-			checkpoint_x = 4000
-			for i in range(12):
-				var x := 500.0 + float(i) * (level_length - 1000.0) / 11.0
-				spawn_coin(Vector2(x, 565 - (i % 3) * 25))
-			add_level_marker(900, "Castle Prison")
-			add_level_marker(checkpoint_x, "Find Daddy Dragon")
-			$Rescue.visible = false
-			$Rescue/Message.text = "Daddy Dragon is being held in the castle prison. Reach the end of the passage and press C to release him."
-			spawn_daddy_prison()
-	build_platform_route(level_length)
+	optional_objective_progress.clear()
+	for optional in level_data.optional_objectives:
+		var optional_id := str(optional.get("id", ""))
+		if not optional_id.is_empty():
+			optional_objective_progress[optional_id] = GameState.get_objective_progress(
+				StringName(optional_id)
+			)
+	$HUD/Title.text = level_data.level_name
+	objective.text = level_data.objective
+	required = level_data.required
+	level_length = level_data.route_length
+	checkpoint_x = level_data.checkpoint_x
+	boss_bar.visible = level_data.has_boss
+	if level_data.has_boss:
+		boss_bar.max_value = level_data.boss_hp
+		boss_bar.value = level_data.boss_hp
+	for spawn in level_data.enemy_spawns:
+		var spawn_x := float(spawn.get("x", 0.0))
+		var spawn_hp := int(spawn.get("hp", 0))
+		spawn_enemy(
+			Vector2(spawn_x, route_surface_y(spawn_x) - 48.0),
+			spawn_hp,
+			false,
+			int(spawn.get("variant", 1))
+		)
+	for index in range(level_data.coin_count):
+		var progress := (
+			float(index) / float(level_data.coin_count - 1)
+			if level_data.coin_count > 1
+			else 0.0
+		)
+		var coin_x := lerpf(level_data.coin_start_x, level_data.coin_end_x, progress)
+		var coin_y := level_data.coin_y_base - float(index % 3) * level_data.coin_y_variation
+		if level_data.coin_use_surface:
+			coin_y = route_surface_y(coin_x) + level_data.coin_surface_offset
+			coin_y -= float(index % 3) * level_data.coin_y_variation
+		spawn_coin(Vector2(coin_x, coin_y))
+	if level_data.has_shop:
+		shop_position = Vector2(
+			level_data.shop_x,
+			route_surface_y(level_data.shop_x) - 32.0
+		)
+		spawn_shop(shop_position)
+	if not level_data.npc_name.is_empty():
+		spawn_story_npc(
+			level_data.npc_name,
+			Vector2(
+				level_data.npc_x,
+				route_surface_y(level_data.npc_x) - 116.0
+			),
+			level_data.npc_cell
+		)
+	if level_data.has_boss:
+		spawn_enemy(
+			Vector2(
+				level_data.boss_x,
+				route_surface_y(level_data.boss_x) - 48.0
+			),
+			level_data.boss_hp,
+			true
+		)
+		level_builder.build_boss_arena(
+			level_data.boss_x,
+			route_surface_y(level_data.boss_x),
+			level_data.boss_arena_platforms
+		)
+		boss_camera_center_x = level_data.boss_x
+		boss_camera_active = false
+	if level_data.has_daddy:
+		$Rescue.visible = false
+		$Rescue/Message.text = level_data.rescue_message
+		spawn_daddy_prison()
+	for marker in level_data.markers:
+		add_level_marker(float(marker.get("x", 0.0)), str(marker.get("text", "")))
+	build_platform_route()
 	_spawn_hidden_coin_cache()
 	spawn_route_hazards()
 	$Goal.position = Vector2(level_length, route_surface_y(level_length))
@@ -213,8 +203,8 @@ func setup_level() -> void:
 	# scenery before the camera's opening view and keep the source plate hidden.
 	$OriginalForest.visible = false
 	var continuation_textures: Array[Texture2D] = []
-	for background_texture in AREA_BACKGROUND_SETS[GameState.level - 1]:
-		continuation_textures.append(background_texture as Texture2D)
+	for background_path in level_data.background_paths:
+		continuation_textures.append(load(background_path) as Texture2D)
 	var background_x := -continuation_textures[0].get_width() * BACKGROUND_SCALE_X
 	var continuation_index := 0
 	while background_x < level_length + 1400.0:
@@ -253,23 +243,21 @@ func _make_background_material(fade_in: float, fade_out: float) -> ShaderMateria
 	material.set_shader_parameter("fade_out", fade_out)
 	return material
 
-func build_platform_route(end_x: float) -> void:
-	level_builder.build_platform_route(end_x)
+func build_platform_route() -> void:
+	level_builder.build_platform_route()
 
 
 func _spawn_hidden_coin_cache() -> void:
-	var cache_x: float = [
-		0.0,
-		6260.0,
-		6260.0,
-		6260.0,
-		2960.0
-	][GameState.level]
-	if cache_x <= 0.0:
-		return
-	var cache_y := route_surface_y(cache_x) - 150.0
-	for index in range(5):
-		spawn_coin(Vector2(cache_x + float(index) * 44.0, cache_y - float(index % 2) * 12.0))
+	for cache in level_data.coin_caches:
+		var cache_x := float(cache.get("x", 0.0))
+		var count := int(cache.get("count", 5))
+		var spacing := float(cache.get("spacing", 44.0))
+		var height_offset := float(cache.get("height_offset", 150.0))
+		var vertical_variation := float(cache.get("vertical_variation", 12.0))
+		for index in range(count):
+			var cache_y := route_surface_y(cache_x) - height_offset
+			cache_y -= float(index % 2) * vertical_variation
+			spawn_coin(Vector2(cache_x + float(index) * spacing, cache_y))
 
 func route_surface_y(world_x: float) -> float:
 	return level_builder.route_surface_y(world_x)
@@ -330,9 +318,16 @@ func _add_goal_pole() -> void:
 	$Goal.add_child(flag)
 
 func spawn_route_hazards() -> void:
-	var count := 5 if GameState.level == 1 else (8 if GameState.level == 2 else (5 if GameState.level == 3 else 2))
-	hazard_count = count
+	hazard_count = level_data.hazard_positions.size()
 	level_builder.spawn_route_hazards()
+
+
+func _find_level_data(level_order: int) -> LevelData:
+	for resource in LEVEL_DATA_RESOURCES:
+		var data := resource as LevelData
+		if data.level_order == level_order:
+			return data
+	return null
 
 func spawn_hazard(x: float, y: float) -> void:
 	var hazard := Area2D.new()
@@ -531,6 +526,7 @@ func _on_daddy_animation_finished() -> void:
 func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 	if body.is_in_group("player"):
 		GameState.coins += 1
+		_update_optional_objectives("collect_coins", 1)
 		GameState.save_progress()
 		AudioManager.play_sfx("coin")
 		update_hud()
@@ -548,6 +544,7 @@ func _open_shop() -> void:
 		if GameState.boots_purchased
 		else "Buy Wind Boots (%d Coins)" % GameState.boots_cost
 	)
+	_update_upgrade_buttons()
 	shop_panel.visible = true
 	GameState.paused = true
 	shop_buy.grab_focus()
@@ -578,6 +575,40 @@ func _purchase_boots() -> void:
 		notice.text = "Wind Boots cost %d Dragon Coins and can only be purchased once." % GameState.boots_cost
 	update_hud()
 
+
+func _update_upgrade_buttons() -> void:
+	for entry in [
+		[shop_charged_melee, COMBAT_UPGRADE_RESOURCES[0] as CombatUpgrade],
+		[shop_multi_shot, COMBAT_UPGRADE_RESOURCES[1] as CombatUpgrade],
+		[shop_dash_boost, COMBAT_UPGRADE_RESOURCES[2] as CombatUpgrade]
+	]:
+		var button := entry[0] as Button
+		var upgrade := entry[1] as CombatUpgrade
+		var owned := GameState.has_combat_upgrade(upgrade.id)
+		button.disabled = owned
+		button.text = (
+			"%s Owned" % upgrade.display_name
+			if owned
+			else "%s (%d Coins)" % [upgrade.display_name, upgrade.cost]
+		)
+
+
+func _purchase_combat_upgrade(upgrade: CombatUpgrade) -> void:
+	if GameState.buy_combat_upgrade(upgrade):
+		player.apply_combat_upgrade(upgrade)
+		notice.text = "%s unlocked." % upgrade.display_name
+		AudioManager.play_sfx("shop")
+		shop_balance.text = "Dragon Coins: %d" % GameState.coins
+		GameState.save_progress()
+	else:
+		notice.text = (
+			"%s is already owned." % upgrade.display_name
+			if GameState.has_combat_upgrade(upgrade.id)
+			else "Not enough Dragon Coins for %s." % upgrade.display_name
+		)
+	_update_upgrade_buttons()
+	update_hud()
+
 func _close_shop() -> void:
 	shop_panel.visible = false
 	GameState.paused = false
@@ -591,26 +622,12 @@ func _close_tutorial() -> void:
 
 
 func _show_level_intro() -> void:
-	var intro_flag := StringName("level_%d_intro_seen" % GameState.level)
+	var intro_flag := level_data.intro_flag
 	if GameState.has_story_flag(intro_flag):
 		return
-	var intro: String = [
-		"",
-		"Forest Path",
-		"Village Route",
-		"Dragon Lady's Castle",
-		"Daddy's Rescue"
-	][GameState.level]
-	var message: String = [
-		"",
-		"Follow the forest route, clear the spider guard, and find Kuya Natnat.",
-		"Cross the village rooftops, defeat the larger spiders, and reach Kuya Dion.",
-		"Climb the mountain castle. Dragon Lady's attacks change as her health falls.",
-		"Find the prison passage and release Daddy Dragon."
-	][GameState.level]
 	queue_dialogue(DIALOGUE_RESOURCE.create(
-		intro,
-		message,
+		level_data.intro_title,
+		level_data.intro_message,
 		intro_flag
 	))
 
@@ -672,16 +689,16 @@ func _apply_dialogue_reaction(reaction: StringName) -> void:
 func _show_boss_intro() -> void:
 	if (
 		boss_intro_seen
-		or GameState.level != 3
-		or GameState.has_story_flag(&"dragon_lady_intro_seen")
+		or not level_data.has_boss
+		or GameState.has_story_flag(level_data.boss_intro_flag)
 	):
 		return
 	boss_intro_seen = true
 	AudioManager.play_sfx("boss_intro")
 	queue_dialogue(DIALOGUE_RESOURCE.create(
-		"Dragon Lady",
-		"Dragon Lady guards the castle. Watch the warning lines, dodge her sweep, and strike when she is tired.",
-		&"dragon_lady_intro_seen"
+		level_data.boss_intro_speaker,
+		level_data.boss_intro_text,
+		level_data.boss_intro_flag
 	))
 
 
@@ -734,47 +751,37 @@ func _on_boss_health(value: int) -> void:
 	boss_bar.value = value
 
 func on_enemy_defeated() -> void:
-	if GameState.level == 3 and boss_defeat_transition_started:
+	if level_data.has_boss and boss_defeat_transition_started:
 		return
-	if GameState.level == 3:
+	if level_data.has_boss:
 		boss_defeat_transition_started = true
 	cleared += 1
-	if GameState.level == 3:
-		GameState.complete_quest(&"dragon_lady")
-		GameState.set_story_flag(&"dragon_lady_defeated")
+	if level_data.has_boss:
+		if level_data.boss_defeat_quest != &"":
+			GameState.complete_quest(level_data.boss_defeat_quest)
+		if level_data.boss_defeat_flag != &"":
+			GameState.set_story_flag(level_data.boss_defeat_flag)
 		GameState.save_progress()
 		AudioManager.play_sfx("boss_defeat")
-		notice.text = "Dragon Lady defeated. Daddy Dragon is in the prison!"
-		# Treat the boss victory as a fresh checkpoint so a Level 4 retry
-		# cannot fall back into the mountain or reuse its world position.
-		GameState.checkpoint = 4
+		notice.text = level_data.boss_defeat_notice
+		GameState.checkpoint = level_data.next_level
 		GameState.checkpoint_position = 110.0
 		await get_tree().create_timer(1.4).timeout
-		if GameState.level != 3:
+		if GameState.level != level_data.level_order:
 			return
-		GameState.level = 4
+		GameState.level = level_data.next_level
 		GameState.save_progress()
 		get_tree().reload_current_scene()
 	elif cleared >= required:
-		if GameState.level == 1:
-			notice.text = "All five spiders are defeated. Kuya Natnat runs away crying."
+		notice.text = level_data.encounter_clear_notice
+		if not level_data.encounter_clear_speaker.is_empty():
 			queue_dialogue(DIALOGUE_RESOURCE.create(
-				"Kuya Natnat",
-				"You cleared the spider guard. The forest is safe again!",
-				&"natnat_encounter_cleared",
-				&"natnat_spiders",
+				level_data.encounter_clear_speaker,
+				level_data.encounter_clear_text,
+				StringName("%s_encounter_cleared" % level_data.level_id),
+				level_data.encounter_clear_quest,
 				true,
-				&"natnat_escape"
-			))
-		else:
-			notice.text = "All ten larger spiders are defeated. Kuya Dion runs home crying."
-			queue_dialogue(DIALOGUE_RESOURCE.create(
-				"Kuya Dion",
-				"You defeated the larger spiders. The village can rest!",
-				&"dion_encounter_cleared",
-				&"dion_spiders",
-				true,
-				&"dion_escape"
+				level_data.encounter_clear_reaction
 			))
 	update_hud()
 
@@ -794,7 +801,7 @@ func _process(_delta: float) -> void:
 	_update_camera_shake(_delta)
 	_update_boss_camera()
 	_update_story_npc_escape(_delta)
-	if GameState.level == 4 and daddy_rescued and daddy_actor:
+	if level_data.has_daddy and daddy_rescued and daddy_actor:
 		# Let the rescue celebration finish before switching to follow locomotion.
 		if daddy_actor.animation != "rescued":
 			var daddy_target := player.position + Vector2(-200.0, -120.0)
@@ -811,12 +818,12 @@ func _process(_delta: float) -> void:
 	if Input.is_action_just_pressed("interact"):
 		if shop_panel.visible:
 			_purchase_shop_refill()
-		elif GameState.level < 4 and player.global_position.distance_to(shop_position) < 290:
+		elif level_data.has_shop and player.global_position.distance_to(shop_position) < 290:
 			_open_shop()
 		elif _show_near_story_npc_dialogue():
 			pass
 		elif (
-			GameState.level == 4
+			level_data.has_daddy
 			and not daddy_rescued
 			and player.global_position.x >= level_length - 320
 		):
@@ -832,21 +839,21 @@ func _process(_delta: float) -> void:
 				&"daddy_rescue",
 				true
 			))
-		elif GameState.level == 4 and not daddy_rescued:
+		elif level_data.has_daddy and not daddy_rescued:
 			notice.text = "Follow the castle passage to find Daddy Dragon."
 		update_hud()
-	if GameState.level == 4 and player.global_position.x >= level_length - 320:
+	if level_data.has_daddy and player.global_position.x >= level_length - 320:
 		if not daddy_rescued:
 			$Rescue.visible = true
-			$Rescue/Message.text = "Daddy Dragon is in the prison. Press C to release him."
-	if GameState.level == 4 and daddy_rescued and Input.is_action_just_pressed("ui_accept"):
+			$Rescue/Message.text = level_data.rescue_message
+	if level_data.has_daddy and daddy_rescued and Input.is_action_just_pressed("ui_accept"):
 		$Rescue/Message.text = "Happy Family Reunion!"
 		$Rescue/Finish.visible = true
 	if player.position.x >= $Goal.position.x:
-		if GameState.level == 4:
+		if level_data.has_daddy:
 			return
 		if cleared >= required:
-			GameState.level += 1
+			GameState.level = level_data.next_level
 			AudioManager.play_sfx("level_complete")
 			GameState.checkpoint = GameState.level
 			GameState.checkpoint_position = 110
@@ -861,7 +868,7 @@ func _process(_delta: float) -> void:
 		AudioManager.play_sfx("checkpoint")
 
 func _update_boss_camera() -> void:
-	if GameState.level != 3:
+	if not level_data.has_boss:
 		return
 	var near_boss := absf(player.global_position.x - boss_camera_center_x) < 900.0
 	if near_boss and not boss_camera_active:
@@ -902,17 +909,59 @@ func _update_story_npc_escape(delta: float) -> void:
 		escaping_npc = null
 		escaping_npc_name = ""
 
+func _update_optional_objectives(objective_type: String, amount: int) -> void:
+	if level_data == null:
+		return
+	for optional in level_data.optional_objectives:
+		if str(optional.get("type", "")) != objective_type:
+			continue
+		var optional_id := str(optional.get("id", ""))
+		if optional_id.is_empty():
+			continue
+		var quest_id := StringName("optional_" + optional_id)
+		if GameState.is_quest_complete(quest_id):
+			continue
+		var target := int(optional.get("target", 1))
+		var progress := int(optional_objective_progress.get(optional_id, 0)) + amount
+		optional_objective_progress[optional_id] = progress
+		GameState.set_objective_progress(StringName(optional_id), progress)
+		if progress >= target:
+			GameState.complete_quest(quest_id)
+			var reward := int(optional.get("reward_coins", 0))
+			if reward > 0:
+				GameState.coins += reward
+				notice.text = "Bonus complete: %s (+%d coins)" % [
+					str(optional.get("text", "Optional objective")),
+					reward
+				]
+			else:
+				notice.text = "Bonus complete: %s" % str(optional.get("text", "Optional objective"))
+	update_hud()
+
 func update_hud() -> void:
 	if is_instance_valid(hud):
 		hud.text = "♥ %d    Lives %d    Milk %d/50    Dragon coins %d    Enemies %d/%d" % [GameState.hearts, GameState.lives, GameState.milk, GameState.coins, cleared, required]
 	if is_instance_valid(objective):
-		match GameState.level:
-			1, 2:
-				objective.text = "Objective: Defeat the spiders — %d/%d" % [cleared, required]
-			3:
-				objective.text = "Objective: Defeat Dragon Lady — %d HP" % int(boss_bar.value)
-			4:
-				objective.text = "Objective: Rescue Daddy Dragon"
+		if level_data != null and level_data.has_boss:
+			objective.text = "%s — %d HP" % [level_data.objective, int(boss_bar.value)]
+		elif level_data != null and level_data.has_daddy:
+			objective.text = level_data.objective
+		elif level_data != null:
+			objective.text = "%s — %d/%d" % [level_data.objective, cleared, required]
+		if level_data != null and not level_data.optional_objectives.is_empty():
+			var optional_texts: Array[String] = []
+			for optional in level_data.optional_objectives:
+				var optional_id := str(optional.get("id", ""))
+				var target := int(optional.get("target", 1))
+				var progress := int(optional_objective_progress.get(optional_id, 0))
+				var complete := GameState.is_quest_complete(StringName("optional_" + optional_id))
+				optional_texts.append(
+					"%s — %s" % [
+						str(optional.get("text", "Optional objective")),
+						"Complete" if complete else ("%d/%d" % [progress, target])
+					]
+				)
+			objective.text += "\nBonus: " + " | ".join(optional_texts)
 
 
 func combat_feedback(

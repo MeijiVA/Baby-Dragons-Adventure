@@ -5,6 +5,9 @@
 - Retained the uploaded project files and original artwork; added modular menu, player, enemy, projectile, and gameplay scripts/scenes.
 - Added four-stage progression, story introduction, hearts, milk inventory, coin collection, shop refill interaction, enemy counts and health, Dragon Lady's ten-hit boss fight, Daddy Dragon rescue, ending, pause, retry, and checkpoint handling.
 - Added keyboard and touchscreen input and run instructions.
+- Added `LevelData` resources for level geometry, encounters, hazards, caches, NPCs, shops, and bosses.
+- Added `EnemyArchetype` resources, coordinated spider special attacks, armor break windows, and stagger states.
+- Added persistent Charged Melee, Multi-Shot Milk, and Long Dash upgrade purchases.
 - Expanded all four documented areas into longer routes with platform gaps, obstacles, optional ledges, coin trails, hazards, checkpoints, and section markers. Kept the story sequence and required enemy counts from the design.
 - Corrected enemy and shop world positions so milk shots, contact damage, and refill interactions align with Baby Dragon after landing.
 - Added a wind-up/club/recovery cycle for Dragon Lady and required shots to land during the recovery window.
@@ -135,3 +138,11 @@
 - Repacked the existing Baby Dragon idle, walk, run, jump, hurt, shoot, and dash frames into one seven-row atlas and updated player animation frame regions to use it.
 - The art generator uses local Windows drawing APIs and adds no runtime dependency. The generated backdrops are stylized compositions based on supplied art, not newly hand-painted or AI-generated scenes.
 - Verification: Godot 4.7.2 imported the generated assets and launched the menu and gameplay scenes successfully; per-area art selection and animation atlas contents were checked with a focused smoke test.
+
+## Data-driven level completion
+
+- Moved biome backgrounds, platform art/tint, authored set-piece contents, bridge-spawn tuning, hazard and coin-cache placements, boss-arena platforms, dialogue/clear messages, and next-stage IDs into the four `LevelData` resources.
+- Removed level-number-specific setup branches for boss intros/defeats, spider encounter completion, rescue flow, background choice, hazard generation, and terrain palette selection.
+- Added resource-defined optional coin collection objectives for Stages 1 and 2 with saved progress and rewards. Optional objectives do not gate the linear story route.
+- Reconciled Dragon Lady's conflicting documentation using the detailed enemy mechanics table: the boss has 20 HP.
+- Verification: Godot 4.8 headless checks passed for all four level resources, data-driven set-piece/hazard counts, all four gameplay scene setups, and player landing, horizontal movement, and jump. The project still logs a parse error from the pre-existing empty `default_bus_layout.tres`; it was not changed.

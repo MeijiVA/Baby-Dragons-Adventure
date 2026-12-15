@@ -2,24 +2,20 @@ extends Node2D
 
 const MOVING_PLATFORM_SCRIPT := preload("res://moving_platform.gd")
 const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
-const PLATFORM_ARTS := [
-	preload("res://assets/backgrounds/areas/forest_grass_earth.png"),
-	preload("res://assets/backgrounds/areas/village_grass_earth.png"),
-	preload("res://assets/backgrounds/areas/mountain_stone_earth.png"),
-	preload("res://assets/backgrounds/areas/prison_stone_floor.png")
-]
 const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const FLAT_GROUND_Y := 650.0
 
 var gameplay: Node2D
+var level_data: LevelData
 
 
-func setup(owner: Node2D) -> void:
+func setup(owner: Node2D, data: LevelData) -> void:
 	gameplay = owner
+	level_data = data
 
 
-func build_platform_route(end_x: float) -> void:
-	var profile := _terrain_profile(end_x)
+func build_platform_route() -> void:
+	var profile := level_data.terrain_profile
 	for segment in profile:
 		var start_x: float = float(segment["start_x"])
 		var segment_end_x: float = float(segment["end_x"])
@@ -31,24 +27,21 @@ func build_platform_route(end_x: float) -> void:
 			180.0,
 			_ground_tint()
 		)
-	add_terrain_block(3000.0, 554.0, 180.0, 96.0)
-	add_terrain_block(7200.0, 490.0, 220.0, 160.0)
-	add_terrain_block(11800.0, 500.0, 180.0, 240.0)
-	add_bridge(4800.0, 500.0, 520.0)
-	var set_piece_positions: Array[float] = []
-	match GameState.level:
-		1, 3:
-			set_piece_positions = [5500.0, 10000.0, 14500.0]
-		2:
-			set_piece_positions = [5500.0, 12000.0, 18000.0]
-		4:
-			set_piece_positions = [2200.0, 5000.0]
-	for piece_index in range(set_piece_positions.size()):
-		_add_authored_set_piece(
-			piece_index % 3,
-			set_piece_positions[piece_index],
-			route_surface_y(set_piece_positions[piece_index])
+	for block in level_data.terrain_blocks:
+		add_terrain_block(
+			float(block.get("x", 0.0)),
+			float(block.get("top_y", FLAT_GROUND_Y)),
+			float(block.get("width", 180.0)),
+			float(block.get("height", 96.0))
 		)
+	for bridge in level_data.bridges:
+		add_bridge(
+			float(bridge.get("x", 0.0)),
+			float(bridge.get("top_y", FLAT_GROUND_Y)),
+			float(bridge.get("width", 520.0))
+		)
+	for piece in level_data.set_pieces:
+		_add_authored_set_piece(piece)
 
 
 func add_terrain_block(
@@ -96,122 +89,59 @@ func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
 		return
 	trigger.monitoring = false
 	gameplay.spawn_enemy(
-		Vector2(trigger.position.x, FLAT_GROUND_Y - 360.0),
-		3,
+		Vector2(
+			trigger.position.x,
+			route_surface_y(trigger.position.x) - 360.0
+		),
+		level_data.bridge_enemy_hp,
 		false,
-		2,
+		level_data.bridge_enemy_variant,
 		false,
 		false
 	)
 
 
-func _add_authored_set_piece(piece_index: int, x: float, surface_y: float) -> void:
-	var ground_tint := _ground_tint()
-	match piece_index:
-		0:
-			add_platform(x + 360.0, surface_y - 150.0, 220.0, 64.0, ground_tint)
-			add_moving_platform(
-				x + 740.0,
-				surface_y - 112.0,
-				180.0,
-				40.0,
-				ground_tint,
-				Vector2(0.0, -1.0),
-				36.0,
-				2.6,
-				0.2
-			)
-			add_route_obstacle(x + 1140.0, surface_y)
-		1:
-			add_platform(x + 280.0, surface_y - 100.0, 200.0, 64.0, ground_tint)
-			add_platform(x + 660.0, surface_y - 150.0, 220.0, 64.0, ground_tint)
-			add_moving_platform(
-				x + 1040.0,
-				surface_y - 125.0,
-				180.0,
-				40.0,
-				ground_tint,
-				Vector2(0.0, -1.0),
-				36.0,
-				2.8,
-				0.8
-			)
-		2:
-			add_moving_platform(
-				x + 340.0,
-				surface_y - 95.0,
-				180.0,
-				40.0,
-				ground_tint,
-				Vector2(0.0, -1.0),
-				36.0,
-				2.4,
-				1.4
-			)
-			add_moving_platform(
-				x + 680.0,
-				surface_y - 155.0,
-				180.0,
-				40.0,
-				ground_tint,
-				Vector2(0.0, -1.0),
-				24.0,
-				3.0,
-				2.1
-			)
-			add_platform(x + 980.0, surface_y - 95.0, 220.0, 64.0, ground_tint)
+func _add_authored_set_piece(piece: Dictionary) -> void:
+	var anchor_x := float(piece.get("x", 0.0))
+	var surface_y := route_surface_y(anchor_x)
+	for platform in piece.get("platforms", []):
+		var static_platform := add_platform(
+			anchor_x + float(platform.get("x_offset", 0.0)),
+			surface_y + float(platform.get("y_offset", -100.0)),
+			float(platform.get("width", 220.0)),
+			float(platform.get("height", 64.0)),
+			_ground_tint()
+		)
+		static_platform.add_to_group("authored_set_piece")
+	for platform in piece.get("moving_platforms", []):
+		var moving_platform := add_moving_platform(
+			anchor_x + float(platform.get("x_offset", 0.0)),
+			surface_y + float(platform.get("y_offset", -100.0)),
+			float(platform.get("width", 180.0)),
+			float(platform.get("height", 40.0)),
+			_ground_tint(),
+			platform.get("axis", Vector2.UP),
+			float(platform.get("amplitude", 36.0)),
+			float(platform.get("period", 2.6)),
+			float(platform.get("phase", 0.0))
+		)
+		moving_platform.add_to_group("authored_set_piece")
+	for obstacle in piece.get("obstacles", []):
+		var route_obstacle := add_route_obstacle(
+			anchor_x + float(obstacle.get("x_offset", 0.0)),
+			surface_y + float(obstacle.get("y_offset", 0.0))
+		)
+		if is_instance_valid(route_obstacle):
+			route_obstacle.add_to_group("authored_set_piece")
 
 
 func route_surface_y(world_x: float) -> float:
-	for segment in _terrain_profile():
+	for segment in level_data.terrain_profile:
 		var start_x: float = float(segment["start_x"])
 		var segment_end_x: float = float(segment["end_x"])
 		if world_x >= start_x and world_x < segment_end_x:
 			return float(segment["top_y"])
 	return FLAT_GROUND_Y
-
-
-func _terrain_profile(level_length: float = 0.0) -> Array[Dictionary]:
-	var route_end: float = (
-		level_length
-		if level_length > 0.0
-		else [0.0, 18000.0, 24000.0, 18000.0, 8000.0][GameState.level]
-	)
-	var profile: Array[Dictionary] = []
-	match GameState.level:
-		1:
-			profile.append({"start_x": 0.0, "end_x": 3000.0, "top_y": 650.0})
-			profile.append({"start_x": 3000.0, "end_x": 5200.0, "top_y": 610.0})
-			profile.append({"start_x": 5200.0, "end_x": 7600.0, "top_y": 570.0})
-			profile.append({"start_x": 7600.0, "end_x": 9800.0, "top_y": 610.0})
-			profile.append({"start_x": 9800.0, "end_x": 12000.0, "top_y": 650.0})
-			profile.append({"start_x": 12000.0, "end_x": 14500.0, "top_y": 610.0})
-			profile.append({"start_x": 14500.0, "end_x": route_end, "top_y": 650.0})
-		2:
-			profile.append({"start_x": 0.0, "end_x": 2400.0, "top_y": 650.0})
-			profile.append({"start_x": 2400.0, "end_x": 5200.0, "top_y": 610.0})
-			profile.append({"start_x": 5200.0, "end_x": 7600.0, "top_y": 570.0})
-			profile.append({"start_x": 7600.0, "end_x": 10200.0, "top_y": 620.0})
-			profile.append({"start_x": 10200.0, "end_x": 12800.0, "top_y": 590.0})
-			profile.append({"start_x": 12800.0, "end_x": 15600.0, "top_y": 630.0})
-			profile.append({"start_x": 15600.0, "end_x": 18500.0, "top_y": 590.0})
-			profile.append({"start_x": 18500.0, "end_x": 21000.0, "top_y": 620.0})
-			profile.append({"start_x": 21000.0, "end_x": route_end, "top_y": 650.0})
-		3:
-			profile.append({"start_x": 0.0, "end_x": 3200.0, "top_y": 650.0})
-			profile.append({"start_x": 3200.0, "end_x": 5600.0, "top_y": 610.0})
-			profile.append({"start_x": 5600.0, "end_x": 8200.0, "top_y": 570.0})
-			profile.append({"start_x": 8200.0, "end_x": 10800.0, "top_y": 620.0})
-			profile.append({"start_x": 10800.0, "end_x": 13400.0, "top_y": 590.0})
-			profile.append({"start_x": 13400.0, "end_x": 16200.0, "top_y": 620.0})
-			profile.append({"start_x": 16200.0, "end_x": route_end, "top_y": 650.0})
-		4:
-			profile.append({"start_x": 0.0, "end_x": 1800.0, "top_y": 650.0})
-			profile.append({"start_x": 1800.0, "end_x": 3300.0, "top_y": 610.0})
-			profile.append({"start_x": 3300.0, "end_x": 5000.0, "top_y": 590.0})
-			profile.append({"start_x": 5000.0, "end_x": 6500.0, "top_y": 620.0})
-			profile.append({"start_x": 6500.0, "end_x": route_end, "top_y": 650.0})
-	return profile
 
 
 func add_platform(
@@ -235,10 +165,20 @@ func add_platform(
 	return body
 
 
-func build_boss_arena(center_x: float, ground_y: float) -> void:
+func build_boss_arena(
+	center_x: float,
+	ground_y: float,
+	platforms: Array[Dictionary]
+) -> void:
 	var tint := Color(0.78, 0.76, 0.88, 1.0)
-	add_one_way_platform(center_x, ground_y - 150.0, 620.0, 32.0, tint)
-	add_one_way_platform(center_x, ground_y - 300.0, 440.0, 32.0, tint)
+	for platform in platforms:
+		add_one_way_platform(
+			center_x + float(platform.get("x_offset", 0.0)),
+			ground_y + float(platform.get("y_offset", -150.0)),
+			float(platform.get("width", 620.0)),
+			float(platform.get("height", 32.0)),
+			tint
+		)
 
 
 func add_one_way_platform(
@@ -249,6 +189,7 @@ func add_one_way_platform(
 	tint: Color
 ) -> StaticBody2D:
 	var body := StaticBody2D.new()
+	body.add_to_group("boss_arena_platforms")
 	body.collision_layer = 4
 	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
@@ -298,7 +239,7 @@ func add_moving_platform(
 
 
 func _make_platform_visual(width: float, height: float, tint: Color) -> Sprite2D:
-	var platform_art: Texture2D = PLATFORM_ARTS[GameState.level - 1] as Texture2D
+	var platform_art := load(level_data.platform_art_path) as Texture2D
 	var visual := Sprite2D.new()
 	visual.texture = platform_art
 	visual.region_enabled = true
@@ -360,10 +301,7 @@ func add_goal_pole() -> void:
 
 
 func spawn_route_hazards() -> void:
-	var count := _hazard_count()
-	var level_length := float(gameplay.get("level_length"))
-	for i in range(count):
-		var hazard_x := 1250 + i * int((level_length - 1800) / max(1, count - 1))
+	for hazard_x in level_data.hazard_positions:
 		spawn_hazard(hazard_x, route_surface_y(hazard_x))
 
 
@@ -461,16 +399,4 @@ func _is_safe_route_position(world_x: float) -> bool:
 
 
 func _ground_tint() -> Color:
-	return [
-		Color.WHITE,
-		Color(1.0, 1.0, 1.0),
-		Color(0.93, 0.88, 0.78),
-		Color(0.78, 0.76, 0.88),
-		Color(0.74, 0.77, 0.82)
-	][GameState.level]
-
-
-func _hazard_count() -> int:
-	return 5 if GameState.level == 1 else (
-		8 if GameState.level == 2 else (5 if GameState.level == 3 else 2)
-	)
+	return level_data.ground_tint

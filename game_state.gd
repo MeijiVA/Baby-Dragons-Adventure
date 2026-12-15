@@ -16,6 +16,8 @@ var checkpoint_position := 110.0
 var paused := false
 var story_flags: Dictionary = {}
 var quest_state: Dictionary = {}
+var objective_progress: Dictionary = {}
+var combat_upgrades: Dictionary = {}
 
 func reset_game() -> void:
 	clear_save()
@@ -32,6 +34,8 @@ func reset_game() -> void:
 	paused = false
 	story_flags.clear()
 	quest_state.clear()
+	objective_progress.clear()
+	combat_upgrades.clear()
 
 func refill() -> bool:
 	if coins < 2 or milk >= 50:
@@ -74,6 +78,29 @@ func complete_quest(quest_id: StringName) -> void:
 func is_quest_complete(quest_id: StringName) -> bool:
 	return bool(quest_state.get(str(quest_id), false))
 
+func get_objective_progress(objective_id: StringName) -> int:
+	return int(objective_progress.get(str(objective_id), 0))
+
+func set_objective_progress(objective_id: StringName, progress: int) -> void:
+	objective_progress[str(objective_id)] = maxi(progress, 0)
+
+
+func has_combat_upgrade(upgrade_id: StringName) -> bool:
+	return bool(combat_upgrades.get(str(upgrade_id), false))
+
+
+func buy_combat_upgrade(upgrade: CombatUpgrade) -> bool:
+	if (
+		upgrade == null
+		or upgrade.id == &""
+		or has_combat_upgrade(upgrade.id)
+		or coins < upgrade.cost
+	):
+		return false
+	coins -= upgrade.cost
+	combat_upgrades[str(upgrade.id)] = true
+	return true
+
 func save_progress() -> bool:
 	var config := ConfigFile.new()
 	config.set_value(SAVE_SECTION, "level", level)
@@ -87,6 +114,8 @@ func save_progress() -> bool:
 	config.set_value(SAVE_SECTION, "tutorial_seen", tutorial_seen)
 	config.set_value(SAVE_SECTION, "story_flags", story_flags)
 	config.set_value(SAVE_SECTION, "quest_state", quest_state)
+	config.set_value(SAVE_SECTION, "objective_progress", objective_progress)
+	config.set_value(SAVE_SECTION, "combat_upgrades", combat_upgrades)
 	var save_error := config.save(SAVE_PATH)
 	if save_error != OK:
 		push_error("Could not save progress: %s" % error_string(save_error))
@@ -111,6 +140,8 @@ func load_progress() -> bool:
 	tutorial_seen = bool(config.get_value(SAVE_SECTION, "tutorial_seen", false))
 	story_flags = config.get_value(SAVE_SECTION, "story_flags", {}) as Dictionary
 	quest_state = config.get_value(SAVE_SECTION, "quest_state", {}) as Dictionary
+	objective_progress = config.get_value(SAVE_SECTION, "objective_progress", {}) as Dictionary
+	combat_upgrades = config.get_value(SAVE_SECTION, "combat_upgrades", {}) as Dictionary
 	hearts = 3
 	paused = false
 	return true

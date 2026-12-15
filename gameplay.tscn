@@ -144,7 +144,7 @@ visible = false
 offset_left = 400.0
 offset_top = 210.0
 offset_right = 880.0
-offset_bottom = 510.0
+offset_bottom = 570.0
 [node name="ShopTitle" type="Label" parent="HUD/ShopPanel"]
 offset_left = 45.0
 offset_top = 28.0
@@ -195,6 +195,32 @@ offset_top = 270.0
 offset_right = 415.0
 offset_bottom = 320.0
 text = "Buy Wind Boots (8 Coins)"
+[node name="UpgradeTitle" type="Label" parent="HUD/ShopPanel"]
+offset_left = 65.0
+offset_top = 330.0
+offset_right = 415.0
+offset_bottom = 365.0
+theme_override_font_sizes/font_size = 18
+text = "Combat Upgrades"
+horizontal_alignment = 1
+[node name="BuyChargedMelee" type="Button" parent="HUD/ShopPanel"]
+offset_left = 65.0
+offset_top = 370.0
+offset_right = 415.0
+offset_bottom = 410.0
+text = "Charged Melee (8 Coins)"
+[node name="BuyMultiShot" type="Button" parent="HUD/ShopPanel"]
+offset_left = 65.0
+offset_top = 420.0
+offset_right = 415.0
+offset_bottom = 460.0
+text = "Multi-Shot Milk (10 Coins)"
+[node name="BuyDashBoost" type="Button" parent="HUD/ShopPanel"]
+offset_left = 65.0
+offset_top = 470.0
+offset_right = 415.0
+offset_bottom = 510.0
+text = "Long Dash (6 Coins)"
 [node name="BossHealth" type="ProgressBar" parent="HUD"]
 offset_left = 440.0
 offset_top = 56.0

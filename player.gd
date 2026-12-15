@@ -23,6 +23,7 @@ const DASH_COOLDOWN := 0.85
 const DASH_ACCELERATION_DURATION := 0.08
 const DASH_RECOVERY_DURATION := 0.10
 const DASH_SPEED := 460.0
+const DASH_BOOST_UPGRADE: CombatUpgrade = preload("res://combat_upgrades/dash_boost.tres") as CombatUpgrade
 const BOOT_SPEED := 220.0
 const BOOT_JUMP_VELOCITY := -715.0
 const NORMAL_COLLISION_MASK := 13
@@ -52,6 +53,7 @@ var dash_clock := 0.0
 var dash_cooldown := 0.0
 var dash_direction := 1
 var dash_start_velocity := 0.0
+var dash_duration := DASH_DURATION
 var _base_sprite_scale := Vector2.ONE
 var _animation_frames: Dictionary = {}
 var jump_was_down := false
@@ -64,6 +66,7 @@ var coyote_time := 0.0
 var knockback_time := 0.0
 var drop_down_time := 0.0
 var melee_cooldown := 0.0
+var melee_charge := 0.0
 var melee_area: Area2D
 var melee_indicator: Line2D
 var debug_flight := false
@@ -82,6 +85,8 @@ func _ready() -> void:
 	_animation_frames["dash"] = _build_atlas_row(6, 6)
 	sprite.region_enabled = false
 	_create_melee_area()
+	if GameState.has_combat_upgrade(&"dash_boost"):
+		dash_duration = DASH_BOOST_UPGRADE.value
 	update_animation(0.0)
 
 func _build_atlas_row(row: int, frame_count: int) -> Array[Texture2D]:
@@ -189,7 +194,7 @@ func _physics_process(delta: float) -> void:
 		dash_active = true
 	if dash_active:
 		dash_clock += delta
-		if dash_clock >= DASH_DURATION:
+		if dash_clock >= dash_duration:
 			dash_active = false
 			velocity.x = dash_direction * current_speed
 		else:
@@ -198,8 +203,8 @@ func _physics_process(delta: float) -> void:
 				var acceleration_progress := clampf(dash_clock / DASH_ACCELERATION_DURATION, 0.0, 1.0)
 				acceleration_progress = acceleration_progress * acceleration_progress * (3.0 - 2.0 * acceleration_progress)
 				velocity.x = lerpf(dash_start_velocity, target_velocity, acceleration_progress)
-			elif dash_clock > DASH_DURATION - DASH_RECOVERY_DURATION:
-				var recovery_progress := clampf((dash_clock - (DASH_DURATION - DASH_RECOVERY_DURATION)) / DASH_RECOVERY_DURATION, 0.0, 1.0)
+			elif dash_clock > dash_duration - DASH_RECOVERY_DURATION:
+				var recovery_progress := clampf((dash_clock - (dash_duration - DASH_RECOVERY_DURATION)) / DASH_RECOVERY_DURATION, 0.0, 1.0)
 				recovery_progress = recovery_progress * recovery_progress * (3.0 - 2.0 * recovery_progress)
 				velocity.x = lerpf(target_velocity, dash_direction * current_speed, recovery_progress)
 			else:
@@ -231,9 +236,24 @@ func _physics_process(delta: float) -> void:
 	jump_was_down = jump_down
 	var melee_down := Input.is_action_pressed("melee")
 	var melee_pressed := melee_down and not melee_was_down
+	var melee_released := not melee_down and melee_was_down
+	if melee_pressed:
+		melee_charge = 0.0
+	if melee_down and GameState.has_combat_upgrade(&"charged_melee"):
+		melee_charge += delta
 	melee_was_down = melee_down
-	if melee_pressed and melee_cooldown <= 0.0:
-		perform_melee()
+	if (
+		melee_pressed
+		and not GameState.has_combat_upgrade(&"charged_melee")
+		and melee_cooldown <= 0.0
+	):
+		perform_melee(false)
+	elif (
+		melee_released
+		and GameState.has_combat_upgrade(&"charged_melee")
+		and melee_cooldown <= 0.0
+	):
+		perform_melee(melee_charge >= 0.35)
 	var previous_x := global_position.x
 	var floor_before_move := is_on_floor()
 	move_and_slide()
@@ -253,18 +273,33 @@ func fire(burst: bool = false) -> void:
 	shot_wait = 0.42
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
-	var projectile = SHOT.instantiate()
-	get_tree().current_scene.add_child(projectile)
-	projectile.global_position = global_position + Vector2(48 * facing, -54)
-	projectile.direction = facing
-	projectile.burst = burst
-	projectile.damage = 2 if burst else 1
-	projectile.speed = 1200.0 if burst else 640.0
+	if burst or not GameState.has_combat_upgrade(&"multi_shot"):
+		_spawn_milk_projectile(burst, 0.0)
+	else:
+		_spawn_milk_projectile(false, -18.0)
+		_spawn_milk_projectile(false, 0.0)
+		_spawn_milk_projectile(false, 18.0)
 	shot_charge = 0.0
 	AudioManager.play_sfx("shoot")
 	changed.emit()
 
-func perform_melee() -> void:
+
+func _spawn_milk_projectile(burst: bool, vertical_offset: float) -> void:
+	var projectile = SHOT.instantiate()
+	get_tree().current_scene.add_child(projectile)
+	projectile.global_position = global_position + Vector2(48 * facing, -54 + vertical_offset)
+	projectile.direction = facing
+	projectile.burst = burst
+	projectile.damage = 2 if burst else 1
+	projectile.speed = 1200.0 if burst else 640.0
+
+
+func apply_combat_upgrade(upgrade: CombatUpgrade) -> void:
+	if upgrade.kind == &"dash_boost":
+		dash_duration = upgrade.value
+
+
+func perform_melee(charged: bool = false) -> void:
 	melee_cooldown = MELEE_COOLDOWN
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
@@ -279,7 +314,7 @@ func perform_melee() -> void:
 			var boss_tired: bool = (
 				enemy.get("boss_tired") == true if is_boss else false
 			)
-			area.take_hit(2 if boss_tired else 1)
+			area.take_hit(2 if boss_tired or charged else 1)
 	melee_area.monitoring = false
 	melee_indicator.visible = false
 

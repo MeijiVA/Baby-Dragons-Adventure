@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="EnemyArchetype" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://enemy_archetype.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+role = "charger"
+default_hp = 3
+speed = 72.0
+chase_speed = 150.0
+aggro_range = 640.0
+patrol_range = 180.0
+special_cooldown = 1.4
+special_duration = 1.25
+special_telegraph_time = 0.55
+tired_time = 0.7
+special_speed = 420.0
+special_jump_velocity = -780.0
+armor_points = 0
+armor_break_time = 1.2
+stagger_hits_required = 2
+stagger_time = 0.55
+squad_priority = 1

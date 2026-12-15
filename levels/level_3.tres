@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://level_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+level_name = "Dragon Lady's Dark Castle"
+level_id = &"dragon_lady"
+level_order = 3
+next_level = 4
+music_track = 3
+objective = "Objective: Defeat Dragon Lady"
+intro_title = "Dragon Lady's Castle"
+intro_message = "Climb the mountain castle. Dragon Lady's attacks change as her health falls."
+intro_flag = &"level_3_intro_seen"
+background_paths = Array[String](["res://assets/backgrounds/areas/dragon_lady_mountain_castle_01.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_02.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_03.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_04.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_05.jpg", "res://assets/backgrounds/areas/dragon_lady_mountain_castle_06.jpg"])
+platform_art_path = "res://assets/backgrounds/areas/mountain_stone_earth.png"
+ground_tint = Color(0.93, 0.88, 0.78, 1)
+route_length = 18000.0
+checkpoint_x = 9000.0
+required = 1
+terrain_profile = Array[Dictionary]([{"start_x": 0.0, "end_x": 3200.0, "top_y": 650.0}, {"start_x": 3200.0, "end_x": 5600.0, "top_y": 610.0}, {"start_x": 5600.0, "end_x": 8200.0, "top_y": 570.0}, {"start_x": 8200.0, "end_x": 10800.0, "top_y": 620.0}, {"start_x": 10800.0, "end_x": 13400.0, "top_y": 590.0}, {"start_x": 13400.0, "end_x": 16200.0, "top_y": 620.0}, {"start_x": 16200.0, "end_x": 18000.0, "top_y": 650.0}])
+terrain_blocks = Array[Dictionary]([{"x": 3000.0, "top_y": 554.0, "width": 180.0, "height": 96.0}, {"x": 7200.0, "top_y": 490.0, "width": 220.0, "height": 160.0}, {"x": 11800.0, "top_y": 500.0, "width": 180.0, "height": 240.0}])
+bridges = Array[Dictionary]([{"x": 4800.0, "top_y": 500.0, "width": 520.0}])
+bridge_enemy_hp = 3
+bridge_enemy_variant = 2
+set_pieces = Array[Dictionary]([{"x": 5500.0, "platforms": [{"x_offset": 360.0, "y_offset": -150.0, "width": 220.0, "height": 64.0}], "moving_platforms": [{"x_offset": 740.0, "y_offset": -112.0, "width": 180.0, "height": 40.0, "axis": Vector2(0, -1), "amplitude": 36.0, "period": 2.6, "phase": 0.2}], "obstacles": [{"x_offset": 1140.0}]}, {"x": 10000.0, "platforms": [{"x_offset": 280.0, "y_offset": -100.0, "width": 200.0, "height": 64.0}, {"x_offset": 660.0, "y_offset": -150.0, "width": 220.0, "height": 64.0}], "moving_platforms": [{"x_offset": 1040.0, "y_offset": -125.0, "width": 180.0, "height": 40.0, "axis": Vector2(0, -1), "amplitude": 36.0, "period": 2.8, "phase": 0.8}]}, {"x": 14500.0, "platforms": [{"x_offset": 980.0, "y_offset": -95.0, "width": 220.0, "height": 64.0}], "moving_platforms": [{"x_offset": 340.0, "y_offset": -95.0, "width": 180.0, "height": 40.0, "axis": Vector2(0, -1), "amplitude": 36.0, "period": 2.4, "phase": 1.4}, {"x_offset": 680.0, "y_offset": -155.0, "width": 180.0, "height": 40.0, "axis": Vector2(0, -1), "amplitude": 24.0, "period": 3.0, "phase": 2.1}]}])
+coin_count = 22
+coin_start_x = 350.0
+coin_end_x = 17300.0
+coin_use_surface = true
+coin_surface_offset = -82.0
+coin_y_variation = 20.0
+hazard_count = 5
+hazard_positions = Array[float]([1250.0, 5300.0, 9350.0, 13400.0, 17450.0])
+coin_caches = Array[Dictionary]([{"x": 6260.0, "count": 5, "spacing": 44.0, "height_offset": 150.0, "vertical_variation": 12.0}])
+has_shop = true
+shop_x = 9400.0
+has_boss = true
+boss_x = 16200.0
+boss_hp = 20
+boss_arena_platforms = Array[Dictionary]([{"x_offset": 0.0, "y_offset": -150.0, "width": 620.0, "height": 32.0}, {"x_offset": 0.0, "y_offset": -300.0, "width": 440.0, "height": 32.0}])
+markers = Array[Dictionary]([{"x": 1500.0, "text": "Rocky Mountain Path"}, {"x": 9000.0, "text": "Castle Approach"}, {"x": 16200.0, "text": "Dragon Lady"}])
+boss_intro_speaker = "Dragon Lady"
+boss_intro_text = "Dragon Lady guards the castle. Watch the warning lines, dodge her sweep, and strike when she is tired."
+boss_intro_flag = &"dragon_lady_intro_seen"
+boss_defeat_notice = "Dragon Lady defeated. Daddy Dragon is in the prison!"
+boss_defeat_quest = &"dragon_lady"
+boss_defeat_flag = &"dragon_lady_defeated"
