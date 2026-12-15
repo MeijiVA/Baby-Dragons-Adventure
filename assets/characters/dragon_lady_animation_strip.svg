@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1792" height="320" viewBox="0 0 1792 320">
+  <defs>
+    <linearGradient id="cape" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b735d1"/>
+      <stop offset="0.55" stop-color="#68218f"/>
+      <stop offset="1" stop-color="#29133f"/>
+    </linearGradient>
+    <linearGradient id="dress" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#512264"/>
+      <stop offset="1" stop-color="#21142f"/>
+    </linearGradient>
+    <radialGradient id="gem">
+      <stop offset="0" stop-color="#ffe4ff"/>
+      <stop offset="0.38" stop-color="#f263ff"/>
+      <stop offset="1" stop-color="#8f12d3"/>
+    </radialGradient>
+    <g id="lady">
+      <ellipse cx="126" cy="296" rx="60" ry="12" fill="#20132e" opacity="0.38"/>
+      <path d="M92 106 C61 113 53 154 68 206 L45 263 Q72 281 105 259 L131 181 Z" fill="url(#cape)" stroke="#d891ff" stroke-width="4"/>
+      <path d="M151 106 C185 116 195 159 181 202 L207 255 Q180 277 151 252 L125 178 Z" fill="#582372" stroke="#d891ff" stroke-width="4"/>
+      <path d="M101 218 L100 275 Q109 285 126 279 L132 227 Z" fill="#291b36"/>
+      <path d="M132 222 L139 277 Q154 286 169 274 L158 211 Z" fill="#251832"/>
+      <path d="M91 270 Q108 266 124 276 L121 292 L87 292 Q79 286 91 270 Z" fill="#15111d" stroke="#e4b85e" stroke-width="4"/>
+      <path d="M139 271 Q155 266 170 273 L180 289 L145 293 Q136 288 139 271 Z" fill="#15111d" stroke="#e4b85e" stroke-width="4"/>
+      <path d="M86 147 Q119 125 159 148 L177 233 Q148 255 83 234 Z" fill="url(#dress)" stroke="#e2b65b" stroke-width="5"/>
+      <path d="M90 228 Q130 244 171 226 L178 244 Q132 266 79 246 Z" fill="#8f32ac" stroke="#f4d47c" stroke-width="4"/>
+      <path d="M102 143 Q79 156 82 182 L100 193 L119 170 Z" fill="#efb39c" stroke="#57223f" stroke-width="4"/>
+      <path d="M157 144 Q180 156 174 180 L156 194 L140 168 Z" fill="#efb39c" stroke="#57223f" stroke-width="4"/>
+      <path d="M107 128 L108 151 Q126 164 145 148 L143 125 Z" fill="#e9a98e"/>
+      <path d="M73 87 C67 39 105 21 138 31 C173 38 187 71 174 114 C168 145 151 164 125 165 C94 161 76 132 73 87 Z" fill="#31153e" stroke="#190f29" stroke-width="5"/>
+      <ellipse cx="126" cy="88" rx="43" ry="50" fill="#f3c2a2" stroke="#9e5666" stroke-width="3"/>
+      <path d="M82 84 C82 42 110 30 134 35 C113 47 110 63 111 78 C101 70 93 71 82 84 Z" fill="#2a173b"/>
+      <path d="M151 51 C174 63 177 102 161 121 L153 92 Z" fill="#2a173b"/>
+      <path d="M83 64 Q92 26 122 24 L116 42 Q101 40 95 69 Z" fill="#4a205a"/>
+      <path d="M128 28 Q153 21 167 47 L154 49 Q144 37 130 40 Z" fill="#4a205a"/>
+      <path d="M96 87 Q106 78 116 86" fill="none" stroke="#35172c" stroke-width="4" stroke-linecap="round"/>
+      <path d="M136 86 Q147 77 157 85" fill="none" stroke="#35172c" stroke-width="4" stroke-linecap="round"/>
+      <ellipse cx="107" cy="96" rx="4" ry="6" fill="#5b1d58"/>
+      <ellipse cx="146" cy="95" rx="4" ry="6" fill="#5b1d58"/>
+      <path d="M119 110 Q128 117 137 109" fill="none" stroke="#b94b66" stroke-width="4" stroke-linecap="round"/>
+      <path d="M78 63 L91 27 L105 49 L119 11 L135 47 L151 19 L162 60 Z" fill="#dcae4e" stroke="#71411e" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M112 39 L120 19 L129 40 Z" fill="url(#gem)" stroke="#fff0b0" stroke-width="2"/>
+      <path d="M101 144 Q126 159 150 143 L158 154 Q128 177 93 156 Z" fill="#f1c755"/>
+      <circle cx="125" cy="165" r="10" fill="url(#gem)" stroke="#ffdf91" stroke-width="3"/>
+      <circle cx="80" cy="119" r="7" fill="#e8b44b"/>
+      <circle cx="169" cy="119" r="7" fill="#e8b44b"/>
+    </g>
+    <g id="staff">
+      <path d="M204 91 L220 277" fill="none" stroke="#3b1a49" stroke-width="12" stroke-linecap="round"/>
+      <path d="M204 91 L220 277" fill="none" stroke="#e4b850" stroke-width="4" stroke-linecap="round"/>
+      <path d="M188 72 Q201 48 216 55 Q227 35 241 55 Q257 70 239 91 L216 112 L192 94 Z" fill="#67308b" stroke="#f4cd69" stroke-width="5"/>
+      <path d="M215 61 L232 78 L215 98 L199 80 Z" fill="url(#gem)" stroke="#ffe8aa" stroke-width="3"/>
+      <path d="M207 256 L220 278 L234 254" fill="#60246e" stroke="#e4b850" stroke-width="4"/>
+    </g>
+    <g id="burst">
+      <path d="M201 118 C228 95 248 108 249 128 C247 147 228 154 205 142" fill="none" stroke="#f467ff" stroke-width="8" stroke-linecap="round"/>
+      <circle cx="238" cy="126" r="13" fill="url(#gem)"/>
+      <path d="M226 92 L232 102 M254 104 L246 112 M251 151 L242 143" stroke="#ffc9ff" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <g transform="translate(0 0)">
+    <use href="#lady" xlink:href="#lady"/>
+    <use href="#staff" xlink:href="#staff"/>
+  </g>
+  <g transform="translate(256 0)">
+    <use href="#lady" xlink:href="#lady" transform="translate(-3 2)"/>
+    <use href="#staff" xlink:href="#staff" transform="rotate(-5 203 150)"/>
+  </g>
+  <g transform="translate(512 0)">
+    <use href="#lady" xlink:href="#lady" transform="translate(3 0)"/>
+    <use href="#staff" xlink:href="#staff" transform="rotate(5 203 150)"/>
+  </g>
+  <g transform="translate(768 0)">
+    <use href="#lady" xlink:href="#lady" transform="translate(-5 2)"/>
+    <use href="#staff" xlink:href="#staff" transform="rotate(-42 204 128)"/>
+    <path d="M184 44 Q220 7 246 46" fill="none" stroke="#f258ff" stroke-width="5" stroke-linecap="round"/>
+    <path d="M190 55 Q222 28 242 55" fill="none" stroke="#ffc9ff" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(1024 0)">
+    <use href="#lady" xlink:href="#lady" transform="translate(5 3) rotate(-5 128 190)"/>
+    <use href="#staff" xlink:href="#staff" transform="rotate(44 202 138)"/>
+    <use href="#burst" xlink:href="#burst"/>
+  </g>
+  <g transform="translate(1280 0)">
+    <use href="#lady" xlink:href="#lady" transform="translate(8 5) rotate(9 128 190)"/>
+    <use href="#staff" xlink:href="#staff" transform="rotate(30 198 180)"/>
+    <path d="M44 63 L55 49 M119 83 L134 70 M62 156 L74 166" stroke="#ff657c" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(1536 0)">
+    <use href="#lady" xlink:href="#lady" transform="translate(10 25) rotate(24 128 210)"/>
+    <use href="#staff" xlink:href="#staff" transform="rotate(76 205 220)"/>
+    <path d="M57 274 Q119 252 182 276" fill="none" stroke="#713e8d" stroke-width="12" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -1,6 +1,9 @@
 extends Control
 
 const LEVEL_CATALOG := preload("res://level_catalog.gd")
+const MOMMY_DRAGON_SHEET: Texture2D = preload(
+	"res://assets/characters/mommy_dragon_animation_strip.svg"
+)
 
 const ACTION_LABELS := [
 	["move_left", "Move Left"],
@@ -30,12 +33,21 @@ const ACTION_LABELS := [
 @onready var settings_colorblind: OptionButton = $SettingsPanel/ColorblindMode
 @onready var level_select_panel: Panel = $LevelSelectPanel
 @onready var level_select_rows: VBoxContainer = $LevelSelectPanel/Rows
+@onready var story_car: TextureRect = $Story/KidnappingVehicle
+@onready var mommy_reaction: TextureRect = $Story/MommyReaction
 var _binding_buttons: Dictionary = {}
 var _rebinding_action := ""
 var _rebinding_device := ""
+var _story_animation_time := 0.0
+var _mommy_intro_frames: Array[Texture2D] = []
 
 func _ready() -> void:
-	AudioManager.stop_music()
+	AudioManager.play_menu_music()
+	for frame_index in [0, 2]:
+		_mommy_intro_frames.append(
+			_make_atlas_frame(MOMMY_DRAGON_SHEET, Rect2(float(frame_index) * 256.0, 0.0, 256.0, 320.0))
+		)
+	mommy_reaction.texture = _mommy_intro_frames[0]
 	$VBox/Start.pressed.connect(start_story)
 	$VBox/Continue.pressed.connect(continue_adventure)
 	$VBox/Controls.pressed.connect(open_controls)
@@ -74,11 +86,30 @@ func _ready() -> void:
 	_update_settings_values()
 	_build_binding_rows()
 
+func _process(delta: float) -> void:
+	if not $Story.visible:
+		return
+	_story_animation_time += delta
+	var frame_index := 1 if _story_animation_time > 0.65 else 0
+	mommy_reaction.texture = _mommy_intro_frames[frame_index]
+	story_car.position.x = 430.0 + clampf((_story_animation_time - 0.8) * 120.0, 0.0, 400.0)
+	story_car.visible = story_car.position.x < 820.0
+
 func start_story() -> void:
 	$VBox.visible = false
 	controls_panel.visible = false
 	settings_panel.visible = false
+	_story_animation_time = 0.0
+	story_car.position.x = 430.0
+	story_car.visible = true
 	$Story.visible = true
+
+func _make_atlas_frame(texture: Texture2D, region: Rect2) -> AtlasTexture:
+	var frame := AtlasTexture.new()
+	frame.atlas = texture
+	frame.region = region
+	frame.filter_clip = true
+	return frame
 
 func open_controls() -> void:
 	_rebinding_action = ""

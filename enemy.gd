@@ -1,6 +1,8 @@
 extends CharacterBody2D
 
-const DRAGON_LADY_CONCEPT := preload("res://assets/reference/Dragon Lady Final Boss Concept Sheet.png")
+const DRAGON_LADY_SHEET: Texture2D = preload(
+	"res://assets/characters/dragon_lady_animation_strip.svg"
+)
 const SPIDER_WALK_SHEET := preload("res://assets/characters/spider_variations_walk.png")
 const LARGE_SPIDER_LUNGE_SHEET := preload("res://assets/characters/spider_lunge_large.png")
 const WEB_SHOT := preload("res://web_shot.tscn")
@@ -51,6 +53,8 @@ const BOSS_CHARGE_SPEED := 720.0
 const BOSS_CHARGE_ACTIVE_TIME := 0.55
 const BOSS_TIRED_TIME := 1.8
 const WALK_FRAME_COUNT := 6
+const BOSS_ANIMATION_FRAME_SIZE := Vector2(256.0, 320.0)
+const BOSS_DEFEAT_ANIMATION_TIME := 0.9
 
 var home_x := 0.0
 var direction := -1.0
@@ -59,6 +63,9 @@ var attack_state := 0
 var vulnerable := false
 var boss_tired := false
 var boss_phase := 1
+var boss_max_hp := 0
+var boss_animation_state: StringName = &""
+var boss_animation_clock := 0.0
 var boss_home_x := 0.0
 var boss_attack_direction := 1.0
 var boss_arena_ground_y := 0.0
@@ -139,19 +146,19 @@ func _ready() -> void:
 	add_child(_foot_probe)
 	if boss:
 		boss_home_x = global_position.x
+		boss_max_hp = hp
 		boss_arena_ground_y = global_position.y + 48.0
 		var current_scene := get_tree().current_scene
 		if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
 			boss_arena_ground_y = current_scene.route_surface_y(global_position.x)
 		_create_boss_sweep_warning()
 		$Name.text = "Dragon Lady"
-		var portrait := AtlasTexture.new()
-		portrait.atlas = DRAGON_LADY_CONCEPT
-		portrait.region = Rect2(1050, 775, 145, 145)
-		portrait.filter_clip = true
-		$Sprite2D.texture = portrait
-		$Sprite2D.scale = Vector2(1.64, 1.64)
-		$Sprite2D.position.y = -72.0
+		$Sprite2D.texture = DRAGON_LADY_SHEET
+		$Sprite2D.region_enabled = true
+		$Sprite2D.region_rect = Rect2(Vector2.ZERO, BOSS_ANIMATION_FRAME_SIZE)
+		$Sprite2D.scale = Vector2(0.82, 0.82)
+		$Sprite2D.position.y = -60.0
+		_update_boss_visual(0.0)
 	else:
 		_configure_spider_role()
 		_flyer_base_y = global_position.y
@@ -182,7 +189,7 @@ func _ready() -> void:
 		_sprite_rest_rotation = $Sprite2D.rotation
 
 func _physics_process(delta: float) -> void:
-	if GameState.paused:
+	if GameState.paused or _dead:
 		return
 	if stomp_flee_time > 0.0:
 		velocity.x = stomp_flee_direction * chase_speed * 1.35
@@ -953,6 +960,7 @@ func _process(delta: float) -> void:
 			$Sprite2D.modulate = Color.WHITE
 	if boss:
 		_update_boss_attack(delta)
+		_update_boss_visual(delta)
 
 func _create_boss_sweep_warning() -> void:
 	boss_sweep_warning = Node2D.new()
@@ -1047,6 +1055,8 @@ func _spawn_phase3_spiders() -> void:
 	)
 
 func _update_boss_attack(delta: float) -> void:
+	if _dead:
+		return
 	attack_clock -= delta
 	if attack_clock > 0.0:
 		if attack_state == 1 and boss_phase >= 2:
@@ -1066,6 +1076,7 @@ func _update_boss_attack(delta: float) -> void:
 		return
 	match attack_state:
 		1:
+			AudioManager.play_sfx("boss_windup")
 			attack_clock = (
 				0.70
 				if boss_phase == 1
@@ -1089,6 +1100,7 @@ func _update_boss_attack(delta: float) -> void:
 				$Name.text = "Dragon Lady: Club!"
 				$Sprite2D.modulate = Color(1.0, 0.72, 0.72)
 		2:
+			AudioManager.play_sfx("boss_swing")
 			attack_clock = 0.55 if boss_phase == 1 else (0.65 if boss_phase == 2 else 0.55)
 			vulnerable = false
 			boss_tired = false
@@ -1192,6 +1204,44 @@ func _update_boss_movement(delta: float) -> void:
 			velocity.x = 0.0
 	$Sprite2D.flip_h = direction < 0.0
 
+
+func _update_boss_visual(delta: float) -> void:
+	if not boss:
+		return
+	var next_state: StringName = &"idle"
+	if _dead:
+		next_state = &"defeat"
+	elif hit_flash_time > 0.0 or boss_tired:
+		next_state = &"hurt"
+	elif attack_state == 1 or (boss_phase >= 2 and attack_state == 3):
+		next_state = &"telegraph"
+	elif attack_state == 2 or (boss_phase >= 2 and attack_state == 4):
+		next_state = &"strike"
+	elif absf(velocity.x) > 10.0:
+		next_state = &"walk"
+	if next_state != boss_animation_state:
+		boss_animation_state = next_state
+		boss_animation_clock = 0.0
+	else:
+		boss_animation_clock += delta
+	var frame_index := 0
+	match boss_animation_state:
+		&"walk":
+			frame_index = 1 + int(boss_animation_clock * 5.0) % 2
+		&"telegraph":
+			frame_index = 3
+		&"strike":
+			frame_index = 4
+		&"hurt":
+			frame_index = 5
+		&"defeat":
+			frame_index = 6
+	var sprite := $Sprite2D as Sprite2D
+	sprite.region_rect = Rect2(
+		Vector2(float(frame_index) * BOSS_ANIMATION_FRAME_SIZE.x, 0.0),
+		BOSS_ANIMATION_FRAME_SIZE
+	)
+
 func take_hit(damage: int = 1) -> void:
 	if _dead:
 		return
@@ -1240,7 +1290,13 @@ func take_hit(damage: int = 1) -> void:
 	else:
 		AudioManager.play_sfx("enemy_hit")
 	if boss:
-		boss_phase = 3 if hp <= 7 else (2 if hp <= 13 else 1)
+		var phase_three_threshold := roundi(float(boss_max_hp) * 0.35)
+		var phase_two_threshold := roundi(float(boss_max_hp) * 0.65)
+		boss_phase = (
+			3
+			if hp <= phase_three_threshold
+			else (2 if hp <= phase_two_threshold else 1)
+		)
 		if boss_phase != previous_phase:
 			attack_state = 0
 			attack_clock = 0.12
@@ -1259,6 +1315,11 @@ func take_hit(damage: int = 1) -> void:
 	health_changed.emit(hp)
 	if hp <= 0:
 		_remove_attack_warnings()
+		if boss:
+			_update_boss_visual(0.0)
+			await get_tree().create_timer(BOSS_DEFEAT_ANIMATION_TIME).timeout
+			if not is_inside_tree():
+				return
 		defeated.emit()
 		queue_free()
 

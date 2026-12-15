@@ -3,7 +3,7 @@ extends Node
 const SETTINGS_PATH := "user://input_settings.cfg"
 const BINDINGS_SECTION := "bindings"
 const LAYOUT_SECTION := "layout"
-const CONTROL_LAYOUT_VERSION := 6
+const CONTROL_LAYOUT_VERSION := 7
 const DEFAULT_BINDINGS := {
 	"move_left": KEY_LEFT,
 	"move_right": KEY_RIGHT,
@@ -11,8 +11,8 @@ const DEFAULT_BINDINGS := {
 	"drop_down": KEY_DOWN,
 	"crouch": KEY_S,
 	"shoot": KEY_X,
-	"dash": KEY_C,
-	"run": KEY_SHIFT,
+	"dash": KEY_SHIFT,
+	"run": KEY_C,
 	"melee": KEY_Z,
 	"interact": KEY_E,
 	"pause": KEY_ESCAPE

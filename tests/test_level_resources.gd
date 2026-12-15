@@ -25,7 +25,7 @@ func _init() -> void:
 			assert(str(hazard.get("type", "")) in ["moving", "timed"])
 
 	var boss_level := levels[2]
-	assert(boss_level.boss_hp == 20)
+	assert(boss_level.boss_hp == 10)
 	assert(boss_level.boss_arena_platforms.size() == 2)
 	assert(levels[0].optional_objectives.size() > 0)
 	assert(levels[1].optional_objectives.size() > 0)

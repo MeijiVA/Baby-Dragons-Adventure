@@ -31,6 +31,7 @@ const ANIMATION_FRAME_HEIGHT := 224
 const SHOOT_ANIMATION_DURATION := 0.36
 const SHOOT_FRAME_DURATION := 0.06
 const WALK_FRAME_COUNT := 8
+const RUN_FRAME_COUNT := 8
 const WALK_STRIDE_LENGTH := 128.0
 const DASH_DURATION := 0.42
 const DASH_FRAME_DURATION := 0.05
@@ -452,6 +453,7 @@ func _physics_process(delta: float) -> void:
 		dash_clock = 0.0
 		dash_cooldown = DASH_COOLDOWN
 		dash_active = true
+		AudioManager.play_sfx("dash")
 	if is_wall_grabbing and not wall_jump_requested:
 		velocity.x = 0.0
 	elif is_ledge_grabbing and not wall_jump_requested:
@@ -774,7 +776,11 @@ func update_animation(delta: float) -> void:
 	elif not is_on_floor():
 		next_state = "jump"
 	elif absf(velocity.x) > 10:
-		next_state = "walk"
+		next_state = (
+			"run"
+			if GameState.boots_purchased and Input.is_action_pressed("run")
+			else "walk"
+		)
 	if next_state != animation_state:
 		animation_state = next_state
 		animation_clock = 0.0
@@ -803,6 +809,9 @@ func update_animation(delta: float) -> void:
 			offsets = WALK_FRAME_OFFSETS
 			# Advance the feet with traveled ground distance so they slow with movement.
 			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / WALK_FRAME_COUNT)) % WALK_FRAME_COUNT
+		"run":
+			offsets = WALK_FRAME_OFFSETS
+			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / RUN_FRAME_COUNT)) % RUN_FRAME_COUNT
 		"idle":
 			idle_clock += delta
 			var blink_phase := fmod(idle_clock, 3.8)

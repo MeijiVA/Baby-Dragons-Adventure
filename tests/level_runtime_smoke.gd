@@ -23,6 +23,7 @@ func _start() -> void:
 	await get_tree().process_frame
 	assert(not menu_scene.get_node("Story").visible)
 	assert(menu_scene.get_node("VBox").visible)
+	assert(menu_scene.get_node("Story/MommyReaction").texture is AtlasTexture)
 	menu_scene.get_node("VBox/Controls").emit_signal("pressed")
 	assert(menu_scene.get_node("ControlsPanel").visible)
 	assert(not menu_scene.get_node("VBox").visible)
@@ -96,6 +97,21 @@ func _start() -> void:
 			for _frame in range(90):
 				await get_tree().physics_frame
 			assert(gameplay_scene.player.is_on_floor())
+			Input.action_press("move_right")
+			Input.action_press("dash")
+			await get_tree().physics_frame
+			assert(gameplay_scene.player.dash_active)
+			assert(gameplay_scene.player.dash_direction == 1)
+			Input.action_release("dash")
+			Input.action_release("move_right")
+			Input.action_press("move_left")
+			for _frame in range(3):
+				await get_tree().physics_frame
+			assert(gameplay_scene.player.dash_direction == 1)
+			Input.action_release("move_left")
+			for _frame in range(30):
+				await get_tree().physics_frame
+			assert(not gameplay_scene.player.dash_active)
 			var start_x: float = gameplay_scene.player.global_position.x
 			Input.action_press("move_right")
 			for _frame in range(30):
@@ -126,6 +142,13 @@ func _start() -> void:
 				await get_tree().physics_frame
 			assert(gameplay_scene.player.is_on_floor())
 			GameState.boots_purchased = true
+			Input.action_press("run")
+			Input.action_press("move_right")
+			for _frame in range(3):
+				await get_tree().physics_frame
+			assert(gameplay_scene.player.animation_state == "run")
+			Input.action_release("run")
+			Input.action_release("move_right")
 			Input.action_press("jump")
 			for _frame in range(2):
 				await get_tree().physics_frame
@@ -259,12 +282,33 @@ func _start() -> void:
 			assert(not charger.charger_warning.visible)
 		if gameplay_scene.level_data.has_boss:
 			var boss_found := false
+			var dragon_lady: CharacterBody2D
 			for enemy in get_tree().get_nodes_in_group("enemies"):
 				if bool(enemy.get("boss")):
 					boss_found = true
+					dragon_lady = enemy as CharacterBody2D
 					break
 			assert(boss_found)
 			assert(get_tree().get_nodes_in_group("boss_arena_platforms").size() == 2)
+			if level_order == 3:
+				assert(gameplay_scene.level_data.boss_hp == 10)
+				assert(is_instance_valid(dragon_lady))
+				assert(
+					dragon_lady.get_node("Sprite2D").texture.resource_path
+					== "res://assets/characters/dragon_lady_animation_strip.svg"
+				)
+				dragon_lady.attack_state = 1
+				dragon_lady._update_boss_visual(0.0)
+				assert(dragon_lady.get_node("Sprite2D").region_rect.position.x == 768.0)
+				dragon_lady.attack_state = 2
+				dragon_lady._update_boss_visual(0.0)
+				assert(dragon_lady.get_node("Sprite2D").region_rect.position.x == 1024.0)
+				dragon_lady._dead = true
+				dragon_lady._update_boss_visual(0.0)
+				assert(dragon_lady.get_node("Sprite2D").region_rect.position.x == 1536.0)
+				dragon_lady._dead = false
+				dragon_lady.attack_state = 0
+				dragon_lady._update_boss_visual(0.0)
 		gameplay_scene.free()
 		await get_tree().process_frame
 		if level_order == 1:
@@ -290,12 +334,23 @@ func _start() -> void:
 			await get_tree().process_frame
 			if not bridge_ambush_was_set:
 				GameState.story_flags.erase(str(bridge_ambush_flag))
+	GameState.story_completed = true
+	GameState.last_completed_level = 4
+	GameState.last_level_results = {"level": 4}
+	var results_scene := (load("res://results.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(results_scene)
+	await get_tree().process_frame
+	assert(results_scene.get_node("Panel/Reunion").visible)
+	assert(results_scene.get_node("Panel/Reunion/Mommy").texture is AtlasTexture)
+	results_scene.free()
 	print("All six level and player movement smoke tests passed.")
 	get_tree().quit()
 
 
 func _assert_jump_binding() -> void:
 	assert(int(InputSettings.DEFAULT_BINDINGS["jump"]) == KEY_SPACE)
+	assert(int(InputSettings.DEFAULT_BINDINGS["dash"]) == KEY_SHIFT)
+	assert(int(InputSettings.DEFAULT_BINDINGS["run"]) == KEY_C)
 	for event in InputMap.action_get_events("jump"):
 		if event is InputEventKey:
 			var key_event := event as InputEventKey

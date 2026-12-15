@@ -17,10 +17,10 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Space: jump; hold for a higher jump, and hold while falling to glide after buying Wing Boost
 - Wind Boots unlock one midair double-jump; Up Arrow is not a jump key (hold Jump to aim up while attacking)
 - Hold Left / Right toward a solid wall to cling and wall-jump after buying Wall Grips; S: crouch
-- Left Shift: run when Wind Boots are owned (default)
+- Left Shift: dash (direction locks when it starts; default)
+- C: run when Wind Boots are owned (default)
 - X: fire milk; hold and release for a piercing two-damage Milk Laser (default)
 - Z: melee attack (default)
-- C: dash (default; direction locks at activation)
 - E: interact with Ate MJ or release Daddy Dragon (default)
 - Escape: pause (default)
 - Gamepad: left stick to move/grab walls; A jump (hold while falling to glide with Wing Boost; Wind Boots unlock one midair jump); left stick click crouch; D-pad Down drop-through/aim down; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
@@ -41,7 +41,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Settings menu for master volume, fullscreen, and touch-button size.
 - First-run tutorial panel explaining movement, combat, dash, interact, and drop-through.
 - Objective HUD for each stage.
-- Procedural jump, shot, coin, stomp, damage, defeat, checkpoint, shop, and level audio without external audio files.
+- Procedural menu and stage music plus jump, shot, dash, coin, stomp, damage, defeat, boss telegraph/swing, checkpoint, shop, and cage-release sounds without external audio files.
 - Debug builds provide F1 tools for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload. These controls are unavailable in release builds.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
 - Spider skills use visible windup/recoil poses and red path sweeps that show ambush landing points and charger lanes; ambushers leap offscreen, wait above the route, then drop onto their marked target.
@@ -50,7 +50,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Every level has one persistent secret Dragon Scale and an optional objective; earlier coin objectives remain optional and never block the main route.
 - Spider tuning is stored in `EnemyArchetype` resources. Nearby spiders coordinate special attacks, armored spiders have breakable armor windows, and repeated hits can stagger them.
 - Ate MJ offers three persistent combat upgrades: Charged Melee, Multi-Shot Milk, and Long Dash.
-- Three-phase Dragon Lady battle with phase-specific movement and attack timing.
+- Three-phase Dragon Lady battle with phase-specific movement and attack timing; her seven-pose sprite strip animates idle, walking, telegraphs, strikes, hurt, and defeat.
 - Three starting hearts, up to five hearts through shop upgrades, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
 - Fifty shots per bottle; milk and hearts are separate.
 - Collectible coins and an Ate MJ shop prompt where a two-coin purchase refills the bottle to 50 shots.
@@ -63,17 +63,17 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Five three-hit spiders in Stage 1; ten five-hit larger spiders in Stage 2.
 - The four in-game spider variants have six-frame walking animations. Larger spiders telegraph, lunge, and recover using a four-pose animation while keeping the existing contact-damage rules. The small purple spider is not used.
 - In Godot debug builds, Stage 1 places labeled samples of the four in-game spider variants near the start. These use normal AI and combat but do not count toward the five story spiders.
-- Dragon Lady battle with 20 health, timed close-range club damage, charged sweeps, and a vulnerable tired phase.
+- Dragon Lady battle with 10 health, timed close-range club damage, charged sweeps, and a vulnerable tired phase.
 - Three-layer Dragon Lady arena with one-way platforms, Down-key drop-through, red sweep telegraphs, invulnerable attack windows, and phase-three above-spawned spiders.
-- Daddy Dragon release and family-reunion ending text.
+- Daddy Dragon release and a family-reunion ending with Mommy, Baby, and Daddy Dragon.
 - Keyboard and automatic Android/touch controls; no online services are used.
 
 ## Partial / requires visual completion
 
-- Supplied Daddy Dragon art now covers idle, walk, run, rescue, and prison-cage poses; Dragon Lady uses a portrait cropped from her concept sheet. Ate MJ, Kuya Natnat, and Kuya Dion use generated proposal art. Mommy Dragon art and a clean Dragon Lady animation sheet were not supplied, so those visual gaps remain.
+- Supplied Daddy Dragon art now covers idle, walk, run, rescue, and prison-cage poses. Original local vector sprite strips animate Dragon Lady and provide Mommy Dragon's story and reunion poses. Ate MJ, Kuya Natnat, and Kuya Dion use generated proposal art.
 - Only one painted environment background set was supplied. The four areas now use six locally generated variants each, derived from that source art with area-specific palettes and village, mountain-castle, or prison details; these are stylized compositions, not newly hand-painted scenes.
-- Dragon Lady's club strike uses simple timed behavior and does not yet have a custom attack animation.
-- Story text appears in the menu and rescue panel. No recorded dialogue, voice, or cut-scene assets were supplied.
+- Dragon Lady's club strike uses a custom strike pose, but no frame-by-frame club motion or hand-painted animation was supplied.
+- Story text appears in the menu and rescue panel, with a brief animated kidnapping introduction and staged family reunion. No recorded dialogue or voice assets were supplied.
 - Android touch controls are included in `touch_controls.gd`; `export_presets.cfg` provides an Android preset, but a real export still requires the Android SDK and release signing configuration.
 - The shortened routes total 68,000 px. At the configured 180 px/s movement speed, uninterrupted walking takes about 6 minutes 18 seconds (Level 1: 1:40; Level 2: 2:13; Level 3: 1:40; Level 4: 0:44). Jumps, encounters, missed shots, coin collection, and retries add play time. This is a movement-speed estimate, not a measured playthrough.
 - Route sequence and pacing: Forest/Natnat (18,000 px; about 1:40), village/Dion (24,000 px; about 2:13), rocky mountain/Dragon Lady (18,000 px; about 1:40), and prison/Daddy Dragon (8,000 px; about 0:44). Total route distance is 68,000 px. The story beats and required spider/boss counts remain those in the supplied document.

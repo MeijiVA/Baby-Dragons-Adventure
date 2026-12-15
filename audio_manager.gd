@@ -104,6 +104,8 @@ func play_sfx(sound_name: String) -> void:
 	match sound_name:
 		"jump":
 			play_tone(380.0, 0.11, 0.12, 0, 560.0)
+		"dash":
+			play_tone(260.0, 0.16, 0.13, 2, 78.0)
 		"shoot":
 			play_tone(720.0, 0.10, 0.11, 1, 520.0)
 		"coin":
@@ -125,6 +127,13 @@ func play_sfx(sound_name: String) -> void:
 		"boss_intro":
 			play_tone(130.0, 0.18, 0.16, 2, 92.0)
 			play_tone(196.0, 0.24, 0.12, 0, 260.0)
+		"boss_windup":
+			play_tone(155.0, 0.50, 0.12, 2, 390.0)
+		"boss_swing":
+			play_tone(520.0, 0.20, 0.15, 2, 96.0)
+		"cage_release":
+			play_tone(392.0, 0.14, 0.13, 0, 523.0)
+			play_tone(523.0, 0.18, 0.14, 0, 784.0)
 		"checkpoint":
 			play_tone(660.0, 0.10, 0.10, 0)
 			play_tone(880.0, 0.14, 0.10, 0)
@@ -147,6 +156,16 @@ func play_music(level: int) -> void:
 	for note in patterns[clampi(level, 1, 4) - 1]:
 		pattern.append(float(note))
 	_music_notes = pattern
+	_music_index = 0
+	_music_timer = 0.0
+	_music_enabled = true
+
+
+func play_menu_music() -> void:
+	_music_notes = [
+		261.63, 329.63, 392.0, 329.63,
+		293.66, 349.23, 440.0, 349.23
+	]
 	_music_index = 0
 	_music_timer = 0.0
 	_music_enabled = true

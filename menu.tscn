@@ -1,7 +1,8 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 [ext_resource type="Script" path="res://menu.gd" id="1"]
 [ext_resource type="Texture2D" path="res://UI_Portrait.png" id="2"]
 [ext_resource type="Texture2D" path="res://assets/reference/Damaged White Suzuki Car Cutout.png" id="3"]
+[ext_resource type="Texture2D" path="res://assets/characters/mommy_dragon_animation_strip.svg" id="4"]
 [node name="Menu" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -99,13 +100,23 @@ offset_bottom = 298.0
 texture = ExtResource("3")
 expand_mode = 1
 stretch_mode = 5
+
+[node name="MommyReaction" type="TextureRect" parent="Story"]
+offset_left = 625.0
+offset_top = 155.0
+offset_right = 760.0
+offset_bottom = 325.0
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 5
+
 [node name="VehicleCaption" type="Label" parent="Story"]
 offset_left = 430.0
 offset_top = 298.0
-offset_right = 760.0
+offset_right = 610.0
 offset_bottom = 324.0
 theme_override_font_sizes/font_size = 15
-text = "Vehicle used in Daddy Dragon's kidnapping"
+text = "The kidnappers flee!"
 horizontal_alignment = 1
 [node name="Begin" type="Button" parent="Story"]
 offset_left = 285.0

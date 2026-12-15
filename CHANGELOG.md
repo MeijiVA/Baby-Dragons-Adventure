@@ -1,5 +1,14 @@
 # Change log
 
+## Boss animation and family reunion
+
+- Replaced Dragon Lady's static concept-sheet crop with a seven-pose animated sprite strip and added a short defeat animation. Dragon Lady now has 10 HP, so Adventure difficulty requires 10 successful recovery-window hits; phase thresholds scale with boss health.
+- Added original Mommy Dragon vector art to the animated kidnapping introduction and final-stage family reunion, with the reunion characters fading in sequentially.
+- Remapped default dash to Left Shift and run to C, moved the player run animation onto the already-integrated atlas row, and updated the tutorial and README hints.
+- Added menu music plus procedural dash, boss wind-up, boss swing, and cage-release sounds.
+- Added a dynamic shop interaction hint and retained existing stage-route, boss-arena, and checkpoint behavior.
+- Verification: Godot 4.7.2 project startup, level-resource/progression checks, and the six-level runtime smoke test pass, including boss-pose and reunion-scene assertions. Interactive visual playtesting remains unverified because the Godot Project Manager did not open the editor/runtime through Computer Use.
+
 ## Movement upgrades and one-time ambushes
 
 - Changed the default jump key to Space and bumped the control layout version so old bindings reset. Up Arrow remains available for debug flight, not normal jumping.
@@ -152,5 +161,5 @@
 - Moved biome backgrounds, platform art/tint, authored set-piece contents, bridge-spawn tuning, hazard and coin-cache placements, boss-arena platforms, dialogue/clear messages, and next-stage IDs into the four `LevelData` resources.
 - Removed level-number-specific setup branches for boss intros/defeats, spider encounter completion, rescue flow, background choice, hazard generation, and terrain palette selection.
 - Added resource-defined optional coin collection objectives for Stages 1 and 2 with saved progress and rewards. Optional objectives do not gate the linear story route.
-- Reconciled Dragon Lady's conflicting documentation using the detailed enemy mechanics table: the boss has 20 HP.
+- Reconciled Dragon Lady's conflicting documentation using the detailed enemy mechanics table at that time: the boss had 20 HP. The current 10-HP/ten-hit setting is recorded in the newer boss-animation entry above.
 - Verification: Godot 4.8 headless checks passed for all four level resources, data-driven set-piece/hazard counts, all four gameplay scene setups, and player landing, horizontal movement, and jump. The project still logs a parse error from the pre-existing empty `default_bus_layout.tres`; it was not changed.

@@ -521,7 +521,7 @@ func spawn_shop(at: Vector2) -> void:
 	stall.scale = Vector2(0.34, 0.34)
 	shop.add_child(stall)
 	var label := Label.new()
-	label.text = "Shop\nPress C"
+	label.text = "Shop\nPress %s" % InputSettings.binding_label("interact")
 	label.position = Vector2(-48, -132)
 	label.add_theme_font_size_override("font_size", 20)
 	label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.78))
@@ -622,7 +622,9 @@ func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 
 func _on_shop_body(body: Node2D) -> void:
 	if body.is_in_group("player"):
-		notice.text = "Ate MJ: press C / Interact to browse milk refills."
+		notice.text = "Ate MJ: press %s / Interact to browse milk refills." % (
+			InputSettings.binding_label("interact")
+		)
 
 func _open_shop() -> void:
 	shop_balance.text = "Dragon Coins: %d" % GameState.coins
@@ -1004,6 +1006,7 @@ func _process(_delta: float) -> void:
 			and player.global_position.x >= level_length - 320
 		):
 			daddy_rescued = true
+			AudioManager.play_sfx("cage_release")
 			show_rescued_daddy()
 			$Rescue.visible = true
 			$Rescue/Message.text = "Daddy Dragon is rescued. Baby Dragon and Daddy return to reunite with their family."

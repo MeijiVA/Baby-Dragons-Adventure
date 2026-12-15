@@ -3,7 +3,9 @@
 - `characters/Daddy_Dragon_*_SpriteStrip.png` are the supplied idle, walk, run, and rescued animations used by Level 4 after Daddy Dragon is released.
 - `characters/Four-Frame Chibi Cage Expressions.png` supplies the prison cage visual used in Level 4.
 - `ui/Baby_Dragons_Game_Shop_Items.png` is displayed at Ate MJ's existing two-coin refill stop.
-- `reference/Dragon Lady Final Boss Concept Sheet.png` supplies a cropped portrait for the boss actor. The full concept sheet is retained because it is not a clean animation sprite strip.
+- `characters/dragon_lady_animation_strip.svg` is an original seven-pose sprite strip for Dragon Lady: idle, two walk poses, telegraph, strike, hurt, and defeat.
+- `characters/mommy_dragon_animation_strip.svg` is an original four-pose sprite strip used by the story introduction and final family reunion.
+- `reference/Dragon Lady Final Boss Concept Sheet.png` is preserved as a reference and is no longer used as the boss actor's static portrait.
 - `reference/Damaged White Suzuki Car Cutout.png` is shown in the story introduction as the vehicle used in Daddy Dragon's kidnapping, as noted in the design document. The shop-icon duplicate and `Daddy_Dragon_Sprite_Preview.jpg` remain preserved as references.
 
 - `backgrounds/grass_earth_platform.png` is the generated grass-and-earth artwork used by the route's actual collision platforms. The same shared asset is tinted per stage.
