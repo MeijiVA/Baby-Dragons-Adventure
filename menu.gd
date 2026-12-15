@@ -5,6 +5,7 @@ const ACTION_LABELS := [
 	["move_right", "Move Right"],
 	["jump", "Jump (Hold Higher)"],
 	["drop_down", "Drop Through"],
+	["crouch", "Crouch"],
 	["run", "Run (Boots)"],
 	["shoot", "Fire Milk"],
 	["dash", "Dash"],

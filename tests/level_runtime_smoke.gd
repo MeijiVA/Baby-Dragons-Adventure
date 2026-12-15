@@ -48,6 +48,54 @@ func _start() -> void:
 				await get_tree().physics_frame
 			Input.action_release("jump")
 			assert(gameplay_scene.player.velocity.y < 0.0)
+			for _frame in range(8):
+				await get_tree().physics_frame
+			Input.action_press("jump")
+			await get_tree().physics_frame
+			assert(not gameplay_scene.player.double_jump_available)
+			assert(gameplay_scene.player.velocity.y < 0.0)
+			Input.action_release("jump")
+			for _frame in range(100):
+				await get_tree().physics_frame
+			assert(gameplay_scene.player.is_on_floor())
+
+			Input.action_press("crouch")
+			await get_tree().physics_frame
+			assert(gameplay_scene.player.is_crouching)
+			var player_shape := (
+				gameplay_scene.player.get_node("CollisionShape2D")
+				as CollisionShape2D
+			)
+			assert(
+				(player_shape.shape as CapsuleShape2D).height < 62.0
+			)
+			Input.action_release("crouch")
+			await get_tree().physics_frame
+			assert(not gameplay_scene.player.is_crouching)
+
+			Input.action_press("jump")
+			for _frame in range(40):
+				await get_tree().physics_frame
+			assert(gameplay_scene.player.is_gliding)
+			assert(gameplay_scene.player.velocity.y <= 145.0)
+			Input.action_release("jump")
+			for _frame in range(100):
+				await get_tree().physics_frame
+			Input.action_press("jump")
+			assert(gameplay_scene.player.get_attack_direction() == Vector2.UP)
+			gameplay_scene.player._set_melee_hitbox(Vector2.UP)
+			assert(gameplay_scene.player._melee_shape.size.y > gameplay_scene.player._melee_shape.size.x)
+			Input.action_release("jump")
+			Input.action_press("drop_down")
+			assert(gameplay_scene.player.get_attack_direction() == Vector2.DOWN)
+			gameplay_scene.player._set_melee_hitbox(Vector2.DOWN)
+			assert(gameplay_scene.player._melee_shape.size.y > gameplay_scene.player._melee_shape.size.x)
+			Input.action_release("drop_down")
+			gameplay_scene.player.is_ledge_grabbing = true
+			gameplay_scene.player._perform_wall_jump(Vector2.LEFT)
+			assert(not gameplay_scene.player.is_ledge_grabbing)
+			assert(gameplay_scene.player.velocity.x < 0.0)
+			assert(gameplay_scene.player.velocity.y < 0.0)
 		if gameplay_scene.level_data.has_boss:
 			var boss_found := false
 			for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -58,5 +106,5 @@ func _start() -> void:
 			assert(get_tree().get_nodes_in_group("boss_arena_platforms").size() == 2)
 		gameplay_scene.free()
 		await get_tree().process_frame
-	print("All six level runtime smoke tests passed.")
+	print("All six level and player movement smoke tests passed.")
 	get_tree().quit()

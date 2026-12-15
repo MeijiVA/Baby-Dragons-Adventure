@@ -7,7 +7,18 @@ const SPEED := 180.0
 const GROUND_ACCELERATION := 1150.0
 const GROUND_FRICTION := 1500.0
 const JUMP_VELOCITY := -650.0
+const DOUBLE_JUMP_VELOCITY := -560.0
 const GRAVITY := 1250.0
+const GLIDE_GRAVITY_SCALE := 0.24
+const GLIDE_FALL_SPEED := 145.0
+const WALL_SLIDE_SPEED := 112.0
+const WALL_JUMP_HORIZONTAL_SPEED := 380.0
+const WALL_JUMP_VERTICAL_SPEED := -590.0
+const LEDGE_PROBE_DISTANCE := 42.0
+const STANDING_CAPSULE_HEIGHT := 62.0
+const CROUCHING_CAPSULE_HEIGHT := 42.0
+const STANDING_COLLISION_POSITION := Vector2(0.0, -64.0)
+const CROUCHING_COLLISION_POSITION := Vector2(0.0, -44.0)
 const SHOT := preload("res://milk_shot.tscn")
 const ANIMATION_TEXTURE: Texture2D = preload("res://assets/characters/baby_dragon_all_animations.png")
 const ANIMATION_FRAME_WIDTH := 256
@@ -56,6 +67,17 @@ var dash_start_velocity := 0.0
 var dash_duration := DASH_DURATION
 var _base_sprite_scale := Vector2.ONE
 var _animation_frames: Dictionary = {}
+var double_jump_available := false
+var is_gliding := false
+var is_crouching := false
+var is_ledge_grabbing := false
+var _ledge_wall_normal := Vector2.ZERO
+var _collision_shape: CollisionShape2D
+var _standing_capsule: CapsuleShape2D
+var _crouching_capsule: CapsuleShape2D
+var _melee_shape: RectangleShape2D
+var _ledge_high_probe: RayCast2D
+var _ledge_low_probe: RayCast2D
 var jump_was_down := false
 var dash_was_down := false
 var drop_down_was_down := false
@@ -84,6 +106,14 @@ func _ready() -> void:
 	_animation_frames["shoot"] = _build_atlas_row(5, 6)
 	_animation_frames["dash"] = _build_atlas_row(6, 6)
 	sprite.region_enabled = false
+	_collision_shape = $CollisionShape2D
+	_standing_capsule = (_collision_shape.shape as CapsuleShape2D).duplicate() as CapsuleShape2D
+	_standing_capsule.height = STANDING_CAPSULE_HEIGHT
+	_crouching_capsule = _standing_capsule.duplicate() as CapsuleShape2D
+	_crouching_capsule.height = CROUCHING_CAPSULE_HEIGHT
+	_collision_shape.shape = _standing_capsule
+	_collision_shape.position = STANDING_COLLISION_POSITION
+	_create_traversal_probes()
 	_create_melee_area()
 	if GameState.has_combat_upgrade(&"dash_boost"):
 		dash_duration = DASH_BOOST_UPGRADE.value
@@ -111,9 +141,10 @@ func _create_melee_area() -> void:
 	melee_area.collision_mask = 2
 	melee_area.monitoring = false
 	var collision := CollisionShape2D.new()
-	var shape := RectangleShape2D.new()
-	shape.size = Vector2(164.0, 118.0)
-	collision.shape = shape
+	_melee_shape = RectangleShape2D.new()
+	_melee_shape.size = Vector2(164.0, 118.0)
+	collision.shape = _melee_shape
+	collision.name = "CollisionShape2D"
 	melee_area.add_child(collision)
 	melee_indicator = Line2D.new()
 	melee_indicator.name = "MeleeIndicator"
@@ -130,6 +161,87 @@ func _create_melee_area() -> void:
 	melee_indicator.z_index = 4
 	melee_area.add_child(melee_indicator)
 	add_child(melee_area)
+
+
+func _create_traversal_probes() -> void:
+	_ledge_high_probe = RayCast2D.new()
+	_ledge_high_probe.name = "LedgeHighProbe"
+	_ledge_high_probe.position = Vector2(0.0, -104.0)
+	_ledge_high_probe.collision_mask = 12
+	_ledge_high_probe.enabled = true
+	add_child(_ledge_high_probe)
+	_ledge_low_probe = RayCast2D.new()
+	_ledge_low_probe.name = "LedgeLowProbe"
+	_ledge_low_probe.position = Vector2(0.0, -48.0)
+	_ledge_low_probe.collision_mask = 12
+	_ledge_low_probe.enabled = true
+	add_child(_ledge_low_probe)
+
+
+func _update_crouching(requested: bool) -> void:
+	if requested and not is_crouching:
+		is_crouching = true
+		_collision_shape.shape = _crouching_capsule
+		_collision_shape.position = CROUCHING_COLLISION_POSITION
+	elif not requested and is_crouching and _can_stand_up():
+		is_crouching = false
+		_collision_shape.shape = _standing_capsule
+		_collision_shape.position = STANDING_COLLISION_POSITION
+
+
+func _can_stand_up() -> bool:
+	var previous_shape: Shape2D = _collision_shape.shape
+	var previous_position := _collision_shape.position
+	_collision_shape.shape = _standing_capsule
+	_collision_shape.position = STANDING_COLLISION_POSITION
+	var query := PhysicsShapeQueryParameters2D.new()
+	query.shape = _standing_capsule
+	query.transform = _collision_shape.global_transform
+	query.collision_mask = collision_mask
+	query.margin = 0.0
+	query.exclude = [get_rid()]
+	var overlaps := get_world_2d().direct_space_state.intersect_shape(query, 1)
+	_collision_shape.shape = previous_shape
+	_collision_shape.position = previous_position
+	return overlaps.is_empty()
+
+
+func _can_grab_ledge(wall_normal: Vector2) -> bool:
+	var toward_wall := -wall_normal.x
+	_ledge_high_probe.target_position = Vector2(toward_wall * LEDGE_PROBE_DISTANCE, 0.0)
+	_ledge_low_probe.target_position = Vector2(toward_wall * LEDGE_PROBE_DISTANCE, 0.0)
+	_ledge_high_probe.force_raycast_update()
+	_ledge_low_probe.force_raycast_update()
+	return _ledge_low_probe.is_colliding() and not _ledge_high_probe.is_colliding()
+
+
+func _perform_wall_jump(wall_normal: Vector2) -> void:
+	if absf(wall_normal.x) < 0.5:
+		return
+	velocity = Vector2(
+		wall_normal.x * WALL_JUMP_HORIZONTAL_SPEED,
+		WALL_JUMP_VERTICAL_SPEED
+	)
+	facing = 1 if wall_normal.x > 0.0 else -1
+	sprite.flip_h = facing < 0
+	is_ledge_grabbing = false
+	_ledge_wall_normal = Vector2.ZERO
+	double_jump_available = false
+	coyote_time = 0.0
+	dash_active = false
+	AudioManager.play_sfx("jump")
+	_spawn_dust(global_position + Vector2(0.0, 46.0))
+
+
+func get_attack_direction() -> Vector2:
+	var aim_up := Input.is_action_pressed("jump")
+	var aim_down := Input.is_action_pressed("drop_down")
+	if aim_up and not aim_down:
+		return Vector2.UP
+	if aim_down and not aim_up:
+		return Vector2.DOWN
+	return Vector2(facing, 0.0)
+
 
 func _physics_process(delta: float) -> void:
 	if GameState.paused:
@@ -167,7 +279,12 @@ func _physics_process(delta: float) -> void:
 	var drop_down_down := Input.is_action_pressed("drop_down")
 	var drop_down_pressed := drop_down_down and not drop_down_was_down
 	drop_down_was_down = drop_down_down
-	if drop_down_pressed and is_on_floor():
+	if (
+		drop_down_pressed
+		and is_on_floor()
+		and not Input.is_action_pressed("shoot")
+		and not Input.is_action_pressed("melee")
+	):
 		collision_mask = 8
 		drop_down_time = 0.45
 		velocity.y = 180.0
@@ -175,24 +292,79 @@ func _physics_process(delta: float) -> void:
 		_update_debug_flight(delta)
 		return
 	var axis := Input.get_axis("move_left", "move_right")
+	var jump_down := Input.is_action_pressed("jump")
+	var jump_pressed := jump_down and not jump_was_down
+	if jump_pressed:
+		jump_buffer_time = 0.14
+	else:
+		jump_buffer_time = maxf(0.0, jump_buffer_time - delta)
+	var crouch_requested := (
+		Input.is_action_pressed("crouch")
+		and is_on_floor()
+		and not dash_active
+	)
+	_update_crouching(crouch_requested)
+	if is_on_floor():
+		coyote_time = 0.12
+		double_jump_available = true
+	else:
+		coyote_time = maxf(0.0, coyote_time - delta)
+
+	var wall_jump_requested := false
+	var wall_jump_normal := _ledge_wall_normal
+	var wall_slide_active := false
+	if is_ledge_grabbing:
+		if jump_buffer_time > 0.0 and not is_crouching:
+			wall_jump_requested = true
+		elif axis * _ledge_wall_normal.x > 0.05:
+			is_ledge_grabbing = false
+	elif (
+		not is_on_floor()
+		and is_on_wall()
+		and not is_crouching
+		and not dash_active
+	):
+		var wall_normal := get_wall_normal()
+		if axis * wall_normal.x < -0.05:
+			wall_jump_normal = wall_normal
+			if jump_buffer_time > 0.0:
+				wall_jump_requested = true
+			elif velocity.y > 0.0:
+				if _can_grab_ledge(wall_normal):
+					is_ledge_grabbing = true
+					_ledge_wall_normal = wall_normal
+					velocity = Vector2.ZERO
+				else:
+					wall_slide_active = true
+
 	var current_speed := (
 		BOOT_SPEED
 		if GameState.boots_purchased and Input.is_action_pressed("run")
 		else SPEED
 	)
-	if absf(axis) > 0.05 and not dash_active:
+	if is_crouching:
+		current_speed *= 0.42
+	if absf(axis) > 0.05 and not dash_active and not is_ledge_grabbing:
 		facing = 1 if axis > 0 else -1
 		sprite.flip_h = facing < 0
 	var dash_down := Input.is_action_pressed("dash")
 	var dash_pressed := dash_down and not dash_was_down
 	dash_was_down = dash_down
-	if dash_pressed and not dash_active and dash_cooldown <= 0.0:
+	if (
+		dash_pressed
+		and not dash_active
+		and not is_crouching
+		and not is_ledge_grabbing
+		and dash_cooldown <= 0.0
+	):
 		dash_direction = facing
 		dash_start_velocity = velocity.x
 		dash_clock = 0.0
 		dash_cooldown = DASH_COOLDOWN
 		dash_active = true
-	if dash_active:
+	if is_ledge_grabbing and not wall_jump_requested:
+		velocity = Vector2.ZERO
+	elif dash_active:
 		dash_clock += delta
 		if dash_clock >= dash_duration:
 			dash_active = false
@@ -213,25 +385,44 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, GROUND_FRICTION * 0.35 * delta)
 	else:
 		velocity.x = move_toward(velocity.x, axis * current_speed, GROUND_ACCELERATION * delta) if absf(axis) > 0.05 else move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
-	if not is_on_floor():
-		velocity.y += GRAVITY * delta
-	var jump_down := Input.is_action_pressed("jump")
-	if jump_down and not jump_was_down:
-		jump_buffer_time = 0.14
-	else:
-		jump_buffer_time = maxf(0.0, jump_buffer_time - delta)
-	if is_on_floor():
-		coyote_time = 0.12
-	else:
-		coyote_time = maxf(0.0, coyote_time - delta)
-	if jump_buffer_time > 0.0 and coyote_time > 0.0:
-		velocity.y = BOOT_JUMP_VELOCITY if GameState.boots_purchased else JUMP_VELOCITY
+	is_gliding = (
+		not is_ledge_grabbing
+		and not dash_active
+		and not is_crouching
+		and jump_down
+		and velocity.y > 0.0
+	)
+	if not is_on_floor() and not is_ledge_grabbing:
+		velocity.y += GRAVITY * (GLIDE_GRAVITY_SCALE if is_gliding else 1.0) * delta
+		if is_gliding:
+			velocity.y = minf(velocity.y, GLIDE_FALL_SPEED)
+		if wall_slide_active:
+			velocity.y = minf(velocity.y, WALL_SLIDE_SPEED)
+
+	if wall_jump_requested:
+		_perform_wall_jump(wall_jump_normal)
 		jump_buffer_time = 0.0
-		coyote_time = 0.0
-		AudioManager.play_sfx("jump")
-		_spawn_dust(global_position + Vector2(0.0, 46.0))
+		is_gliding = false
+	elif jump_buffer_time > 0.0 and not is_crouching:
+		if coyote_time > 0.0:
+			velocity.y = BOOT_JUMP_VELOCITY if GameState.boots_purchased else JUMP_VELOCITY
+			jump_buffer_time = 0.0
+			coyote_time = 0.0
+			double_jump_available = true
+			is_ledge_grabbing = false
+			is_gliding = false
+			AudioManager.play_sfx("jump")
+			_spawn_dust(global_position + Vector2(0.0, 46.0))
+		elif double_jump_available and not is_on_floor():
+			velocity.y = DOUBLE_JUMP_VELOCITY
+			jump_buffer_time = 0.0
+			double_jump_available = false
+			is_ledge_grabbing = false
+			is_gliding = false
+			AudioManager.play_sfx("jump")
+			_spawn_dust(global_position + Vector2(0.0, 46.0))
 	if not jump_down and jump_was_down and velocity.y < 0.0:
-		# Releasing Z during ascent produces a controllable short hop.
+		# Releasing jump during ascent produces a controllable short hop.
 		velocity.y *= 0.5
 	jump_was_down = jump_down
 	var melee_down := Input.is_action_pressed("melee")
@@ -247,13 +438,13 @@ func _physics_process(delta: float) -> void:
 		and not GameState.has_combat_upgrade(&"charged_melee")
 		and melee_cooldown <= 0.0
 	):
-		perform_melee(false)
+		perform_melee(false, get_attack_direction())
 	elif (
 		melee_released
 		and GameState.has_combat_upgrade(&"charged_melee")
 		and melee_cooldown <= 0.0
 	):
-		perform_melee(melee_charge >= 0.35)
+		perform_melee(melee_charge >= 0.35, get_attack_direction())
 	var previous_x := global_position.x
 	var floor_before_move := is_on_floor()
 	move_and_slide()
@@ -265,30 +456,38 @@ func _physics_process(delta: float) -> void:
 	if global_position.y > 900:
 		hit_by_hazard(Vector2.ZERO, true)
 
-func fire(burst: bool = false) -> void:
+func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 	var milk_cost := 3 if burst else 1
 	if shot_wait > 0 or GameState.milk < milk_cost:
 		return
+	if aim_direction == Vector2.ZERO:
+		aim_direction = get_attack_direction()
 	GameState.milk -= milk_cost
 	shot_wait = 0.42
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
 	if burst or not GameState.has_combat_upgrade(&"multi_shot"):
-		_spawn_milk_projectile(burst, 0.0)
+		_spawn_milk_projectile(burst, aim_direction)
 	else:
-		_spawn_milk_projectile(false, -18.0)
-		_spawn_milk_projectile(false, 0.0)
-		_spawn_milk_projectile(false, 18.0)
+		_spawn_milk_projectile(false, aim_direction, -6.0)
+		_spawn_milk_projectile(false, aim_direction)
+		_spawn_milk_projectile(false, aim_direction, 6.0)
 	shot_charge = 0.0
 	AudioManager.play_sfx("shoot")
 	changed.emit()
 
 
-func _spawn_milk_projectile(burst: bool, vertical_offset: float) -> void:
+func _spawn_milk_projectile(
+	burst: bool,
+	aim_direction: Vector2,
+	spread_degrees: float = 0.0
+) -> void:
+	var projectile_direction := aim_direction.rotated(deg_to_rad(spread_degrees)).normalized()
 	var projectile = SHOT.instantiate()
 	get_tree().current_scene.add_child(projectile)
-	projectile.global_position = global_position + Vector2(48 * facing, -54 + vertical_offset)
-	projectile.direction = facing
+	projectile.global_position = global_position + Vector2(0.0, -54.0) + projectile_direction * 48.0
+	projectile.direction = projectile_direction
+	projectile.rotation = projectile_direction.angle()
 	projectile.burst = burst
 	projectile.damage = 2 if burst else 1
 	projectile.speed = 1200.0 if burst else 640.0
@@ -299,11 +498,16 @@ func apply_combat_upgrade(upgrade: CombatUpgrade) -> void:
 		dash_duration = upgrade.value
 
 
-func perform_melee(charged: bool = false) -> void:
+func perform_melee(
+	charged: bool = false,
+	attack_direction: Vector2 = Vector2.ZERO
+) -> void:
+	if attack_direction == Vector2.ZERO:
+		attack_direction = get_attack_direction()
+	_set_melee_hitbox(attack_direction)
 	melee_cooldown = MELEE_COOLDOWN
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
-	melee_area.position = Vector2(74.0 * facing, -64.0)
 	melee_area.monitoring = true
 	melee_indicator.visible = true
 	await get_tree().physics_frame
@@ -317,6 +521,28 @@ func perform_melee(charged: bool = false) -> void:
 			area.take_hit(2 if boss_tired or charged else 1)
 	melee_area.monitoring = false
 	melee_indicator.visible = false
+
+
+func _set_melee_hitbox(attack_direction: Vector2) -> void:
+	var hitbox_size := Vector2(164.0, 118.0)
+	if absf(attack_direction.y) > 0.5:
+		hitbox_size = Vector2(118.0, 164.0)
+		melee_area.position = Vector2(
+			0.0,
+			-112.0 if attack_direction.y < 0.0 else -4.0
+		)
+	else:
+		melee_area.position = Vector2(74.0 * facing, -64.0)
+	_melee_shape.size = hitbox_size
+	var half_size := hitbox_size * 0.5
+	melee_indicator.points = PackedVector2Array([
+		Vector2(-half_size.x, -half_size.y),
+		Vector2(half_size.x, -half_size.y),
+		Vector2(half_size.x, half_size.y),
+		Vector2(-half_size.x, half_size.y),
+		Vector2(-half_size.x, -half_size.y)
+	])
+
 
 func set_debug_flight(enabled: bool) -> void:
 	if not OS.is_debug_build():
@@ -361,11 +587,15 @@ func bounce_from_enemy() -> void:
 	velocity.y = -420.0
 	jump_buffer_time = 0.0
 	coyote_time = 0.0
+	is_ledge_grabbing = false
+	is_gliding = false
 	AudioManager.play_sfx("stomp")
 
 func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false) -> void:
 	if debug_invulnerable:
 		return
+	is_ledge_grabbing = false
+	is_gliding = false
 	if invulnerable <= 0:
 		_register_damage()
 	if GameState.hearts <= 0:
@@ -385,6 +615,8 @@ func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false
 func _register_damage() -> void:
 	dash_active = false
 	dash_clock = 0.0
+	is_ledge_grabbing = false
+	is_gliding = false
 	GameState.hearts -= 1
 	AudioManager.play_sfx("hurt")
 	invulnerable = GameSettings.hit_invulnerability_duration()
@@ -470,3 +702,8 @@ func update_animation(delta: float) -> void:
 	if animation_state == "jump":
 		animation_scale = 1.1
 	sprite.scale = _base_sprite_scale * animation_scale
+	if is_crouching:
+		sprite.scale.y *= 0.72
+		sprite.position.y = 18.0
+	else:
+		sprite.position.y = 0.0

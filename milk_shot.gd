@@ -4,7 +4,7 @@ extends Area2D
 @export_range(0.5, 10.0, 0.1) var max_lifetime := 0.75
 @export var burst := false
 @export var damage := 1
-var direction := 1
+var direction := Vector2.RIGHT
 var age := 0.0
 var hit_count := 0
 var hit_limit := 1
@@ -62,7 +62,7 @@ func _physics_process(delta: float) -> void:
 	if age >= max_lifetime:
 		queue_free()
 		return
-	position.x += speed * direction * delta
+	position += direction * speed * delta
 	if _is_outside_camera_view():
 		queue_free()
 

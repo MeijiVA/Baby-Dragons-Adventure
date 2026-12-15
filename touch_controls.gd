@@ -21,6 +21,7 @@ func _ready() -> void:
 	_create_action_button("interact", "E", Vector2(right - 144.0, bottom - button_size - 12.0))
 	_create_action_button("drop_down", "Down", Vector2(right - 252.0, bottom - button_size * 2.0 - 24.0))
 	_create_action_button("melee", "Hit", Vector2(right - 144.0, bottom - button_size * 2.0 - 24.0))
+	_create_action_button("crouch", "Duck", Vector2(right, bottom - button_size * 2.0 - 24.0))
 	_create_pause_button(Vector2(right, 24.0))
 
 

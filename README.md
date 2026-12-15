@@ -8,21 +8,22 @@ Open this folder in Godot 4 and select project.godot, then press F6/F5. Use the 
 
 ## Tests
 
-Run the resource and progression checks with `godot --headless --path . --script res://tests/test_level_resources.gd` and `godot --headless --path . --script res://tests/test_content_progression.gd`. Run the six-level scene smoke test with `godot --headless --path . res://tests/level_runtime_smoke.tscn`.
+Run the resource and progression checks with `godot --headless --path . --script res://tests/test_level_resources.gd` and `godot --headless --path . --script res://tests/test_content_progression.gd`. Run the six-level and player-movement smoke test with `godot --headless --path . res://tests/level_runtime_smoke.tscn`.
 
 ## Controls
 
 - Left / Right arrows: move (defaults)
-- Down: drop through a one-way boss-arena platform (default)
-- Up / Space: jump; hold longer for a higher jump (default)
+- Down: drop through a one-way boss-arena platform; aim down while attacking
+- Up / Space: jump; hold while falling to glide, tap again in midair to double-jump, and aim up while attacking
+- S: crouch; hold Left / Right at a wall to slide or grab a ledge, press jump to wall-jump (default)
 - Left Shift: run when Wind Boots are owned (default)
 - X: fire milk; hold and release for a piercing two-damage Milk Laser (default)
 - Z: melee attack (default)
 - C: dash (default; direction locks at activation)
 - E: interact with Ate MJ or release Daddy Dragon (default)
 - Escape: pause (default)
-- Gamepad: left stick to move; A jump; D-pad Down drop-through; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
-- Android/touch screens: on-screen movement, jump, milk, dash, interact, and pause controls appear automatically.
+- Gamepad: left stick to move; A jump/glide/double-jump; left stick click crouch; D-pad Down drop-through/aim down; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
+- Android/touch screens: on-screen movement, jump/glide, crouch, milk, dash, interact, and pause controls appear automatically.
 - Main menu > Controls: rebind keyboard and gamepad actions; Backspace cancels a capture and Reset Defaults restores the defaults.
 
 ## Implemented
@@ -32,7 +33,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Two replayable bonus stages, Skyway Challenge and Crystal Caverns Challenge, unlock after Daddy Dragon is rescued. Use Main Menu > Level Select to replay unlocked stages.
 - Compact side-scrolling routes with continuous flat ground, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
 - Documented encounter outcomes: Natnat runs away crying after his five spiders are defeated; Dion runs home crying after his ten larger spiders are defeated.
-- Player movement, jumping, directional milk projectiles, and idle, walk, jump, and hurt sprite-sheet frames.
+- Player movement includes buffered/coyote jumps, a midair double-jump, hold-to-glide, wall slide/jump, ledge grabs, and crouching. Milk and melee attacks aim horizontally or vertically.
 - Persisted, rebindable keyboard and gamepad controls for movement, jump, milk, dash, interaction, and pause.
 - Persistent Continue/Start selection, with level, milk, and coin progress saved across sessions.
 - Settings menu for master volume, fullscreen, and touch-button size.
