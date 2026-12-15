@@ -12,6 +12,8 @@ var _music_enabled := false
 
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	_player = AudioStreamPlayer.new()
 	var stream := AudioStreamGenerator.new()
 	stream.mix_rate = MIX_RATE
@@ -20,6 +22,15 @@ func _ready() -> void:
 	add_child(_player)
 	_player.play()
 	_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_player):
+		_player.stop()
+		_player.stream = null
+		_player.free()
+	_playback = null
+	_player = null
 
 
 func _process(delta: float) -> void:
@@ -74,6 +85,8 @@ func play_tone(
 	wave: int,
 	end_frequency: float = -1.0
 ) -> void:
+	if _playback == null:
+		return
 	if end_frequency < 0.0:
 		end_frequency = frequency
 	_tones.append({

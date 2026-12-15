@@ -5,7 +5,7 @@ const LEVEL_CATALOG := preload("res://level_catalog.gd")
 const ACTION_LABELS := [
 	["move_left", "Move Left"],
 	["move_right", "Move Right"],
-	["jump", "Jump (Hold Higher)"],
+	["jump", "Jump / Glide (Hold)"],
 	["drop_down", "Drop Through"],
 	["crouch", "Crouch"],
 	["run", "Run (Boots)"],

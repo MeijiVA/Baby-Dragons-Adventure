@@ -4,6 +4,8 @@ extends SceneTree
 func _init() -> void:
 	var game_state_script := load("res://game_state.gd") as Script
 	var state = game_state_script.new()
+	assert(not state.wing_boost_purchased)
+	assert(not state.wall_grips_purchased)
 	assert(state.can_access_level(1))
 	assert(not state.can_access_level(2))
 	state.highest_level_unlocked = 3
@@ -24,6 +26,17 @@ func _init() -> void:
 	assert(state.buy_heart_container())
 	assert(state.max_hearts == 5)
 	assert(not state.buy_heart_container())
+
+	state.coins = 10
+	assert(state.buy_wing_boost())
+	assert(state.wing_boost_purchased)
+	assert(state.coins == 0)
+	assert(not state.buy_wing_boost())
+	state.coins = 12
+	assert(state.buy_wall_grips())
+	assert(state.wall_grips_purchased)
+	assert(state.coins == 0)
+	assert(not state.buy_wall_grips())
 
 	state.milk = 28
 	state.begin_level_stats(2, true)

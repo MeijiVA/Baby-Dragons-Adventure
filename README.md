@@ -14,16 +14,17 @@ Run the resource and progression checks with `godot --headless --path . --script
 
 - Left / Right arrows: move (defaults)
 - Down: drop through a one-way boss-arena platform; aim down while attacking
-- Up / Space: jump; hold while falling to glide, tap again in midair to double-jump, and aim up while attacking
-- S: crouch; hold Left / Right at a wall to slide or grab a ledge, press jump to wall-jump (default)
+- Space: jump; hold for a higher jump, and hold while falling to glide after buying Wing Boost
+- Wind Boots unlock one midair double-jump; Up Arrow is not a jump key (hold Jump to aim up while attacking)
+- Hold Left / Right toward a solid wall to cling and wall-jump after buying Wall Grips; S: crouch
 - Left Shift: run when Wind Boots are owned (default)
 - X: fire milk; hold and release for a piercing two-damage Milk Laser (default)
 - Z: melee attack (default)
 - C: dash (default; direction locks at activation)
 - E: interact with Ate MJ or release Daddy Dragon (default)
 - Escape: pause (default)
-- Gamepad: left stick to move; A jump/glide/double-jump; left stick click crouch; D-pad Down drop-through/aim down; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
-- Android/touch screens: on-screen movement, jump/glide, crouch, milk, dash, interact, and pause controls appear automatically.
+- Gamepad: left stick to move/grab walls; A jump (hold while falling to glide with Wing Boost; Wind Boots unlock one midair jump); left stick click crouch; D-pad Down drop-through/aim down; X milk; B melee; right shoulder dash; left shoulder run; Y interact; Start pause. Rebind either keyboard or gamepad inputs from Main Menu > Controls.
+- Android/touch screens: hold Jump/Glide while falling to glide with Wing Boost; press a movement button toward a wall to cling with Wall Grips. No extra buttons are needed.
 - Main menu > Controls: rebind keyboard and gamepad actions; Backspace cancels a capture and Reset Defaults restores the defaults.
 
 ## Implemented
@@ -33,7 +34,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Two replayable bonus stages, Skyway Challenge and Crystal Caverns Challenge, unlock after Daddy Dragon is rescued. Use Main Menu > Level Select to replay unlocked stages.
 - Compact side-scrolling routes with continuous flat ground, low obstacles, optional raised paths, coin trails, environmental hazards, checkpoint markers, and area signs.
 - Documented encounter outcomes: Natnat runs away crying after his five spiders are defeated; Dion runs home crying after his ten larger spiders are defeated.
-- Player movement includes buffered/coyote jumps, a midair double-jump, hold-to-glide, wall slide/jump, ledge grabs, and crouching. Milk and melee attacks aim horizontally or vertically.
+- Player movement includes buffered/coyote jumps, Wind Boots' midair double-jump, Wing Boost's hold-to-glide, Wall Grips' wall cling/jump, wall sliding, ledge grabs, and crouching. Milk and melee attacks aim horizontally or vertically.
 - Melee hitboxes stay active briefly while hitting each target only once per swing. Level retries restore the milk amount held on entry to that level.
 - Persisted, rebindable keyboard and gamepad controls for movement, jump, milk, dash, interaction, and pause.
 - Persistent Continue/Start selection, with level, milk, and coin progress saved across sessions.
@@ -43,7 +44,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Procedural jump, shot, coin, stomp, damage, defeat, checkpoint, shop, and level audio without external audio files.
 - Debug builds provide F1 tools for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload. These controls are unavailable in release builds.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
-- Spider skills use visible windup/recoil poses; ambushers leap offscreen, wait above the route, then drop onto their marked target.
+- Spider skills use visible windup/recoil poses and red path sweeps that show ambush landing points and charger lanes; ambushers leap offscreen, wait above the route, then drop onto their marked target.
 - Level data is stored in reusable `LevelData` resources for route length, terrain, authored set-piece layouts, exact hazard and cache placements, spawns, biome art, backgrounds, NPCs, shops, bosses, arena platforms, and stage transitions.
 - Level hazards support stationary, moving, and timed types. Stages include a flying sentry archetype alongside the existing web-shooting armored spider.
 - Every level has one persistent secret Dragon Scale and an optional objective; earlier coin objectives remain optional and never block the main route.
@@ -54,6 +55,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Fifty shots per bottle; milk and hearts are separate.
 - Collectible coins and an Ate MJ shop prompt where a two-coin purchase refills the bottle to 50 shots.
 - Ate MJ also sells Wind Boots for 8 Dragon Coins. Boots increase sprint speed and jump height.
+- Ate MJ sells Wing Boost for 10 Dragon Coins (hold Jump while falling to glide) and Wall Grips for 12 Dragon Coins (cling to solid walls and wall-jump). Each movement upgrade is a one-time purchase.
 - Per-level results show elapsed time, coins collected, and deaths; the story ending includes a campaign summary and credits screen.
 - Area scenery includes a slower-moving parallax layer. Camera smoothing, boss-arena locking, and screen shake remain available; screen shake has its own setting.
 - Settings include Story/Adventure/Challenge difficulty, Assist Mode, reduced flash, screen shake, and Protanopia/Deuteranopia/Tritanopia display filters.

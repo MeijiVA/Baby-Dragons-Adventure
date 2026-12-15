@@ -11,9 +11,14 @@ const DOUBLE_JUMP_VELOCITY := -560.0
 const GRAVITY := 1250.0
 const GLIDE_GRAVITY_SCALE := 0.24
 const GLIDE_FALL_SPEED := 145.0
+const GLIDE_HORIZONTAL_SPEED := 210.0
+const GLIDE_HORIZONTAL_ACCELERATION := 720.0
+const GLIDE_SPRITE_SCALE := Vector2(1.14, 0.94)
 const WALL_SLIDE_SPEED := 112.0
+const WALL_GRAB_SLIDE_SPEED := 52.0
 const WALL_JUMP_HORIZONTAL_SPEED := 380.0
 const WALL_JUMP_VERTICAL_SPEED := -590.0
+const WALL_GRAB_LOCKOUT := 0.24
 const LEDGE_PROBE_DISTANCE := 42.0
 const STANDING_CAPSULE_HEIGHT := 62.0
 const CROUCHING_CAPSULE_HEIGHT := 42.0
@@ -70,6 +75,9 @@ var _base_sprite_scale := Vector2.ONE
 var _animation_frames: Dictionary = {}
 var double_jump_available := false
 var is_gliding := false
+var is_wall_grabbing := false
+var wall_grab_lockout := 0.0
+var _wall_grab_normal := Vector2.ZERO
 var is_crouching := false
 var is_ledge_grabbing := false
 var _ledge_wall_normal := Vector2.ZERO
@@ -229,12 +237,65 @@ func _perform_wall_jump(wall_normal: Vector2) -> void:
 	facing = 1 if wall_normal.x > 0.0 else -1
 	sprite.flip_h = facing < 0
 	is_ledge_grabbing = false
+	is_wall_grabbing = false
 	_ledge_wall_normal = Vector2.ZERO
-	double_jump_available = false
+	_wall_grab_normal = Vector2.ZERO
+	wall_grab_lockout = WALL_GRAB_LOCKOUT
+	double_jump_available = GameState.boots_purchased
 	coyote_time = 0.0
 	dash_active = false
 	AudioManager.play_sfx("jump")
 	_spawn_dust(global_position + Vector2(0.0, 46.0))
+
+
+func _get_grabbable_wall_normal() -> Vector2:
+	for index in range(get_slide_collision_count()):
+		var collision := get_slide_collision(index)
+		var collider := collision.get_collider() as Node
+		var normal := collision.get_normal()
+		if (
+			is_instance_valid(collider)
+			and collider.is_in_group("wall_grabbable")
+			and absf(normal.x) >= 0.5
+		):
+			return normal
+	return Vector2.ZERO
+
+
+func _can_enter_wall_grab(wall_normal: Vector2, axis: float) -> bool:
+	return (
+		GameState.wall_grips_purchased
+		and wall_grab_lockout <= 0.0
+		and absf(wall_normal.x) >= 0.5
+		and axis * wall_normal.x < -0.05
+	)
+
+
+func _begin_wall_grab(wall_normal: Vector2) -> void:
+	is_wall_grabbing = true
+	_wall_grab_normal = wall_normal
+	double_jump_available = GameState.boots_purchased
+	facing = 1 if wall_normal.x < 0.0 else -1
+	sprite.flip_h = facing < 0
+	velocity.x = 0.0
+	velocity.y = WALL_GRAB_SLIDE_SPEED
+
+
+func _can_double_jump() -> bool:
+	return GameState.boots_purchased and double_jump_available and not is_on_floor()
+
+
+func _can_glide(jump_held: bool) -> bool:
+	return (
+		GameState.wing_boost_purchased
+		and jump_held
+		and not is_on_floor()
+		and not is_ledge_grabbing
+		and not is_wall_grabbing
+		and not dash_active
+		and not is_crouching
+		and velocity.y > 0.0
+	)
 
 
 func get_attack_direction() -> Vector2:
@@ -253,6 +314,7 @@ func _physics_process(delta: float) -> void:
 	invulnerable = maxf(0.0, invulnerable - delta)
 	hurt_flash = maxf(0.0, hurt_flash - delta)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	wall_grab_lockout = maxf(0.0, wall_grab_lockout - delta)
 	melee_cooldown = maxf(0.0, melee_cooldown - delta)
 	knockback_time = maxf(0.0, knockback_time - delta)
 	drop_down_time = maxf(0.0, drop_down_time - delta)
@@ -310,14 +372,24 @@ func _physics_process(delta: float) -> void:
 	_update_crouching(crouch_requested)
 	if is_on_floor():
 		coyote_time = 0.12
-		double_jump_available = true
+		double_jump_available = GameState.boots_purchased
 	else:
 		coyote_time = maxf(0.0, coyote_time - delta)
 
 	var wall_jump_requested := false
 	var wall_jump_normal := _ledge_wall_normal
 	var wall_slide_active := false
-	if is_ledge_grabbing:
+	if is_wall_grabbing:
+		if jump_buffer_time > 0.0:
+			wall_jump_requested = true
+			wall_jump_normal = _wall_grab_normal
+		elif (
+			_get_grabbable_wall_normal() == Vector2.ZERO
+			or not _can_enter_wall_grab(_wall_grab_normal, axis)
+		):
+			is_wall_grabbing = false
+			_wall_grab_normal = Vector2.ZERO
+	elif is_ledge_grabbing:
 		if jump_buffer_time > 0.0 and not is_crouching:
 			wall_jump_requested = true
 		elif axis * _ledge_wall_normal.x > 0.05:
@@ -329,7 +401,14 @@ func _physics_process(delta: float) -> void:
 		and not dash_active
 	):
 		var wall_normal := get_wall_normal()
-		if axis * wall_normal.x < -0.05:
+		var grabbable_wall_normal := _get_grabbable_wall_normal()
+		if (
+			GameState.wall_grips_purchased
+			and grabbable_wall_normal != Vector2.ZERO
+			and _can_enter_wall_grab(grabbable_wall_normal, axis)
+		):
+			_begin_wall_grab(grabbable_wall_normal)
+		elif axis * wall_normal.x < -0.05:
 			wall_jump_normal = wall_normal
 			if jump_buffer_time > 0.0:
 				wall_jump_requested = true
@@ -354,6 +433,13 @@ func _physics_process(delta: float) -> void:
 	var dash_down := Input.is_action_pressed("dash")
 	var dash_pressed := dash_down and not dash_was_down
 	dash_was_down = dash_down
+	var wall_dash_direction := 0
+	if dash_pressed and is_wall_grabbing:
+		wall_dash_direction = int(signf(_wall_grab_normal.x))
+		is_wall_grabbing = false
+		_wall_grab_normal = Vector2.ZERO
+		wall_grab_lockout = WALL_GRAB_LOCKOUT
+		wall_jump_requested = false
 	if (
 		dash_pressed
 		and not dash_active
@@ -361,12 +447,14 @@ func _physics_process(delta: float) -> void:
 		and not is_ledge_grabbing
 		and dash_cooldown <= 0.0
 	):
-		dash_direction = facing
+		dash_direction = wall_dash_direction if wall_dash_direction != 0 else facing
 		dash_start_velocity = velocity.x
 		dash_clock = 0.0
 		dash_cooldown = DASH_COOLDOWN
 		dash_active = true
-	if is_ledge_grabbing and not wall_jump_requested:
+	if is_wall_grabbing and not wall_jump_requested:
+		velocity.x = 0.0
+	elif is_ledge_grabbing and not wall_jump_requested:
 		velocity = Vector2.ZERO
 	elif dash_active:
 		dash_clock += delta
@@ -388,15 +476,18 @@ func _physics_process(delta: float) -> void:
 	elif knockback_time > 0.0:
 		velocity.x = move_toward(velocity.x, 0.0, GROUND_FRICTION * 0.35 * delta)
 	else:
-		velocity.x = move_toward(velocity.x, axis * current_speed, GROUND_ACCELERATION * delta) if absf(axis) > 0.05 else move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
-	is_gliding = (
-		not is_ledge_grabbing
-		and not dash_active
-		and not is_crouching
-		and jump_down
-		and velocity.y > 0.0
-	)
-	if not is_on_floor() and not is_ledge_grabbing:
+		var horizontal_target := axis * current_speed
+		var horizontal_acceleration := GROUND_ACCELERATION
+		if _can_glide(jump_down):
+			horizontal_target = axis * GLIDE_HORIZONTAL_SPEED
+			horizontal_acceleration = GLIDE_HORIZONTAL_ACCELERATION
+		velocity.x = (
+			move_toward(velocity.x, horizontal_target, horizontal_acceleration * delta)
+			if absf(axis) > 0.05
+			else move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
+		)
+	is_gliding = _can_glide(jump_down)
+	if not is_on_floor() and not is_ledge_grabbing and not is_wall_grabbing:
 		velocity.y += GRAVITY * (GLIDE_GRAVITY_SCALE if is_gliding else 1.0) * delta
 		if is_gliding:
 			velocity.y = minf(velocity.y, GLIDE_FALL_SPEED)
@@ -412,12 +503,12 @@ func _physics_process(delta: float) -> void:
 			velocity.y = BOOT_JUMP_VELOCITY if GameState.boots_purchased else JUMP_VELOCITY
 			jump_buffer_time = 0.0
 			coyote_time = 0.0
-			double_jump_available = true
+			double_jump_available = GameState.boots_purchased
 			is_ledge_grabbing = false
 			is_gliding = false
 			AudioManager.play_sfx("jump")
 			_spawn_dust(global_position + Vector2(0.0, 46.0))
-		elif double_jump_available and not is_on_floor():
+		elif _can_double_jump():
 			velocity.y = DOUBLE_JUMP_VELOCITY
 			jump_buffer_time = 0.0
 			double_jump_available = false
@@ -567,6 +658,9 @@ func set_debug_flight(enabled: bool) -> void:
 		debug_flight = false
 		return
 	debug_flight = enabled
+	is_wall_grabbing = false
+	_wall_grab_normal = Vector2.ZERO
+	is_gliding = false
 	collision_layer = 0 if enabled else 1
 	collision_mask = 0 if enabled else NORMAL_COLLISION_MASK
 	velocity = Vector2.ZERO
@@ -606,6 +700,8 @@ func bounce_from_enemy() -> void:
 	jump_buffer_time = 0.0
 	coyote_time = 0.0
 	is_ledge_grabbing = false
+	is_wall_grabbing = false
+	_wall_grab_normal = Vector2.ZERO
 	is_gliding = false
 	AudioManager.play_sfx("stomp")
 
@@ -613,6 +709,8 @@ func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false
 	if debug_invulnerable:
 		return
 	is_ledge_grabbing = false
+	is_wall_grabbing = false
+	_wall_grab_normal = Vector2.ZERO
 	is_gliding = false
 	if invulnerable <= 0:
 		_register_damage()
@@ -629,11 +727,17 @@ func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false
 	velocity = Vector2.ZERO
 	dash_active = false
 	dash_clock = 0.0
+	double_jump_available = GameState.boots_purchased
+	jump_buffer_time = 0.0
+	coyote_time = 0.0
+	wall_grab_lockout = 0.0
 
 func _register_damage() -> void:
 	dash_active = false
 	dash_clock = 0.0
 	is_ledge_grabbing = false
+	is_wall_grabbing = false
+	_wall_grab_normal = Vector2.ZERO
 	is_gliding = false
 	GameState.hearts -= 1
 	AudioManager.play_sfx("hurt")
@@ -665,6 +769,8 @@ func update_animation(delta: float) -> void:
 		next_state = "dash"
 	elif shoot_animation_active:
 		next_state = "shoot"
+	elif is_wall_grabbing:
+		next_state = "hurt"
 	elif not is_on_floor():
 		next_state = "jump"
 	elif absf(velocity.x) > 10:
@@ -719,7 +825,11 @@ func update_animation(delta: float) -> void:
 		animation_scale = DASH_SPRITE_SCALE
 	if animation_state == "jump":
 		animation_scale = 1.1
-	sprite.scale = _base_sprite_scale * animation_scale
+	sprite.scale = (
+		_base_sprite_scale * GLIDE_SPRITE_SCALE
+		if is_gliding
+		else _base_sprite_scale * animation_scale
+	)
 	if is_crouching:
 		sprite.scale.y *= 0.72
 		sprite.position.y = 18.0

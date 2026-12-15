@@ -3,11 +3,11 @@ extends Node
 const SETTINGS_PATH := "user://input_settings.cfg"
 const BINDINGS_SECTION := "bindings"
 const LAYOUT_SECTION := "layout"
-const CONTROL_LAYOUT_VERSION := 5
+const CONTROL_LAYOUT_VERSION := 6
 const DEFAULT_BINDINGS := {
 	"move_left": KEY_LEFT,
 	"move_right": KEY_RIGHT,
-	"jump": KEY_UP,
+	"jump": KEY_SPACE,
 	"drop_down": KEY_DOWN,
 	"crouch": KEY_S,
 	"shoot": KEY_X,
@@ -48,8 +48,8 @@ func _ready() -> void:
 		_apply_all_bindings()
 		return
 	var saved_version := int(_config.get_value(LAYOUT_SECTION, "version", 0))
-	if saved_version < 3 or saved_version > CONTROL_LAYOUT_VERSION:
-		push_warning("Saved input bindings used an unsupported layout; restoring defaults.")
+	if saved_version != CONTROL_LAYOUT_VERSION:
+		push_warning("Saved input bindings use an outdated layout; restoring defaults.")
 		reset_bindings()
 		return
 	for action in DEFAULT_BINDINGS:
@@ -223,7 +223,11 @@ func _apply_binding(action: String) -> void:
 	for event in InputMap.action_get_events(action):
 		if event is InputEventKey:
 			var key_event := event as InputEventKey
-			if action == "jump" and key_event.physical_keycode == KEY_SPACE:
+			if (
+				action == "jump"
+				and int(_bindings[action]) != KEY_SPACE
+				and key_event.physical_keycode == KEY_SPACE
+			):
 				preserved_events.append(event)
 		elif not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 			preserved_events.append(event)

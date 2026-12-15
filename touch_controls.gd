@@ -14,7 +14,7 @@ func _ready() -> void:
 	var right := visible_rect.position.x + visible_rect.size.x - button_size - 24.0
 	_create_action_button("move_left", "←", Vector2(left, bottom))
 	_create_action_button("move_right", "→", Vector2(left + button_size + 12.0, bottom))
-	_create_action_button("jump", "Jump", Vector2(right - 252.0, bottom))
+	_create_action_button("jump", "Jump\nGlide", Vector2(right - 252.0, bottom))
 	_create_action_button("run", "Run", Vector2(right - 252.0, bottom - button_size - 12.0))
 	_create_action_button("shoot", "Milk", Vector2(right - 144.0, bottom))
 	_create_action_button("dash", "Dash", Vector2(right, bottom))

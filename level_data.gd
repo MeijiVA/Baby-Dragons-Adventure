@@ -21,6 +21,12 @@ class_name LevelData
 @export var bridges: Array[Dictionary] = []
 @export var bridge_enemy_hp := 3
 @export var bridge_enemy_variant := 2
+@export var bridge_ambush_archetypes: Array[String] = [
+	"ambusher",
+	"armored",
+	"charger",
+	"lunger"
+]
 @export var set_pieces: Array[Dictionary] = []
 @export var hazard_positions: Array[float] = []
 @export var hazards: Array[Dictionary] = []

@@ -86,6 +86,7 @@ var stomp_flee_time := 0.0
 var stomp_flee_direction := 1.0
 var ambush_hit_player := false
 var ambush_warning: Node2D
+var charger_warning: Node2D
 var ambush_start_position := Vector2.ZERO
 var ambush_drop_position := Vector2.ZERO
 var ambush_hidden_position := Vector2.ZERO
@@ -156,6 +157,8 @@ func _ready() -> void:
 		_flyer_base_y = global_position.y
 		if _role == SpiderRole.AMBUSHER:
 			_create_ambush_warning()
+		elif _role == SpiderRole.CHARGER:
+			charger_warning = _create_attack_path_warning("ChargerWarning")
 		$Name.text = _spider_name()
 		var spider_scale := Vector2(0.09, 0.09) if hp == 3 else Vector2(0.11, 0.11)
 		if spider_variant > 0:
@@ -496,20 +499,56 @@ func _update_web_attack_animation(delta: float) -> void:
 	$Sprite2D.rotation = _sprite_rest_rotation - direction * recoil * 0.14
 
 
+func _create_attack_path_warning(warning_name: String) -> Node2D:
+	var warning := Node2D.new()
+	warning.name = warning_name
+	warning.visible = false
+	warning.z_index = 2
+	var track := Line2D.new()
+	track.name = "Track"
+	track.width = 14.0
+	track.default_color = Color(1.0, 0.04, 0.03, 0.24)
+	warning.add_child(track)
+	var sweep := Line2D.new()
+	sweep.name = "Sweep"
+	sweep.width = 8.0
+	sweep.default_color = Color(1.0, 0.06, 0.02, 0.9)
+	warning.add_child(sweep)
+	var marker := Polygon2D.new()
+	marker.name = "Marker"
+	marker.polygon = PackedVector2Array([
+		Vector2(-12.0, 0.0),
+		Vector2(0.0, -8.0),
+		Vector2(12.0, 0.0),
+		Vector2(0.0, 8.0)
+	])
+	marker.color = Color(1.0, 0.08, 0.03, 0.95)
+	warning.add_child(marker)
+	get_parent().add_child(warning)
+	return warning
+
+
 func _create_ambush_warning() -> void:
-	ambush_warning = Node2D.new()
-	ambush_warning.name = "AmbushWarning"
-	ambush_warning.visible = false
-	ambush_warning.z_index = 0
+	ambush_warning = _create_attack_path_warning("AmbushWarning")
 	var highlight := Polygon2D.new()
 	var points := PackedVector2Array()
 	for point_index in range(20):
 		var angle := TAU * float(point_index) / 20.0
 		points.append(Vector2(cos(angle) * 52.0, sin(angle) * 13.0))
 	highlight.polygon = points
+	highlight.name = "Landing"
 	highlight.color = Color(1.0, 0.12, 0.08, 0.68)
 	ambush_warning.add_child(highlight)
-	get_parent().add_child(ambush_warning)
+
+
+func _update_attack_path_warning(warning: Node2D, path: Vector2, progress: float) -> void:
+	var clamped_progress := clampf(progress, 0.0, 1.0)
+	var track := warning.get_node("Track") as Line2D
+	var sweep := warning.get_node("Sweep") as Line2D
+	var marker := warning.get_node("Marker") as Polygon2D
+	track.points = PackedVector2Array([Vector2.ZERO, path])
+	sweep.points = PackedVector2Array([Vector2.ZERO, path * clamped_progress])
+	marker.position = path * clamped_progress
 
 func _start_ambush() -> void:
 	if not is_instance_valid(_player):
@@ -531,9 +570,11 @@ func _start_ambush() -> void:
 	$Sprite2D.flip_h = direction < 0.0
 	velocity = Vector2.ZERO
 	$ContactDamage.monitoring = false
-	ambush_warning.global_position = Vector2(target_x, ground_y)
+	ambush_warning.global_position = ambush_start_position
+	var landing_offset := ambush_drop_position - ambush_start_position
+	_update_attack_path_warning(ambush_warning, landing_offset, 0.0)
+	ambush_warning.get_node("Landing").position = landing_offset
 	ambush_warning.visible = true
-	ambush_warning.scale = Vector2.ONE
 	_update_spider_name("Ambush!")
 
 
@@ -548,7 +589,20 @@ func _update_ambush(delta: float) -> void:
 			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 10.0 - pulse * 5.0)
 			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.10
 			if is_instance_valid(ambush_warning):
-				ambush_warning.scale = Vector2.ONE * (1.0 + sin(ambush_timer * 18.0) * 0.12)
+				var path := ambush_drop_position - ambush_start_position
+				_update_attack_path_warning(
+					ambush_warning,
+					path,
+					progress
+				)
+				var landing_pulse := (
+					0.0
+					if GameSettings.reduced_flash
+					else absf(sin(ambush_timer * 18.0)) * 0.12
+				)
+				(ambush_warning.get_node("Landing") as Polygon2D).scale = (
+					Vector2.ONE * (1.0 + landing_pulse)
+				)
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.LEAP
 				ambush_timer = AMBUSH_LEAP_TIME
@@ -618,9 +672,11 @@ func _set_ambush_visible(visible: bool) -> void:
 		_health_pips.visible = visible
 
 
-func _remove_ambush_warning() -> void:
+func _remove_attack_warnings() -> void:
 	if is_instance_valid(ambush_warning):
 		ambush_warning.queue_free()
+	if is_instance_valid(charger_warning):
+		charger_warning.queue_free()
 
 func _finish_ambush() -> void:
 	ambush_state = AmbushState.NONE
@@ -658,6 +714,15 @@ func _start_charger(toward_player: float) -> void:
 	$Sprite2D.modulate = Color(1.0, 0.58, 0.22, 1.0)
 	$Sprite2D.scale = _base_spider_scale * Vector2(1.08, 0.76)
 	$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0)
+	var path_start := global_position
+	var path_end := path_start + Vector2(direction * special_speed * special_duration, 0.0)
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
+		path_start.y = current_scene.route_surface_y(path_start.x) - 48.0
+		path_end.y = current_scene.route_surface_y(path_end.x) - 48.0
+	charger_warning.global_position = path_start
+	_update_attack_path_warning(charger_warning, path_end - path_start, 0.0)
+	charger_warning.visible = true
 	_update_spider_name("Charging...")
 
 func _update_charger(delta: float) -> void:
@@ -670,9 +735,15 @@ func _update_charger(delta: float) -> void:
 			$Sprite2D.scale = _base_spider_scale * Vector2(1.08 + pulse * 0.08, 0.76 - pulse * 0.06)
 			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0 - pulse * 4.0)
 			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
+			_update_attack_path_warning(
+				charger_warning,
+				charger_warning.get_node("Track").points[1],
+				progress
+			)
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.CHARGE
 				charger_timer = special_duration
+				charger_warning.visible = false
 				$Sprite2D.scale = _base_spider_scale * Vector2(1.18, 0.90)
 				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, -3.0)
 				$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.16
@@ -1146,6 +1217,8 @@ func take_hit(damage: int = 1) -> void:
 			large_attack_state = LargeAttackState.NONE
 			if is_instance_valid(ambush_warning):
 				ambush_warning.visible = false
+			if is_instance_valid(charger_warning):
+				charger_warning.visible = false
 			velocity = Vector2.ZERO
 			_update_spider_name("Staggered!")
 	_dead = hp <= accepted_damage
@@ -1185,7 +1258,7 @@ func take_hit(damage: int = 1) -> void:
 	hit_flash_time = 0.12
 	health_changed.emit(hp)
 	if hp <= 0:
-		_remove_ambush_warning()
+		_remove_attack_warnings()
 		defeated.emit()
 		queue_free()
 
@@ -1195,7 +1268,7 @@ func kill() -> void:
 	_dead = true
 	hp = 0
 	_update_health_pips()
-	_remove_ambush_warning()
+	_remove_attack_warnings()
 	health_changed.emit(hp)
 	defeated.emit()
 	queue_free()

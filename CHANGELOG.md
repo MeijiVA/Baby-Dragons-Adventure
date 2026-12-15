@@ -1,5 +1,13 @@
 # Change log
 
+## Movement upgrades and one-time ambushes
+
+- Changed the default jump key to Space and bumped the control layout version so old bindings reset. Up Arrow remains available for debug flight, not normal jumping.
+- Wind Boots unlock one midair jump; Wing Boost costs 10 Dragon Coins and unlocks held-jump gliding; Wall Grips cost 12 Dragon Coins and unlock wall clinging and wall-jump refresh.
+- Added saved upgrade flags with old-save defaults, shop owned states, purchase hints, touch-control guidance, and named movement tuning values.
+- Made bridge ambush triggers one-time per level/run and randomized their enemy archetype from the configured ambusher, armored, charger, and lunger list while preserving spawn count and placement.
+- Repaired the empty default audio bus layout and prevented headless test runs from creating an unused audio playback stream.
+
 ## Godot 4 implementation
 
 - Retained the uploaded project files and original artwork; added modular menu, player, enemy, projectile, and gameplay scripts/scenes.

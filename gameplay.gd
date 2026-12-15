@@ -32,6 +32,8 @@ const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
 @onready var shop_buy: Button = $HUD/ShopPanel/Buy
 @onready var shop_heart_container: Button = $HUD/ShopPanel/BuyHeartContainer
 @onready var shop_boots: Button = $HUD/ShopPanel/BuyBoots
+@onready var shop_wing_boost: Button = $HUD/ShopPanel/BuyWingBoost
+@onready var shop_wall_grips: Button = $HUD/ShopPanel/BuyWallGrips
 @onready var shop_charged_melee: Button = $HUD/ShopPanel/BuyChargedMelee
 @onready var shop_multi_shot: Button = $HUD/ShopPanel/BuyMultiShot
 @onready var shop_dash_boost: Button = $HUD/ShopPanel/BuyDashBoost
@@ -80,6 +82,8 @@ func _ready() -> void:
 	$HUD/ShopPanel/Buy.pressed.connect(_purchase_shop_refill)
 	shop_heart_container.pressed.connect(_purchase_heart_container)
 	shop_boots.pressed.connect(_purchase_boots)
+	shop_wing_boost.pressed.connect(_purchase_wing_boost)
+	shop_wall_grips.pressed.connect(_purchase_wall_grips)
 	shop_charged_melee.pressed.connect(
 		_purchase_combat_upgrade.bind(COMBAT_UPGRADE_RESOURCES[0] as CombatUpgrade)
 	)
@@ -638,6 +642,7 @@ func _open_shop() -> void:
 	shop_panel.visible = true
 	GameState.paused = true
 	shop_buy.grab_focus()
+	_update_movement_upgrade_buttons()
 
 func _purchase_shop_refill() -> void:
 	if GameState.refill():
@@ -663,6 +668,53 @@ func _purchase_boots() -> void:
 		GameState.save_progress()
 	else:
 		notice.text = "Wind Boots cost %d Dragon Coins and can only be purchased once." % GameState.boots_cost
+	update_hud()
+
+
+func _update_movement_upgrade_buttons() -> void:
+	shop_wing_boost.disabled = GameState.wing_boost_purchased
+	shop_wing_boost.text = (
+		"Wing Boost Owned"
+		if GameState.wing_boost_purchased
+		else "Wing Boost (10 Coins) - Unlock glide"
+	)
+	shop_wall_grips.disabled = GameState.wall_grips_purchased
+	shop_wall_grips.text = (
+		"Wall Grips Owned"
+		if GameState.wall_grips_purchased
+		else "Wall Grips (12 Coins) - Cling to walls"
+	)
+
+
+func _purchase_wing_boost() -> void:
+	if GameState.buy_wing_boost():
+		notice.text = "Wing Boost unlocked. Hold Jump while falling to glide."
+		AudioManager.play_sfx("shop")
+		GameState.save_progress()
+	else:
+		notice.text = (
+			"Wing Boost is already owned."
+			if GameState.wing_boost_purchased
+			else "Wing Boost costs %d Dragon Coins." % GameState.WING_BOOST_COST
+		)
+	shop_balance.text = "Dragon Coins: %d" % GameState.coins
+	_update_movement_upgrade_buttons()
+	update_hud()
+
+
+func _purchase_wall_grips() -> void:
+	if GameState.buy_wall_grips():
+		notice.text = "Wall Grips unlocked. Hold toward a wall to cling and press Jump to kick off."
+		AudioManager.play_sfx("shop")
+		GameState.save_progress()
+	else:
+		notice.text = (
+			"Wall Grips are already owned."
+			if GameState.wall_grips_purchased
+			else "Wall Grips cost %d Dragon Coins." % GameState.WALL_GRIPS_COST
+		)
+	shop_balance.text = "Dragon Coins: %d" % GameState.coins
+	_update_movement_upgrade_buttons()
 	update_hud()
 
 
@@ -844,9 +896,9 @@ func _show_near_story_npc_dialogue() -> bool:
 					)
 				"Ate MJ":
 					dialogue.text = (
-						"Welcome back. I can refill your milk or sell Wind Boots."
+						"Welcome back. I can refill milk or sell Wind Boots, Wing Boost, and Wall Grips."
 						if already_seen
-						else "I can refill your milk bottle or sell Wind Boots if you have enough Dragon Coins."
+						else "I can refill your milk bottle or sell Wind Boots, Wing Boost, and Wall Grips."
 					)
 			queue_dialogue(dialogue)
 			return true
@@ -1224,10 +1276,13 @@ func retry() -> void:
 	GameState.restore_level_start_milk()
 	GameState.boots_purchased = false
 	GameState.boots_cost = 4
+	GameState.wing_boost_purchased = false
+	GameState.wall_grips_purchased = false
 	GameState.level = GameState.checkpoint
 	GameState.checkpoint = GameState.level
 	GameState.checkpoint_position = 110.0
 	GameState.paused = false
+	GameState.save_progress()
 	get_tree().reload_current_scene()
 
 func _unhandled_input(event: InputEvent) -> void:

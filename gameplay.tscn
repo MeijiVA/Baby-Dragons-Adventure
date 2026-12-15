@@ -142,9 +142,9 @@ text = "Continue"
 [node name="ShopPanel" type="Panel" parent="HUD"]
 visible = false
 offset_left = 400.0
-offset_top = 210.0
+offset_top = 40.0
 offset_right = 880.0
-offset_bottom = 570.0
+offset_bottom = 680.0
 [node name="ShopTitle" type="Label" parent="HUD/ShopPanel"]
 offset_left = 45.0
 offset_top = 28.0
@@ -227,6 +227,20 @@ offset_top = 520.0
 offset_right = 415.0
 offset_bottom = 560.0
 text = "Heart Container (12 Coins)"
+[node name="BuyWingBoost" type="Button" parent="HUD/ShopPanel"]
+offset_left = 65.0
+offset_top = 570.0
+offset_right = 415.0
+offset_bottom = 610.0
+theme_override_font_sizes/font_size = 14
+text = "Wing Boost (10 Coins) - Unlock glide"
+[node name="BuyWallGrips" type="Button" parent="HUD/ShopPanel"]
+offset_left = 65.0
+offset_top = 620.0
+offset_right = 415.0
+offset_bottom = 660.0
+theme_override_font_sizes/font_size = 14
+text = "Wall Grips (12 Coins) - Cling to walls"
 [node name="BossHealth" type="ProgressBar" parent="HUD"]
 offset_left = 440.0
 offset_top = 56.0
@@ -246,7 +260,7 @@ offset_top = 35.0
 offset_right = 565.0
 offset_bottom = 255.0
 theme_override_font_sizes/font_size = 20
-text = "Up / Space: jump; tap again in midair to double-jump\nHold jump while falling to glide\nS / left stick click: crouch\nPress toward a wall to slide or grab; jump to wall-jump\nZ / X + Up or Down: aim melee / milk\nC: dash   E: interact\nDown: drop through one-way platforms"
+text = "Space: jump; Wind Boots unlock a midair double-jump\nHold Jump while falling: glide (Wing Boost)\nHold toward a wall: cling and wall-jump (Wall Grips)\nS / left stick click: crouch\nZ / X + Jump or Down: aim melee / milk\nC: dash   E: interact\nDown: drop through one-way platforms"
 autowrap_mode = 2
 horizontal_alignment = 1
 vertical_alignment = 1

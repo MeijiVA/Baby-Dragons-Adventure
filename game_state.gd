@@ -2,6 +2,8 @@ extends Node
 
 const SAVE_PATH := "user://save.cfg"
 const SAVE_SECTION := "progress"
+const WING_BOOST_COST := 10
+const WALL_GRIPS_COST := 12
 
 var level := 1
 var hearts := 3
@@ -12,6 +14,8 @@ var level_start_milk := 50
 var coins := 0
 var boots_purchased := false
 var boots_cost := 8
+var wing_boost_purchased := false
+var wall_grips_purchased := false
 var tutorial_seen := false
 var checkpoint := 1
 var checkpoint_position := 110.0
@@ -45,6 +49,8 @@ func reset_game() -> void:
 	coins = 0
 	boots_purchased = false
 	boots_cost = 8
+	wing_boost_purchased = false
+	wall_grips_purchased = false
 	tutorial_seen = false
 	checkpoint = 1
 	checkpoint_position = 110.0
@@ -81,6 +87,23 @@ func buy_boots() -> bool:
 	boots_purchased = true
 	return true
 
+
+func buy_wing_boost() -> bool:
+	if wing_boost_purchased or coins < WING_BOOST_COST:
+		return false
+	coins -= WING_BOOST_COST
+	wing_boost_purchased = true
+	return true
+
+
+func buy_wall_grips() -> bool:
+	if wall_grips_purchased or coins < WALL_GRIPS_COST:
+		return false
+	coins -= WALL_GRIPS_COST
+	wall_grips_purchased = true
+	return true
+
+
 func consume_life() -> bool:
 	if lives > 1:
 		lives -= 1
@@ -91,6 +114,8 @@ func consume_life() -> bool:
 	hearts = max_hearts
 	boots_purchased = false
 	boots_cost = 4
+	wing_boost_purchased = false
+	wall_grips_purchased = false
 	return false
 
 
@@ -220,6 +245,8 @@ func save_progress() -> bool:
 	config.set_value(SAVE_SECTION, "coins", coins)
 	config.set_value(SAVE_SECTION, "boots_purchased", boots_purchased)
 	config.set_value(SAVE_SECTION, "boots_cost", boots_cost)
+	config.set_value(SAVE_SECTION, "wing_boost_purchased", wing_boost_purchased)
+	config.set_value(SAVE_SECTION, "wall_grips_purchased", wall_grips_purchased)
 	config.set_value(SAVE_SECTION, "lives", lives)
 	config.set_value(SAVE_SECTION, "tutorial_seen", tutorial_seen)
 	config.set_value(SAVE_SECTION, "story_flags", story_flags)
@@ -266,6 +293,8 @@ func load_progress() -> bool:
 	coins = maxi(int(config.get_value(SAVE_SECTION, "coins", 0)), 0)
 	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))
 	boots_cost = clampi(int(config.get_value(SAVE_SECTION, "boots_cost", 8)), 4, 8)
+	wing_boost_purchased = bool(config.get_value(SAVE_SECTION, "wing_boost_purchased", false))
+	wall_grips_purchased = bool(config.get_value(SAVE_SECTION, "wall_grips_purchased", false))
 	lives = clampi(int(config.get_value(SAVE_SECTION, "lives", 3)), 0, 3)
 	tutorial_seen = bool(config.get_value(SAVE_SECTION, "tutorial_seen", false))
 	story_flags = config.get_value(SAVE_SECTION, "story_flags", {}) as Dictionary

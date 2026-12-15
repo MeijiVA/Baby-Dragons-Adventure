@@ -5,6 +5,12 @@ const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
 const ROUTE_HAZARD_SCRIPT := preload("res://route_hazard.gd")
 const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const FLAT_GROUND_Y := 650.0
+const AMBUSH_ROLE_VARIANTS := {
+	"charger": 1,
+	"ambusher": 2,
+	"armored": 3,
+	"lunger": 4
+}
 
 var gameplay: Node2D
 var level_data: LevelData
@@ -39,7 +45,8 @@ func build_platform_route() -> void:
 		add_bridge(
 			float(bridge.get("x", 0.0)),
 			float(bridge.get("top_y", FLAT_GROUND_Y)),
-			float(bridge.get("width", 520.0))
+			float(bridge.get("width", 520.0)),
+			_bridge_ambush_archetypes(bridge)
 		)
 	for piece in level_data.set_pieces:
 		_add_authored_set_piece(piece)
@@ -55,6 +62,7 @@ func add_terrain_block(
 	body.collision_layer = 4
 	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
+	body.add_to_group("wall_grabbable")
 	var collision := CollisionShape2D.new()
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, height)
@@ -69,12 +77,24 @@ func add_terrain_block(
 	return body
 
 
-func add_bridge(center_x: float, top_y: float, width: float) -> StaticBody2D:
+func add_bridge(
+	center_x: float,
+	top_y: float,
+	width: float,
+	ambush_archetypes: Array[String] = []
+) -> StaticBody2D:
 	var bridge := add_terrain_block(center_x, top_y, width, 42.0)
 	var trigger := Area2D.new()
 	trigger.position = Vector2(center_x, top_y - 90.0)
 	trigger.collision_layer = 0
 	trigger.collision_mask = 1
+	var trigger_flag := StringName(
+		"bridge_ambush_%s_%d" % [str(level_data.level_id), roundi(center_x)]
+	)
+	trigger.add_to_group("ambush_triggers")
+	trigger.set_meta("ambush_flag", trigger_flag)
+	trigger.set_meta("ambush_archetypes", ambush_archetypes)
+	trigger.monitoring = not GameState.has_story_flag(trigger_flag)
 	var collision := CollisionShape2D.new()
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width * 0.8, 120.0)
@@ -89,6 +109,20 @@ func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
 	if not body.is_in_group("player"):
 		return
 	trigger.monitoring = false
+	var trigger_flag := StringName(trigger.get_meta("ambush_flag", &""))
+	if trigger_flag == &"":
+		push_error("Bridge ambush trigger is missing its persistent ID.")
+		return
+	if GameState.has_story_flag(trigger_flag):
+		return
+	var allowed_archetypes: Array[String] = trigger.get_meta(
+		"ambush_archetypes",
+		level_data.bridge_ambush_archetypes
+	)
+	var variant := _choose_ambush_variant(allowed_archetypes)
+	if variant == 0:
+		return
+	GameState.set_story_flag(trigger_flag)
 	gameplay.spawn_enemy(
 		Vector2(
 			trigger.position.x,
@@ -96,10 +130,42 @@ func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
 		),
 		level_data.bridge_enemy_hp,
 		false,
-		level_data.bridge_enemy_variant,
+		variant,
 		false,
 		false
 	)
+
+
+func _bridge_ambush_archetypes(bridge: Dictionary) -> Array[String]:
+	var configured: Variant = bridge.get(
+		"ambush_archetypes",
+		level_data.bridge_ambush_archetypes
+	)
+	var allowed: Array[String] = []
+	if configured is Array:
+		for role_value in configured:
+			var role := str(role_value)
+			if AMBUSH_ROLE_VARIANTS.has(role):
+				allowed.append(role)
+			else:
+				push_warning("Ignoring unknown bridge ambush archetype: %s" % role)
+	if not allowed.is_empty():
+		return allowed
+	if configured is Array and configured.is_empty():
+		return level_data.bridge_ambush_archetypes.duplicate()
+	push_error("Bridge ambush archetype list has no valid roles.")
+	return []
+
+
+func _choose_ambush_variant(allowed_archetypes: Array[String]) -> int:
+	if allowed_archetypes.is_empty():
+		push_error("Cannot spawn a bridge ambush without an allowed archetype.")
+		return 0
+	var archetype_role: String = allowed_archetypes.pick_random()
+	if not AMBUSH_ROLE_VARIANTS.has(archetype_role):
+		push_error("Unknown bridge ambush archetype: %s" % archetype_role)
+		return 0
+	return int(AMBUSH_ROLE_VARIANTS[archetype_role])
 
 
 func _add_authored_set_piece(piece: Dictionary) -> void:
@@ -156,6 +222,7 @@ func add_platform(
 	body.collision_layer = 8
 	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
+	body.add_to_group("wall_grabbable")
 	var collision := CollisionShape2D.new()
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, height)
