@@ -45,6 +45,10 @@ const TOAST_TOUCH_BUTTON := 96.0
 const SHOP_SAFE_HALF := 420.0
 const CHECKPOINT_SAFE_HALF := 360.0
 const SAFE_ZONE_ENEMY_MARGIN := 40.0
+# Spider health climbs 25% per level past the first, applied together with the
+# difficulty multiplier in one roundi so level 1 stays exactly as it was and no
+# value is rounded twice. Bosses and debug/test spawns are never scaled.
+const HEALTH_PER_LEVEL := 0.25
 # Dragon Lady: the cutscene fires at the arena gate, teleports Baby Dragon in,
 # raises the walls, then hands control back for the fight.
 const BOSS_ARENA_IDLE := 0
@@ -536,6 +540,17 @@ func _on_hazard_body(body: Node2D, hazard: Area2D) -> void:
 func find_nearest_safe_position(origin: Vector2) -> Vector2:
 	return level_builder.find_nearest_safe_position(origin)
 
+## The one place a spider's health is decided. Level 1 keeps its old value; each
+## later level multiplies base health by HEALTH_PER_LEVEL, composed with the
+## difficulty multiplier inside a single roundi. Bosses (is_boss) and debug/test
+## spawns (is_test_spawn) are never scaled by the level.
+func scaled_enemy_health(base_hp: int, is_boss: bool, is_test_spawn: bool) -> int:
+	var level_scale := 1.0
+	if not is_boss and not is_test_spawn and level_data != null:
+		level_scale += HEALTH_PER_LEVEL * float(level_data.level_order - 1)
+	return maxi(1, roundi(float(base_hp) * level_scale * GameSettings.enemy_health_multiplier()))
+
+
 func spawn_enemy(
 	at: Vector2,
 	hp: int,
@@ -547,7 +562,7 @@ func spawn_enemy(
 ) -> Node:
 	var e = ENEMY.instantiate()
 	e.position = at
-	e.hp = maxi(1, roundi(float(hp) * GameSettings.enemy_health_multiplier()))
+	e.hp = scaled_enemy_health(hp, is_boss, is_test_spawn)
 	e.boss = is_boss
 	e.spider_variant = spider_variant
 	e.debug_test_spawn = is_test_spawn
@@ -934,6 +949,12 @@ func _shop_item_owned(item_id: StringName) -> bool:
 
 ## Shows a one-off message in the bottom strip and starts (or restarts) the
 ## shared countdown that clears it again.
+## Used by the boss punishment system for its one-time guard hint. It rides the
+## same countdown as shop and pickup notices, so it always clears itself.
+func show_hint(message: String) -> void:
+	_show_purchase_notice(message)
+
+
 func _show_purchase_notice(message: String) -> void:
 	notice.text = message
 	_notice_owner = message

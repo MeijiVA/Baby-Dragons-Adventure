@@ -99,6 +99,18 @@ const BOSS_RING_DURATION := 3.00
 const BOSS_RING_STAGGER_TIME := 2.00
 const BOSS_RING_STAGGER_HITS := 3
 const BOSS_RING_ARC_STEPS := 40
+# Punishment. A hit that lands while she is guarding never hurts her; it rolls a
+# fair 50/50 between the fire retaliation and a heal. Fire is punishment-only
+# now and is no longer in her attack plan. Every number below is tuning, and
+# none of them is difficulty-dependent.
+const PUNISH_HEAL_AMOUNT := 1
+const PUNISH_ROLL_DEBOUNCE := 0.4
+const PUNISH_FIRE_TELEGRAPH := 0.6
+const PUNISH_FIRE_DURATION := 0.9
+const PUNISH_FIRE_COOLDOWN := 2.5
+const PUNISH_FIRE_RADIUS := BOSS_RING_RADIUS
+const PUNISH_HEAL_FLASH_TIME := 0.18
+const PUNISH_HINT := "She's guarding. Wait until she's tired."
 const WALK_FRAME_COUNT := 6
 const BOSS_ANIMATION_FRAME_SIZE := Vector2(256.0, 320.0)
 const BOSS_DEFEAT_ANIMATION_TIME := 0.9
@@ -126,6 +138,22 @@ var boss_ring_active := false
 var boss_ring_entered := false
 var boss_ring_player_outside := false
 var boss_ring_stagger_hits := 0
+# Punishment roll and its fire overlay. Kept entirely apart from attack_state so
+# a retaliation can never restart her cycle, interrupt a live strike, or shorten
+# the tired window.
+var punish_rng := RandomNumberGenerator.new()
+var punish_rolls := 0
+var punish_heal_rolls := 0
+var punish_fire_rolls := 0
+var punish_roll_debounce := 0.0
+var punish_fire_active := false
+var punish_fire_burning := false
+var punish_fire_clock := 0.0
+var punish_fire_cooldown := 0.0
+var punish_fire_center := Vector2.ZERO
+var punish_fire_gap_direction := 1.0
+var punish_fire_warning: Node2D
+var punish_hint_shown := false
 var boss_fight_active := true
 var boss_attack_kind := BOSS_ATTACK_CLUB
 var boss_plan_index := 0
@@ -222,6 +250,7 @@ func _ready() -> void:
 		if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
 			boss_arena_ground_y = current_scene.route_surface_y(global_position.x)
 		_create_boss_attack_warnings()
+		punish_rng.randomize()
 		$Name.text = "Dragon Lady"
 		$Sprite2D.texture = DRAGON_LADY_SHEET
 		$Sprite2D.region_enabled = true
@@ -1245,6 +1274,7 @@ func _process(delta: float) -> void:
 	_sync_blockout_visuals()
 	if boss:
 		_update_boss_attack(delta)
+		_update_punish_fire(delta)
 		_update_boss_visual(delta)
 
 ## Dragon Lady reuses the spider warning system: translucent polygons built by
@@ -1325,11 +1355,18 @@ func _boss_ring_gap_half_angle() -> float:
 ## One polygon for the whole burning band: the outer arc out, then the inner
 ## arc back. The warning and the live fire use this exact shape.
 func _boss_ring_polygon() -> PackedVector2Array:
+	return _ring_band_polygon(BOSS_RING_RADIUS, boss_ring_gap_direction)
+
+
+## The band shape itself, for any radius and any gap side. The real ring and the
+## punishment fire both draw from this one function, so an event warning is
+## never tuned apart from the hit test that burns.
+func _ring_band_polygon(radius: float, gap_direction: float) -> PackedVector2Array:
 	var gap := _boss_ring_gap_half_angle()
-	var start := gap if boss_ring_gap_direction > 0.0 else 0.0
-	var end := PI if boss_ring_gap_direction > 0.0 else PI - gap
-	var outer := BOSS_RING_RADIUS + BOSS_RING_THICKNESS * 0.5
-	var inner := BOSS_RING_RADIUS - BOSS_RING_THICKNESS * 0.5
+	var start := gap if gap_direction > 0.0 else 0.0
+	var end := PI if gap_direction > 0.0 else PI - gap
+	var outer := radius + BOSS_RING_THICKNESS * 0.5
+	var inner := radius - BOSS_RING_THICKNESS * 0.5
 	var points := PackedVector2Array()
 	for index in range(BOSS_RING_ARC_STEPS + 1):
 		var step := float(index) / float(BOSS_RING_ARC_STEPS)
@@ -1374,15 +1411,18 @@ func _set_boss_ring_live() -> void:
 	boss_ring_warning.visible = true
 
 
-## The point on Baby Dragon's body nearest the middle of the hoop.
-func _boss_ring_player_closest_point() -> Vector2:
+## The point on Baby Dragon's body nearest the middle of a hoop.
+func _ring_player_closest_point(center: Vector2) -> Vector2:
 	var body := _player_body_size()
 	var feet := _player.global_position.y - 2.0
-	var center := _boss_ring_center()
 	return Vector2(
 		_player.global_position.x,
 		clampf(center.y, feet - body.y, feet)
 	)
+
+
+func _boss_ring_player_closest_point() -> Vector2:
+	return _ring_player_closest_point(_boss_ring_center())
 
 
 ## Fully inside the hoop means every part of the capsule is past the fire.
@@ -1397,20 +1437,29 @@ func _boss_ring_player_inside() -> bool:
 	return maxf(feet.distance_to(center), head.distance_to(center)) <= limit
 
 
-## Touching the band burns, except through the gap the ring leaves open.
-func _boss_ring_touches_player() -> bool:
+## Touching the band burns, except through the gap the hoop leaves open. The
+## real ring and the punishment fire share this one hit test.
+func _ring_band_touches_player(
+	center: Vector2, gap_direction: float, radius: float
+) -> bool:
 	if not is_instance_valid(_player):
 		return false
 	var body := _player_body_size()
-	var offset := _boss_ring_player_closest_point() - _boss_ring_center()
+	var offset := _ring_player_closest_point(center) - center
 	var reach := BOSS_RING_THICKNESS * 0.5 + body.x * 0.5
-	if absf(offset.length() - BOSS_RING_RADIUS) > reach:
+	if absf(offset.length() - radius) > reach:
 		return false
-	var gap_center := 0.0 if boss_ring_gap_direction > 0.0 else PI
+	var gap_center := 0.0 if gap_direction > 0.0 else PI
 	var ring_angle := atan2(-offset.y, offset.x)
 	if absf(angle_difference(gap_center, ring_angle)) <= _boss_ring_gap_half_angle():
 		return false
 	return true
+
+
+func _boss_ring_touches_player() -> bool:
+	return _ring_band_touches_player(
+		_boss_ring_center(), boss_ring_gap_direction, BOSS_RING_RADIUS
+	)
 
 
 func _update_boss_ring() -> void:
@@ -1441,6 +1490,147 @@ func stop_boss_ring() -> void:
 	boss_ring_entered = false
 	if is_instance_valid(boss_ring_warning):
 		boss_ring_warning.visible = false
+	if punish_fire_active:
+		_end_punish_fire()
+
+
+## A hit that lands while she is guarding. Exactly one roll per action: the
+## debounce swallows the rest of a volley, so a three-shot burst or a piercing
+## laser can never roll twice. Nothing here runs before the fight starts, during
+## the cutscene, or after she is defeated.
+func _punish_hit() -> void:
+	if _dead or not boss or not boss_fight_active:
+		return
+	if punish_roll_debounce > 0.0:
+		return
+	punish_roll_debounce = PUNISH_ROLL_DEBOUNCE
+	punish_rolls += 1
+	if not punish_hint_shown:
+		punish_hint_shown = true
+		_show_punish_hint()
+	# 0 is fire, 1 is heal: a plain fair coin, no streak correction and no pity.
+	if punish_rng.randi_range(0, 1) == 0:
+		punish_fire_rolls += 1
+		_begin_punish_fire()
+	else:
+		punish_heal_rolls += 1
+		_punish_heal()
+
+
+## Tests seed the roll here so an outcome can be forced without a debug hook.
+func set_punish_seed(value: int) -> void:
+	punish_rng.seed = value
+
+
+func _show_punish_hint() -> void:
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("show_hint"):
+		current_scene.show_hint(PUNISH_HINT)
+
+
+## Heal tops her up to the maximum for this difficulty and deliberately never
+## recomputes boss_phase, so healing back over a threshold cannot replay a
+## one-time event. The bar follows through health_changed.
+func _punish_heal() -> void:
+	var healed := mini(PUNISH_HEAL_AMOUNT, boss_max_hp - hp)
+	if healed <= 0:
+		$Name.text = "Dragon Lady: Guarding!"
+		return
+	hp += healed
+	_update_health_pips()
+	health_changed.emit(hp)
+	AudioManager.play_sfx("coin")
+	$Sprite2D.modulate = (
+		Color(0.7, 1.0, 0.7) if GameSettings.reduced_flash else Color(0.55, 1.0, 0.6)
+	)
+	hit_flash_time = PUNISH_HEAL_FLASH_TIME
+	$Name.text = "Dragon Lady: Heal!"
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
+		current_scene.combat_feedback(
+			global_position, 0.20, Color(0.35, 1.0, 0.45, 1.0), 14
+		)
+
+
+## Fire is its own overlay. It never touches attack_state, never restarts or
+## shortens the tired window, and never interrupts a strike already in flight.
+## One event at a time, with a cooldown between them: a roll that lands while
+## fire is running or cooling does nothing at all, and is never re-rolled.
+func _begin_punish_fire() -> void:
+	if punish_fire_active or punish_fire_cooldown > 0.0:
+		$Name.text = "Dragon Lady: Guarding!"
+		return
+	punish_fire_active = true
+	punish_fire_burning = false
+	punish_fire_clock = PUNISH_FIRE_TELEGRAPH
+	punish_fire_center = Vector2(global_position.x, boss_arena_ground_y)
+	punish_fire_gap_direction = 1.0
+	if is_instance_valid(_player):
+		var side := signf(_player.global_position.x - global_position.x)
+		if side != 0.0:
+			punish_fire_gap_direction = side
+	if is_instance_valid(punish_fire_warning):
+		punish_fire_warning.queue_free()
+	punish_fire_warning = _create_attack_path_warning("BossPunishFireWarning")
+	punish_fire_warning.global_position = punish_fire_center
+	_paint_punish_fire(Color(1.0, 0.06, 0.02, 0.32))
+	AudioManager.play_sfx("boss_windup")
+	$Name.text = "Dragon Lady: Fire!"
+
+
+func _paint_punish_fire(tint: Color) -> void:
+	if not is_instance_valid(punish_fire_warning):
+		return
+	var hitbox := punish_fire_warning.get_node_or_null("Hitbox") as Polygon2D
+	if not is_instance_valid(hitbox):
+		return
+	hitbox.polygon = _ring_band_polygon(PUNISH_FIRE_RADIUS, punish_fire_gap_direction)
+	hitbox.color = tint
+	punish_fire_warning.visible = true
+
+
+func _update_punish_fire(delta: float) -> void:
+	punish_roll_debounce = maxf(0.0, punish_roll_debounce - delta)
+	punish_fire_cooldown = maxf(0.0, punish_fire_cooldown - delta)
+	if not punish_fire_active:
+		return
+	if _dead or not boss_fight_active:
+		_end_punish_fire()
+		return
+	punish_fire_clock -= delta
+	if punish_fire_clock <= 0.0:
+		if not punish_fire_burning:
+			punish_fire_burning = true
+			punish_fire_clock = PUNISH_FIRE_DURATION
+			_paint_punish_fire(Color(1.0, 0.42, 0.06, 0.62))
+			AudioManager.play_sfx("boss_swing")
+		else:
+			_end_punish_fire()
+			return
+	_burn_punish_fire()
+
+
+## While the band burns it hurts like every other attack of hers: one heart,
+## through the usual invulnerability frames and knockback.
+func _burn_punish_fire() -> void:
+	if not punish_fire_burning or not is_instance_valid(_player):
+		return
+	if _ring_band_touches_player(
+		punish_fire_center, punish_fire_gap_direction, PUNISH_FIRE_RADIUS
+	):
+		_player.hurt(punish_fire_center)
+
+
+func _end_punish_fire() -> void:
+	punish_fire_active = false
+	punish_fire_burning = false
+	punish_fire_clock = 0.0
+	punish_fire_cooldown = PUNISH_FIRE_COOLDOWN
+	if is_instance_valid(punish_fire_warning):
+		punish_fire_warning.queue_free()
+	punish_fire_warning = null
+	if boss:
+		$Name.text = "Dragon Lady"
 
 
 func _get_player_layer() -> int:
@@ -1590,10 +1780,12 @@ func _begin_boss_reposition() -> void:
 	$Sprite2D.flip_h = direction < 0.0
 
 
+## Fire is not in this plan: it is a punishment event only, thrown when a hit
+## lands on her while she is guarding. Club, sweep and charge are unchanged.
 func _boss_attack_plan() -> Array:
 	if boss_phase == 1:
 		return [BOSS_ATTACK_CLUB]
-	return [BOSS_ATTACK_SWEEP, BOSS_ATTACK_RING, BOSS_ATTACK_CHARGE]
+	return [BOSS_ATTACK_SWEEP, BOSS_ATTACK_CHARGE]
 
 
 func _boss_attack_anchor(kind: int) -> float:
@@ -1872,7 +2064,7 @@ func take_hit(damage: int = 1) -> void:
 	if _dead:
 		return
 	if boss and not vulnerable:
-		$Name.text = "Dragon Lady: Invulnerable!"
+		_punish_hit()
 		return
 	if not boss and has_active_armor():
 		armor_broken_time = armor_break_time

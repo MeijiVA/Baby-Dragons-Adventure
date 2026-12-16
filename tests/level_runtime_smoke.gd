@@ -910,6 +910,17 @@ func _start() -> void:
 					break
 			assert(boss_found)
 			assert(get_tree().get_nodes_in_group("boss_arena_platforms").size() == 2)
+			# Boss health is difficulty-scaled but never level-scaled.
+			assert(
+				int(dragon_lady.hp)
+				== maxi(
+					1,
+					roundi(
+						float(gameplay_scene.level_data.boss_hp)
+						* GameSettings.enemy_health_multiplier()
+					)
+				)
+			)
 			if level_order == 3:
 				assert(gameplay_scene.level_data.boss_hp == 10)
 				assert(is_instance_valid(dragon_lady))
@@ -1032,10 +1043,15 @@ func _start() -> void:
 				)
 			)
 			assert(jump_height + ring_body.y > ring_radius * sin(ring_gap))
-			dragon_lady.boss_phase = 2
-			assert(dragon_lady._boss_attack_plan().has(dragon_lady.BOSS_ATTACK_RING))
+			# Fire is punishment-only now, so it is in no phase's plan.
+			for plan_phase in [1, 2, 3]:
+				dragon_lady.boss_phase = plan_phase
+				assert(
+					not dragon_lady._boss_attack_plan().has(
+						dragon_lady.BOSS_ATTACK_RING
+					)
+				)
 			dragon_lady.boss_phase = 1
-			assert(not dragon_lady._boss_attack_plan().has(dragon_lady.BOSS_ATTACK_RING))
 			var ring_ground: float = dragon_lady.boss_arena_ground_y
 			dragon_lady.global_position = Vector2(16200.0, ring_ground - 48.0)
 			gameplay_scene.player.global_position = Vector2(16520.0, ring_ground + 2.0)
@@ -1260,6 +1276,8 @@ func _start() -> void:
 	armored.free()
 	GameState.paused = false
 	await _test_rescue_flow()
+	await _test_spider_health_scaling()
+	await _test_punishment_system()
 	# The picker wrote the real settings file, so put the player's value back.
 	GameSettings.set_difficulty(original_difficulty)
 	print("All six level and player movement smoke tests passed.")
@@ -1846,3 +1864,268 @@ func _test_rescue_flow() -> void:
 	GameState.quest_state.clear()
 	for quest in previous_quests:
 		GameState.quest_state[quest] = previous_quests[quest]
+
+
+## Spider health depends on the level number, stacking with the difficulty
+## multiplier. Expected values are hard-coded so any change to the formula or to
+## roundi's half-away rounding fails loudly. Level 1, bosses and debug spawns must
+## never be level-scaled.
+func _test_spider_health_scaling() -> void:
+	# [difficulty, assist_mode]: Story (0.75), Adventure (1.0), Challenge (1.25),
+	# and Assist on Adventure (1.0 * 0.75 = 0.75).
+	var configs := [
+		[0, false],
+		[1, false],
+		[2, false],
+		[1, true],
+	]
+	# level -> base hp -> [Story, Adventure, Challenge, Assist]
+	var expected := {
+		1: {3: [2, 3, 4, 2], 4: [3, 4, 5, 3], 5: [4, 5, 6, 4]},
+		2: {3: [3, 4, 5, 3], 4: [4, 5, 6, 4], 5: [5, 6, 8, 5]},
+		3: {3: [3, 5, 6, 3], 4: [5, 6, 8, 5], 5: [6, 8, 9, 6]},
+		4: {3: [4, 5, 7, 4], 4: [5, 7, 9, 5], 5: [7, 9, 11, 7]},
+		5: {3: [5, 6, 8, 5], 4: [6, 8, 10, 6], 5: [8, 10, 13, 8]},
+		6: {3: [5, 7, 8, 5], 4: [7, 9, 11, 7], 5: [8, 11, 14, 8]},
+	}
+	var previous_difficulty: int = GameSettings.difficulty
+	var previous_assist: bool = GameSettings.assist_mode
+	var previous_level := GameState.level
+	var previous_paused := GameState.paused
+	GameState.tutorial_seen = true
+	GameState.level = 1
+	GameState.set_story_flag(&"level_1_intro_seen")
+	GameState.paused = false
+	GameSettings.blockout_testing_mode = true
+	var scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(scene)
+	await get_tree().process_frame
+	var original_level_data: LevelData = scene.level_data
+	# Level 1 is unchanged: it matches the old base * multiplier formula for every
+	# base and every difficulty.
+	for config_index in range(configs.size()):
+		GameSettings.difficulty = int(configs[config_index][0])
+		GameSettings.assist_mode = bool(configs[config_index][1])
+		var multiplier: float = GameSettings.enemy_health_multiplier()
+		for base in [3, 4, 5]:
+			assert(
+				scene.call("scaled_enemy_health", base, false, false)
+				== maxi(1, roundi(float(base) * multiplier))
+			)
+	# Every level and difficulty produces the table value for each base.
+	for level_order in range(1, 7):
+		scene.level_data = LEVEL_CATALOG.get_level(level_order)
+		assert(scene.level_data.level_order == level_order)
+		for config_index in range(configs.size()):
+			GameSettings.difficulty = int(configs[config_index][0])
+			GameSettings.assist_mode = bool(configs[config_index][1])
+			for base in [3, 4, 5]:
+				assert(
+					scene.call("scaled_enemy_health", base, false, false)
+					== int(expected[level_order][base][config_index])
+				)
+	# A boss spawn is never level-scaled: it equals the difficulty-scaled boss_hp.
+	scene.level_data = LEVEL_CATALOG.get_level(3)
+	var boss_hp: int = scene.level_data.boss_hp
+	for config_index in range(configs.size()):
+		GameSettings.difficulty = int(configs[config_index][0])
+		GameSettings.assist_mode = bool(configs[config_index][1])
+		assert(
+			scene.call("scaled_enemy_health", boss_hp, true, false)
+			== maxi(1, roundi(float(boss_hp) * GameSettings.enemy_health_multiplier()))
+		)
+	# A debug/test spawn is never level-scaled, even on the highest level.
+	scene.level_data = LEVEL_CATALOG.get_level(6)
+	GameSettings.difficulty = 1
+	GameSettings.assist_mode = false
+	assert(scene.call("scaled_enemy_health", 3, false, true) == 3)
+	assert(scene.call("scaled_enemy_health", 5, false, true) == 5)
+	# The real spawn path agrees end to end: level 1 is unchanged, level 6 scales.
+	scene.level_data = LEVEL_CATALOG.get_level(1)
+	var level_one_spider = scene.spawn_enemy(Vector2(200.0, 200.0), 3, false, 3, false)
+	assert(int(level_one_spider.hp) == 3)
+	level_one_spider.free()
+	scene.level_data = LEVEL_CATALOG.get_level(6)
+	var level_six_spider = scene.spawn_enemy(Vector2(200.0, 200.0), 3, false, 3, false)
+	assert(int(level_six_spider.hp) == int(expected[6][3][1]))
+	level_six_spider.free()
+	scene.level_data = original_level_data
+	GameSettings.difficulty = previous_difficulty
+	GameSettings.assist_mode = previous_assist
+	GameState.level = previous_level
+	GameState.paused = previous_paused
+	scene.free()
+	await get_tree().process_frame
+
+
+## Punishment: a hit that lands while she is guarding never hurts her. It rolls
+## one fair coin per action, so a three-shot volley cannot roll three times, and
+## fire is punishment-only now, so it must never return to her attack plan.
+func _test_punishment_system() -> void:
+	var previous_difficulty: int = GameSettings.difficulty
+	var previous_assist: bool = GameSettings.assist_mode
+	var previous_paused := GameState.paused
+	GameSettings.difficulty = 1
+	GameSettings.assist_mode = false
+	GameSettings.blockout_testing_mode = true
+	GameState.paused = false
+	var scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(scene)
+	await get_tree().process_frame
+	var original_level_data: LevelData = scene.level_data
+	scene.level_data = LEVEL_CATALOG.get_level(3)
+	var player = scene.player
+	assert(is_instance_valid(player))
+	# Park Baby Dragon far away: the fire band must not touch it by accident.
+	player.global_position = Vector2(-6000.0, 200.0)
+	player.invulnerable = 0.0
+
+	var enemy_scene := load("res://enemy.tscn") as PackedScene
+	var dragon = enemy_scene.instantiate()
+	dragon.boss = true
+	dragon.hp = 10
+	scene.add_child(dragon)
+	await get_tree().process_frame
+	assert(dragon.boss)
+	assert(dragon.boss_max_hp == 10)
+	assert(dragon.boss_fight_active)
+
+	# Seed the roll so each outcome can be forced without a debug hook. The
+	# probe reproduces the generator's first draw for the same seed.
+	var fire_seed := -1
+	var heal_seed := -1
+	for candidate in range(1, 400):
+		var probe := RandomNumberGenerator.new()
+		probe.seed = candidate
+		if probe.randi_range(0, 1) == 0:
+			if fire_seed < 0:
+				fire_seed = candidate
+		elif heal_seed < 0:
+			heal_seed = candidate
+	assert(fire_seed > 0)
+	assert(heal_seed > 0)
+
+	# A three-shot volley is one action, so it rolls exactly once.
+	dragon.vulnerable = false
+	dragon.punish_roll_debounce = 0.0
+	dragon.set_punish_seed(heal_seed)
+	dragon.hp = 5
+	var volley_rolls: int = dragon.punish_rolls
+	dragon.take_hit(1)
+	dragon.take_hit(1)
+	dragon.take_hit(1)
+	assert(dragon.punish_rolls == volley_rolls + 1)
+	assert(dragon.hp == 6)
+
+	# The tired window still works the old way: exactly one point, no roll.
+	dragon.vulnerable = true
+	dragon.punish_roll_debounce = 0.0
+	var tired_rolls: int = dragon.punish_rolls
+	var tired_hp: int = dragon.hp
+	dragon.take_hit(2)
+	assert(dragon.hp == tired_hp - 1)
+	assert(dragon.punish_rolls == tired_rolls)
+	dragon.vulnerable = false
+
+	# Heal adds the constant and stops at her maximum for this difficulty.
+	dragon.set_punish_seed(heal_seed)
+	dragon.punish_roll_debounce = 0.0
+	dragon.hp = 9
+	dragon.take_hit(1)
+	assert(dragon.hp == 10)
+	dragon.punish_roll_debounce = 0.0
+	dragon.take_hit(1)
+	assert(dragon.hp == 10)
+
+	# Healing back over a threshold never moves her back a phase, so one-time
+	# events such as the spider summon cannot replay.
+	dragon.set_punish_seed(heal_seed)
+	dragon.punish_roll_debounce = 0.0
+	dragon.hp = 3
+	dragon.boss_phase = 3
+	dragon.boss_spawned_phase3 = true
+	dragon.take_hit(1)
+	assert(dragon.hp == 4)
+	assert(dragon.boss_phase == 3)
+	assert(dragon.boss_spawned_phase3)
+
+	# Fire telegraphs first, and the telegraph changes neither her attack cycle
+	# nor the tired window.
+	dragon.set_punish_seed(fire_seed)
+	dragon.punish_roll_debounce = 0.0
+	dragon.punish_fire_cooldown = 0.0
+	dragon.punish_fire_active = false
+	dragon.hp = 6
+	var state_before: int = dragon.attack_state
+	var tired_before: bool = dragon.boss_tired
+	dragon.take_hit(1)
+	assert(dragon.punish_fire_active)
+	assert(not dragon.punish_fire_burning)
+	assert(is_equal_approx(dragon.punish_fire_clock, dragon.PUNISH_FIRE_TELEGRAPH))
+	assert(dragon.attack_state == state_before)
+	assert(dragon.boss_tired == tired_before)
+	assert(dragon.hp == 6)
+	# Halfway through the telegraph nothing is burning yet.
+	dragon._update_punish_fire(dragon.PUNISH_FIRE_TELEGRAPH * 0.5)
+	assert(not dragon.punish_fire_burning)
+	# Once the telegraph is over the band lights, for its own duration.
+	dragon._update_punish_fire(dragon.PUNISH_FIRE_TELEGRAPH * 0.6)
+	assert(dragon.punish_fire_burning)
+	assert(is_equal_approx(dragon.punish_fire_clock, dragon.PUNISH_FIRE_DURATION))
+	dragon._update_punish_fire(dragon.PUNISH_FIRE_DURATION + 0.05)
+	assert(not dragon.punish_fire_active)
+	assert(is_equal_approx(dragon.punish_fire_cooldown, dragon.PUNISH_FIRE_COOLDOWN))
+
+	# A fire roll during the cooldown rolls once and then does nothing at all.
+	# It is never silently re-rolled into the other outcome.
+	dragon.set_punish_seed(fire_seed)
+	dragon.punish_roll_debounce = 0.0
+	dragon.hp = 6
+	var cooled_rolls: int = dragon.punish_rolls
+	dragon.take_hit(1)
+	assert(dragon.punish_rolls == cooled_rolls + 1)
+	assert(not dragon.punish_fire_active)
+	assert(dragon.hp == 6)
+
+	# Fire is out of the normal plan in every phase, across several cycles.
+	for phase in [1, 2, 3]:
+		dragon.boss_phase = phase
+		var plan: Array = dragon._boss_attack_plan()
+		assert(not plan.has(dragon.BOSS_ATTACK_RING))
+		for index in range(plan.size() * 4):
+			assert(plan[index % plan.size()] != dragon.BOSS_ATTACK_RING)
+	dragon.boss_phase = 1
+
+	# Spiders never trigger the punishment.
+	var spider = scene.spawn_enemy(Vector2(300.0, 300.0), 3, false, 1, true)
+	var spider_rolls: int = dragon.punish_rolls
+	spider.take_hit(1)
+	assert(dragon.punish_rolls == spider_rolls)
+	spider.free()
+
+	# A few hundred seeded rolls split close to even.
+	dragon.set_punish_seed(20261217)
+	var fires_before: int = dragon.punish_fire_rolls
+	var heals_before: int = dragon.punish_heal_rolls
+	var trials := 400
+	for trial in range(trials):
+		dragon.punish_roll_debounce = 0.0
+		dragon.punish_fire_cooldown = 0.0
+		dragon.punish_fire_active = false
+		dragon.hp = dragon.boss_max_hp
+		dragon._punish_hit()
+	var fire_share := float(dragon.punish_fire_rolls - fires_before) / float(trials)
+	var heal_share := float(dragon.punish_heal_rolls - heals_before) / float(trials)
+	assert(is_equal_approx(fire_share + heal_share, 1.0))
+	assert(fire_share > 0.42 and fire_share < 0.58)
+
+	dragon.punish_fire_active = false
+	if is_instance_valid(dragon.punish_fire_warning):
+		dragon.punish_fire_warning.queue_free()
+	dragon.free()
+	scene.level_data = original_level_data
+	GameSettings.difficulty = previous_difficulty
+	GameSettings.assist_mode = previous_assist
+	GameState.paused = previous_paused
+	scene.free()
+	await get_tree().process_frame
