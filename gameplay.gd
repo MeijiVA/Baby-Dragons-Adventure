@@ -32,6 +32,7 @@ const DIALOGUE_BASE_FONT_SIZE := 20
 @onready var boss_bar: ProgressBar = $HUD/BossHealth
 @onready var shop_panel: Panel = $HUD/ShopPanel
 @onready var shop_balance: Label = $HUD/ShopPanel/Balance
+@onready var shop_upgrade_title: Label = $HUD/ShopPanel/UpgradeTitle
 @onready var shop_buy: Button = $HUD/ShopPanel/Buy
 @onready var shop_heart_container: Button = $HUD/ShopPanel/BuyHeartContainer
 @onready var shop_boots: Button = $HUD/ShopPanel/BuyBoots
@@ -676,29 +677,173 @@ func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 
 func _on_shop_body(body: Node2D) -> void:
 	if body.is_in_group("player"):
-		notice.text = "Ate MJ: press %s / Interact to browse milk refills." % (
+		notice.text = "Ate MJ: press %s / Interact to browse upgrades and milk refills." % (
 			InputSettings.binding_label("interact")
 		)
 
 func _open_shop() -> void:
-	shop_balance.text = "Dragon Coins: %d" % GameState.coins
-	shop_boots.disabled = GameState.boots_purchased
-	shop_boots.text = (
-		"Wind Boots Owned"
-		if GameState.boots_purchased
-		else "Buy Wind Boots (%d Coins)" % GameState.boots_cost
-	)
-	shop_heart_container.disabled = GameState.max_hearts >= 5 or GameState.coins < 12
-	shop_heart_container.text = (
-		"Heart Containers Maxed"
-		if GameState.max_hearts >= 5
-		else "Heart Container (%d/5) - 12 Coins" % GameState.max_hearts
-	)
-	_update_upgrade_buttons()
+	_update_shop_ui()
 	shop_panel.visible = true
 	GameState.paused = true
 	shop_buy.grab_focus()
-	_update_movement_upgrade_buttons()
+
+
+func _update_shop_ui() -> void:
+	var current_stage := level_data.level_order if level_data != null else GameState.level
+	var recommended_item := _recommended_shop_item(current_stage)
+	shop_balance.text = "Dragon Coins: %d" % GameState.coins
+	shop_upgrade_title.text = "Stage %d upgrades - earlier tiers stay available" % current_stage
+
+	if GameState.milk >= 50:
+		shop_buy.disabled = true
+		shop_buy.text = "Milk Refill - Already Full"
+	elif GameState.coins >= 2:
+		shop_buy.disabled = false
+		shop_buy.text = "Milk Refill - Affordable: 2 coins"
+	else:
+		shop_buy.disabled = true
+		shop_buy.text = "Milk Refill - Need %d more (2 coins)" % (2 - GameState.coins)
+
+	_configure_shop_button(
+		shop_boots,
+		&"boots",
+		"Wind Boots",
+		GameState.boots_cost,
+		GameState.boots_purchased,
+		recommended_item == &"boots"
+	)
+	_configure_shop_button(
+		shop_wing_boost,
+		&"wing_boost",
+		"Wing Boost",
+		GameState.WING_BOOST_COST,
+		GameState.wing_boost_purchased,
+		recommended_item == &"wing_boost"
+	)
+	_configure_shop_button(
+		shop_wall_grips,
+		&"wall_grips",
+		"Wall Grips",
+		GameState.WALL_GRIPS_COST,
+		GameState.wall_grips_purchased,
+		recommended_item == &"wall_grips"
+	)
+
+	var heart_cost := GameState.next_heart_container_cost()
+	var heart_number := GameState.max_hearts - 2
+	var heart_name := (
+		"Heart Container #%d (%dth heart)" % [heart_number, GameState.max_hearts + 1]
+		if heart_cost > 0
+		else "Heart Containers"
+	)
+	_configure_shop_button(
+		shop_heart_container,
+		&"heart_container",
+		heart_name,
+		heart_cost,
+		GameState.max_hearts >= 5,
+		recommended_item == &"heart_container"
+	)
+
+	var charged_melee := COMBAT_UPGRADE_RESOURCES[0] as CombatUpgrade
+	var multi_shot := COMBAT_UPGRADE_RESOURCES[1] as CombatUpgrade
+	var dash_boost := COMBAT_UPGRADE_RESOURCES[2] as CombatUpgrade
+	_configure_shop_button(
+		shop_charged_melee,
+		charged_melee.id,
+		charged_melee.display_name,
+		charged_melee.cost,
+		GameState.has_combat_upgrade(charged_melee.id),
+		recommended_item == charged_melee.id
+	)
+	_configure_shop_button(
+		shop_multi_shot,
+		multi_shot.id,
+		multi_shot.display_name,
+		multi_shot.cost,
+		GameState.has_combat_upgrade(multi_shot.id),
+		recommended_item == multi_shot.id
+	)
+	_configure_shop_button(
+		shop_dash_boost,
+		dash_boost.id,
+		dash_boost.display_name,
+		dash_boost.cost,
+		GameState.has_combat_upgrade(dash_boost.id),
+		recommended_item == dash_boost.id
+	)
+
+
+func _configure_shop_button(
+	button: Button,
+	item_id: StringName,
+	display_name: String,
+	cost: int,
+	owned: bool,
+	recommended: bool
+) -> void:
+	var status := ""
+	var disabled := false
+	if owned:
+		status = "Owned"
+		disabled = true
+	elif not GameState.can_access_shop_item(item_id):
+		status = "Unlocks in Stage %d" % GameState.shop_item_unlock_stage(item_id)
+		disabled = true
+	elif GameState.coins >= cost:
+		status = "Affordable: %d coins" % cost
+	else:
+		status = "Need %d more (%d coins)" % [cost - GameState.coins, cost]
+		disabled = true
+	button.text = "%s%s - %s" % [
+		"Recommended: " if recommended else "",
+		display_name,
+		status
+	]
+	button.disabled = disabled
+	if recommended and not owned and GameState.can_access_shop_item(item_id):
+		button.add_theme_color_override("font_color", Color(1.0, 0.86, 0.46))
+	else:
+		button.remove_theme_color_override("font_color")
+
+
+func _recommended_shop_item(current_stage: int) -> StringName:
+	var priority: Array[StringName] = []
+	match current_stage:
+		1:
+			priority = [&"boots", &"dash_boost"]
+		2:
+			priority = [&"wing_boost", &"multi_shot", &"heart_container", &"boots", &"dash_boost"]
+		_:
+			priority = [
+				&"wall_grips",
+				&"charged_melee",
+				&"heart_container",
+				&"wing_boost",
+				&"multi_shot",
+				&"boots",
+				&"dash_boost"
+			]
+	for item_id in priority:
+		if GameState.can_access_shop_item(item_id) and not _shop_item_owned(item_id):
+			return item_id
+	return &""
+
+
+func _shop_item_owned(item_id: StringName) -> bool:
+	match item_id:
+		&"boots":
+			return GameState.boots_purchased
+		&"wing_boost":
+			return GameState.wing_boost_purchased
+		&"wall_grips":
+			return GameState.wall_grips_purchased
+		&"heart_container":
+			return GameState.max_hearts >= 5
+		&"charged_melee", &"multi_shot", &"dash_boost":
+			return GameState.has_combat_upgrade(item_id)
+		_:
+			return false
 
 func _purchase_shop_refill() -> void:
 	if GameState.refill():
@@ -707,39 +852,31 @@ func _purchase_shop_refill() -> void:
 		_close_shop()
 		GameState.save_progress()
 	else:
-		shop_balance.text = "Dragon Coins: %d — 2 needed for a refill." % GameState.coins
 		notice.text = (
 			"Ate MJ: the bottle is already full."
 			if GameState.milk >= 50
 			else "Ate MJ's refill costs 2 dragon coins."
 		)
+		_update_shop_ui()
 	update_hud()
 
 func _purchase_boots() -> void:
 	if GameState.buy_boots():
 		notice.text = "Ate MJ gave Baby Dragon Wind Boots. Sprint and jump height increased."
 		AudioManager.play_sfx("shop")
-		shop_boots.disabled = true
-		shop_boots.text = "Wind Boots Owned"
 		GameState.save_progress()
 	else:
-		notice.text = "Wind Boots cost %d Dragon Coins and can only be purchased once." % GameState.boots_cost
+		notice.text = (
+			"Wind Boots are already owned."
+			if GameState.boots_purchased
+			else (
+				"Wind Boots unlock in Stage %d." % GameState.shop_item_unlock_stage(&"boots")
+				if not GameState.can_access_shop_item(&"boots")
+				else "Wind Boots cost %d Dragon Coins." % GameState.boots_cost
+			)
+		)
+	_update_shop_ui()
 	update_hud()
-
-
-func _update_movement_upgrade_buttons() -> void:
-	shop_wing_boost.disabled = GameState.wing_boost_purchased
-	shop_wing_boost.text = (
-		"Wing Boost Owned"
-		if GameState.wing_boost_purchased
-		else "Wing Boost (10 Coins) - Unlock glide"
-	)
-	shop_wall_grips.disabled = GameState.wall_grips_purchased
-	shop_wall_grips.text = (
-		"Wall Grips Owned"
-		if GameState.wall_grips_purchased
-		else "Wall Grips (12 Coins) - Cling to walls"
-	)
 
 
 func _purchase_wing_boost() -> void:
@@ -751,10 +888,13 @@ func _purchase_wing_boost() -> void:
 		notice.text = (
 			"Wing Boost is already owned."
 			if GameState.wing_boost_purchased
-			else "Wing Boost costs %d Dragon Coins." % GameState.WING_BOOST_COST
+			else (
+				"Wing Boost unlocks in Stage %d." % GameState.shop_item_unlock_stage(&"wing_boost")
+				if not GameState.can_access_shop_item(&"wing_boost")
+				else "Wing Boost costs %d Dragon Coins." % GameState.WING_BOOST_COST
+			)
 		)
-	shop_balance.text = "Dragon Coins: %d" % GameState.coins
-	_update_movement_upgrade_buttons()
+	_update_shop_ui()
 	update_hud()
 
 
@@ -767,43 +907,35 @@ func _purchase_wall_grips() -> void:
 		notice.text = (
 			"Wall Grips are already owned."
 			if GameState.wall_grips_purchased
-			else "Wall Grips cost %d Dragon Coins." % GameState.WALL_GRIPS_COST
+			else (
+				"Wall Grips unlock in Stage %d." % GameState.shop_item_unlock_stage(&"wall_grips")
+				if not GameState.can_access_shop_item(&"wall_grips")
+				else "Wall Grips cost %d Dragon Coins." % GameState.WALL_GRIPS_COST
+			)
 		)
-	shop_balance.text = "Dragon Coins: %d" % GameState.coins
-	_update_movement_upgrade_buttons()
+	_update_shop_ui()
 	update_hud()
 
 
 func _purchase_heart_container() -> void:
 	if GameState.buy_heart_container():
-		notice.text = "Heart Container purchased. Maximum health increased!"
+		notice.text = "Heart Container purchased. Maximum health: %d hearts." % GameState.max_hearts
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
 		notice.text = (
 			"Maximum health is already 5 hearts."
 			if GameState.max_hearts >= 5
-			else "A Heart Container costs 12 Dragon Coins."
+			else (
+				"Heart Container unlocks in Stage %d."
+				% GameState.shop_item_unlock_stage(&"heart_container")
+				if not GameState.can_access_shop_item(&"heart_container")
+				else "The next Heart Container costs %d Dragon Coins."
+				% GameState.next_heart_container_cost()
+			)
 		)
-	_open_shop()
+	_update_shop_ui()
 	update_hud()
-
-
-func _update_upgrade_buttons() -> void:
-	for entry in [
-		[shop_charged_melee, COMBAT_UPGRADE_RESOURCES[0] as CombatUpgrade],
-		[shop_multi_shot, COMBAT_UPGRADE_RESOURCES[1] as CombatUpgrade],
-		[shop_dash_boost, COMBAT_UPGRADE_RESOURCES[2] as CombatUpgrade]
-	]:
-		var button := entry[0] as Button
-		var upgrade := entry[1] as CombatUpgrade
-		var owned := GameState.has_combat_upgrade(upgrade.id)
-		button.disabled = owned
-		button.text = (
-			"%s Owned" % upgrade.display_name
-			if owned
-			else "%s (%d Coins)" % [upgrade.display_name, upgrade.cost]
-		)
 
 
 func _purchase_combat_upgrade(upgrade: CombatUpgrade) -> void:
@@ -811,15 +943,20 @@ func _purchase_combat_upgrade(upgrade: CombatUpgrade) -> void:
 		player.apply_combat_upgrade(upgrade)
 		notice.text = "%s unlocked." % upgrade.display_name
 		AudioManager.play_sfx("shop")
-		shop_balance.text = "Dragon Coins: %d" % GameState.coins
 		GameState.save_progress()
 	else:
 		notice.text = (
 			"%s is already owned." % upgrade.display_name
 			if GameState.has_combat_upgrade(upgrade.id)
-			else "Not enough Dragon Coins for %s." % upgrade.display_name
+			else (
+				"%s unlocks in Stage %d."
+				% [upgrade.display_name, GameState.shop_item_unlock_stage(upgrade.id)]
+				if not GameState.can_access_shop_item(upgrade.id)
+				else "%s needs %d more Dragon Coins."
+				% [upgrade.display_name, maxi(upgrade.cost - GameState.coins, 0)]
+			)
 		)
-	_update_upgrade_buttons()
+	_update_shop_ui()
 	update_hud()
 
 func _close_shop() -> void:
@@ -965,9 +1102,9 @@ func _show_near_story_npc_dialogue() -> bool:
 					)
 				"Ate MJ":
 					dialogue.text = (
-						"Welcome back. I can refill milk or sell Wind Boots, Wing Boost, and Wall Grips."
+						"Welcome back. Earlier items stay available, and new tools unlock as you reach later areas."
 						if already_seen
-						else "I can refill your milk bottle or sell Wind Boots, Wing Boost, and Wall Grips."
+						else "I can refill your milk bottle. New tools unlock as you reach later areas, and anything you skip stays available."
 					)
 			queue_dialogue(dialogue)
 			return true

@@ -4,8 +4,21 @@ const SAVE_PATH := "user://save.cfg"
 const SAVE_BACKUP_PATH := "user://save.cfg.bak"
 const SAVE_SECTION := "progress"
 const SAVE_VERSION := 4
+const BOOTS_COST := 6
 const WING_BOOST_COST := 10
 const WALL_GRIPS_COST := 12
+const FIRST_HEART_CONTAINER_COST := 10
+const SECOND_HEART_CONTAINER_COST := 14
+const SHOP_ITEM_UNLOCK_STAGES := {
+	&"refill": 1,
+	&"boots": 1,
+	&"dash_boost": 1,
+	&"wing_boost": 2,
+	&"multi_shot": 2,
+	&"heart_container": 2,
+	&"wall_grips": 3,
+	&"charged_melee": 3
+}
 
 var level := 1
 var hearts := 3
@@ -16,7 +29,7 @@ var level_start_milk := 50
 var coins := 0
 var collected_coin_ids: Dictionary = {}
 var boots_purchased := false
-var boots_cost := 8
+var boots_cost := BOOTS_COST
 var wing_boost_purchased := false
 var wall_grips_purchased := false
 var current_area_purchases: Dictionary = {}
@@ -57,7 +70,7 @@ func reset_game() -> void:
 	coins = 0
 	collected_coin_ids.clear()
 	boots_purchased = false
-	boots_cost = 8
+	boots_cost = BOOTS_COST
 	wing_boost_purchased = false
 	wall_grips_purchased = false
 	current_area_purchases.clear()
@@ -95,7 +108,11 @@ func refill() -> bool:
 	return true
 
 func buy_boots() -> bool:
-	if boots_purchased or coins < boots_cost:
+	if (
+		not can_access_shop_item(&"boots")
+		or boots_purchased
+		or coins < boots_cost
+	):
 		return false
 	coins -= boots_cost
 	boots_purchased = true
@@ -104,7 +121,11 @@ func buy_boots() -> bool:
 
 
 func buy_wing_boost() -> bool:
-	if wing_boost_purchased or coins < WING_BOOST_COST:
+	if (
+		not can_access_shop_item(&"wing_boost")
+		or wing_boost_purchased
+		or coins < WING_BOOST_COST
+	):
 		return false
 	coins -= WING_BOOST_COST
 	wing_boost_purchased = true
@@ -113,7 +134,11 @@ func buy_wing_boost() -> bool:
 
 
 func buy_wall_grips() -> bool:
-	if wall_grips_purchased or coins < WALL_GRIPS_COST:
+	if (
+		not can_access_shop_item(&"wall_grips")
+		or wall_grips_purchased
+		or coins < WALL_GRIPS_COST
+	):
 		return false
 	coins -= WALL_GRIPS_COST
 	wall_grips_purchased = true
@@ -141,8 +166,23 @@ func prepare_checkpoint_retry() -> void:
 	level = checkpoint
 
 
-func buy_heart_container(cost: int = 12) -> bool:
-	if max_hearts >= 5 or coins < cost:
+func next_heart_container_cost() -> int:
+	match max_hearts:
+		3:
+			return FIRST_HEART_CONTAINER_COST
+		4:
+			return SECOND_HEART_CONTAINER_COST
+		_:
+			return 0
+
+
+func buy_heart_container() -> bool:
+	var cost := next_heart_container_cost()
+	if (
+		not can_access_shop_item(&"heart_container")
+		or cost <= 0
+		or coins < cost
+	):
 		return false
 	coins -= cost
 	max_hearts += 1
@@ -159,6 +199,17 @@ func can_access_level(level_order: int) -> bool:
 	return bonus_levels_unlocked and level_order >= 5
 
 
+func shop_item_unlock_stage(item_id: StringName) -> int:
+	if item_id == &"heart_container" and max_hearts >= 4:
+		return 3
+	return int(SHOP_ITEM_UNLOCK_STAGES.get(item_id, -1))
+
+
+func can_access_shop_item(item_id: StringName) -> bool:
+	var unlock_stage := shop_item_unlock_stage(item_id)
+	return unlock_stage > 0 and level >= unlock_stage
+
+
 func collect_secret(secret_id: StringName) -> bool:
 	var key := str(secret_id)
 	if key.is_empty() or bool(secret_collectibles.get(key, false)):
@@ -169,6 +220,7 @@ func collect_secret(secret_id: StringName) -> bool:
 
 
 func begin_level_stats(level_order: int, force_reset: bool = false) -> void:
+	level = level_order
 	if purchase_area_level > 0 and purchase_area_level != level_order:
 		commit_current_area_purchases()
 	purchase_area_level = level_order
@@ -337,6 +389,7 @@ func buy_combat_upgrade(upgrade: CombatUpgrade) -> bool:
 		upgrade == null
 		or upgrade.id == &""
 		or has_combat_upgrade(upgrade.id)
+		or not can_access_shop_item(upgrade.id)
 		or coins < upgrade.cost
 	):
 		return false
@@ -364,7 +417,7 @@ func remove_current_area_purchases() -> void:
 		match key:
 			"boots":
 				boots_purchased = false
-				boots_cost = 8
+				boots_cost = BOOTS_COST
 			"wing_boost":
 				wing_boost_purchased = false
 			"wall_grips":
@@ -472,7 +525,7 @@ func _load_progress_from_paths(
 		{}
 	) as Dictionary
 	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))
-	boots_cost = clampi(int(config.get_value(SAVE_SECTION, "boots_cost", 8)), 4, 8)
+	boots_cost = BOOTS_COST
 	wing_boost_purchased = bool(config.get_value(SAVE_SECTION, "wing_boost_purchased", false))
 	wall_grips_purchased = bool(config.get_value(SAVE_SECTION, "wall_grips_purchased", false))
 	current_area_purchases = config.get_value(

@@ -99,9 +99,13 @@ offset_right = 800.0
 offset_bottom = 90.0
 theme_override_font_sizes/font_size = 20
 [node name="Notice" type="Label" parent="HUD"]
-offset_left = 300.0
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -350.0
 offset_top = 100.0
-offset_right = 1000.0
+offset_right = 350.0
 offset_bottom = 145.0
 theme_override_font_sizes/font_size = 20
 horizontal_alignment = 1
@@ -114,10 +118,15 @@ theme_override_font_sizes/font_size = 18
 text = "Objective"
 [node name="StoryCard" type="Panel" parent="HUD"]
 visible = false
-offset_left = 340.0
-offset_top = 180.0
-offset_right = 940.0
-offset_bottom = 520.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -170.0
+offset_right = 300.0
+offset_bottom = 170.0
 [node name="Title" type="Label" parent="HUD/StoryCard"]
 offset_left = 35.0
 offset_top = 24.0
@@ -142,10 +151,15 @@ offset_bottom = 325.0
 text = "Continue"
 [node name="ShopPanel" type="Panel" parent="HUD"]
 visible = false
-offset_left = 400.0
-offset_top = 40.0
-offset_right = 880.0
-offset_bottom = 680.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -320.0
+offset_right = 240.0
+offset_bottom = 320.0
 [node name="ShopTitle" type="Label" parent="HUD/ShopPanel"]
 offset_left = 45.0
 offset_top = 28.0
@@ -195,66 +209,81 @@ offset_left = 65.0
 offset_top = 270.0
 offset_right = 415.0
 offset_bottom = 320.0
-text = "Buy Wind Boots (8 Coins)"
+theme_override_font_sizes/font_size = 14
+text = "Wind Boots - Affordable: 6 coins"
 [node name="UpgradeTitle" type="Label" parent="HUD/ShopPanel"]
 offset_left = 65.0
 offset_top = 330.0
 offset_right = 415.0
 offset_bottom = 365.0
 theme_override_font_sizes/font_size = 18
-text = "Combat Upgrades"
+theme_override_font_sizes/font_size = 14
+text = "Tiered upgrades"
 horizontal_alignment = 1
 [node name="BuyChargedMelee" type="Button" parent="HUD/ShopPanel"]
 offset_left = 65.0
 offset_top = 370.0
 offset_right = 415.0
 offset_bottom = 410.0
-text = "Charged Melee (8 Coins)"
+theme_override_font_sizes/font_size = 14
+text = "Charged Melee - Unlocks in Stage 3"
 [node name="BuyMultiShot" type="Button" parent="HUD/ShopPanel"]
 offset_left = 65.0
 offset_top = 420.0
 offset_right = 415.0
 offset_bottom = 460.0
-text = "Multi-Shot Milk (10 Coins)"
+theme_override_font_sizes/font_size = 14
+text = "Multi-Shot Milk - Unlocks in Stage 2"
 [node name="BuyDashBoost" type="Button" parent="HUD/ShopPanel"]
 offset_left = 65.0
 offset_top = 470.0
 offset_right = 415.0
 offset_bottom = 510.0
-text = "Long Dash (6 Coins)"
+theme_override_font_sizes/font_size = 14
+text = "Long Dash - Affordable: 6 coins"
 [node name="BuyHeartContainer" type="Button" parent="HUD/ShopPanel"]
 offset_left = 65.0
 offset_top = 520.0
 offset_right = 415.0
 offset_bottom = 560.0
-text = "Heart Container (12 Coins)"
+theme_override_font_sizes/font_size = 14
+text = "Heart Container #1 - Unlocks in Stage 2"
 [node name="BuyWingBoost" type="Button" parent="HUD/ShopPanel"]
 offset_left = 65.0
 offset_top = 570.0
 offset_right = 415.0
 offset_bottom = 610.0
 theme_override_font_sizes/font_size = 14
-text = "Wing Boost (10 Coins) - Unlock glide"
+text = "Wing Boost - Unlocks in Stage 2"
 [node name="BuyWallGrips" type="Button" parent="HUD/ShopPanel"]
 offset_left = 65.0
 offset_top = 620.0
 offset_right = 415.0
 offset_bottom = 660.0
 theme_override_font_sizes/font_size = 14
-text = "Wall Grips (12 Coins) - Cling to walls"
+text = "Wall Grips - Unlocks in Stage 3"
 [node name="BossHealth" type="ProgressBar" parent="HUD"]
-offset_left = 440.0
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -200.0
 offset_top = 56.0
-offset_right = 840.0
+offset_right = 200.0
 offset_bottom = 78.0
 max_value = 15.0
 value = 15.0
 [node name="TutorialPanel" type="Panel" parent="HUD"]
 visible = false
-offset_left = 340.0
-offset_top = 170.0
-offset_right = 940.0
-offset_bottom = 520.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -175.0
+offset_right = 300.0
+offset_bottom = 175.0
 [node name="Text" type="Label" parent="HUD/TutorialPanel"]
 offset_left = 35.0
 offset_top = 35.0
@@ -273,10 +302,15 @@ offset_bottom = 320.0
 text = "Got It"
 [node name="PausePanel" type="Panel" parent="HUD"]
 visible = false
-offset_left = 400.0
-offset_top = 210.0
-offset_right = 880.0
-offset_bottom = 500.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -145.0
+offset_right = 240.0
+offset_bottom = 145.0
 [node name="PauseTitle" type="Label" parent="HUD/PausePanel"]
 offset_left = 160.0
 offset_top = 30.0
@@ -297,10 +331,15 @@ offset_bottom = 225.0
 text = "Main Menu"
 [node name="GameOver" type="Panel" parent="HUD"]
 visible = false
-offset_left = 400.0
-offset_top = 170.0
-offset_right = 880.0
-offset_bottom = 550.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -190.0
+offset_right = 240.0
+offset_bottom = 190.0
 [node name="GameOverTitle" type="Label" parent="HUD/GameOver"]
 offset_left = 130.0
 offset_top = 28.0
@@ -338,10 +377,15 @@ script = ExtResource("8")
 script = ExtResource("9")
 [node name="Rescue" type="Panel" parent="."]
 visible = false
-offset_left = 300.0
-offset_top = 160.0
-offset_right = 980.0
-offset_bottom = 560.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -340.0
+offset_top = -200.0
+offset_right = 340.0
+offset_bottom = 200.0
 [node name="Message" type="Label" parent="Rescue"]
 offset_left = 45.0
 offset_top = 75.0

@@ -538,6 +538,34 @@ func _create_ambush_warning() -> void:
 	(ambush_warning.get_node("Hitbox") as Polygon2D).color = Color(1.0, 0.12, 0.08, 0.32)
 
 
+func _ambush_surface_y(world_x: float) -> float:
+	var ground_y := ambush_start_position.y + 360.0
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
+		ground_y = current_scene.route_surface_y(world_x)
+	return ground_y
+
+
+func _teleport_ambusher_above_player() -> void:
+	if not is_instance_valid(_player):
+		return
+	var target_x := _player.global_position.x
+	ambush_drop_position = Vector2(target_x, _ambush_surface_y(target_x) - 48.0)
+	ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
+	var target_direction := signf(target_x - global_position.x)
+	if target_direction != 0.0:
+		direction = target_direction
+	$Sprite2D.flip_h = direction < 0.0
+	global_position = ambush_hidden_position
+	velocity = Vector2.ZERO
+	ambush_warning.global_position = ambush_hidden_position
+	_set_attack_warning_hitbox(
+		ambush_warning,
+		ambush_drop_position - ambush_hidden_position,
+		AMBUSH_DAMAGE_RADIUS
+	)
+
+
 func _set_attack_warning_hitbox(warning: Node2D, path: Vector2, radius: float) -> void:
 	var points := PackedVector2Array()
 	var direction := path.normalized()
@@ -565,16 +593,15 @@ func _set_attack_warning_hitbox(warning: Node2D, path: Vector2, radius: float) -
 func _start_ambush() -> void:
 	if not is_instance_valid(_player):
 		return
-	var ground_y := global_position.y + 360.0
-	var current_scene := get_tree().current_scene
-	if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
-		ground_y = current_scene.route_surface_y(global_position.x)
 	ambush_state = AmbushState.TELEGRAPH
 	ambush_timer = special_telegraph_time
 	_reserve_squad_attack()
 	ambush_hit_player = false
 	ambush_start_position = global_position
-	ambush_drop_position = Vector2(global_position.x, ground_y - 48.0)
+	ambush_drop_position = Vector2(
+		global_position.x,
+		_ambush_surface_y(global_position.x) - 48.0
+	)
 	ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
 	if absf(_player.global_position.x - global_position.x) > 1.0:
 		direction = signf(_player.global_position.x - global_position.x)
@@ -614,8 +641,7 @@ func _update_ambush(delta: float) -> void:
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.HIDDEN_WAIT
 				ambush_timer = AMBUSH_HIDDEN_WAIT
-				global_position = ambush_hidden_position
-				velocity = Vector2.ZERO
+				_teleport_ambusher_above_player()
 				_set_ambush_visible(false)
 				_update_spider_name("Waiting above!")
 		AmbushState.HIDDEN_WAIT:

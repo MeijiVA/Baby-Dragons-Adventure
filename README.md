@@ -44,25 +44,26 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Melee hitboxes stay active briefly while hitting each target only once per swing. Level retries restore the milk amount held on entry to that level.
 - Persisted, rebindable keyboard and gamepad controls for movement, jump, milk, dash, interaction, and pause.
 - Persistent Continue/Start selection, with level, milk, and coin progress saved across sessions.
-- Settings menu for master/music/SFX volume, fullscreen, touch-button size, dialogue text speed/size, difficulty, and visual accessibility options.
+- Resizable desktop window with canvas-item stretching and an expanding viewport for different window sizes and aspect ratios; the Settings menu also offers fullscreen mode.
+- Settings menu for master/music/SFX volume, touch-button size, dialogue text speed/size, difficulty, and visual accessibility options.
 - Versioned progress saves keep a last-known-good backup and restore it if the primary save is invalid.
 - First-run tutorial panel explaining movement, combat, dash, interact, and drop-through.
 - Objective HUD for each stage.
 - Procedural menu and stage music plus jump, shot, dash, coin, stomp, damage, defeat, boss telegraph/swing, checkpoint, shop, and cage-release sounds without external audio files.
 - Debug builds provide F1 tools for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload. These controls are unavailable in release builds.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
-- Spider skills use visible windup/recoil poses and translucent hitbox-shaped warnings for charger lanes and ambusher drops; ambushers jump straight up, wait above the route, then drop vertically.
+- Spider skills use visible windup/recoil poses and translucent hitbox-shaped warnings for charger lanes and ambusher drops; ambushers leap offscreen, teleport above Baby Dragon, wait with the drop zone highlighted, then fall vertically.
 - Level data is stored in reusable `LevelData` resources for route length, terrain, authored set-piece layouts, exact hazard and cache placements, spawns, biome art, backgrounds, NPCs, shops, bosses, arena platforms, and stage transitions.
 - Level hazards support stationary, moving, and timed types. Stages include a flying sentry archetype alongside the existing web-shooting armored spider.
 - Every level has one persistent secret Dragon Scale and an optional objective; earlier coin objectives remain optional and never block the main route.
 - Spider tuning is stored in `EnemyArchetype` resources. Nearby spiders coordinate special attacks, armored spiders have breakable armor windows plus a three-second reactivation cooldown, and repeated hits can stagger them. Lunge spiders have no armor.
-- Ate MJ offers three persistent combat upgrades: Charged Melee, Multi-Shot Milk, and Long Dash.
+- Ate MJ's shop unlocks by campaign stage: Stage 1 offers Wind Boots (6 coins), Long Dash (6), and refills (2); Stage 2 adds Wing Boost (10), Multi-Shot Milk (10), and the first Heart Container (10); Stage 3 adds Wall Grips (12), Charged Melee (10), and the second Heart Container (14). Unbought earlier-tier items remain available later.
 - Three-phase Dragon Lady battle with phase-specific movement and attack timing; her seven-pose sprite strip animates idle, walking, telegraphs, strikes, hurt, and defeat.
 - Three starting hearts, up to five hearts through shop upgrades, temporary invulnerability after enemy damage without knockback/respawn, Game Over, checkpoint retry, and pause/resume. Spike and fall hazards move Baby Dragon to the nearest safe position.
 - Fifty shots per bottle; milk and hearts are separate.
 - Collectible coins and an Ate MJ shop prompt where a two-coin purchase refills the bottle to 50 shots.
-- Ate MJ also sells Wind Boots for 8 Dragon Coins. Boots increase sprint speed and jump height.
-- Ate MJ sells Wing Boost for 10 Dragon Coins (hold Jump while falling to glide) and Wall Grips for 12 Dragon Coins (cling to solid walls and wall-jump). Each movement upgrade is a one-time purchase.
+- Shop buttons show whether an item is owned, affordable, short on coins, or still locked; the recommended next tool is highlighted. Route coin trails provide about 12, 18, and 12 coins before the Stage 1–3 shops, with caches and optional rewards as exploration bonuses.
+- Wind Boots increase sprint speed and jump height; Wing Boost enables held-jump gliding; Wall Grips enable clinging to solid walls and wall-jumping. Each movement upgrade is a one-time purchase.
 - Per-level results show elapsed time, coins, secrets, deaths, and a Bronze/Silver/Gold rank; best time, coin, secret, and rank records persist per level.
 - Area scenery includes a slower-moving parallax layer. Camera smoothing, boss-arena locking, and screen shake remain available; screen shake has its own setting.
 - Settings include Story/Adventure/Challenge difficulty, Assist Mode, reduced flash, screen shake, dialogue text speed/size, and Protanopia/Deuteranopia/Tritanopia display filters.

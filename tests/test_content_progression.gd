@@ -1,14 +1,78 @@
 extends SceneTree
 
 
+func _route_coins_before_shop(level: LevelData) -> int:
+	var count := 0
+	for index in range(level.coin_count):
+		var progress := (
+			float(index) / float(level.coin_count - 1)
+			if level.coin_count > 1
+			else 0.0
+		)
+		var coin_x := lerpf(level.coin_start_x, level.coin_end_x, progress)
+		if coin_x < level.shop_x:
+			count += 1
+	return count
+
+
 func _init() -> void:
 	assert(AudioServer.get_bus_index("Master") == 0)
 	assert(AudioServer.get_bus_index("Music") >= 0)
 	assert(AudioServer.get_bus_index("SFX") >= 0)
 	var game_state_script := load("res://game_state.gd") as Script
 	var state = game_state_script.new()
+	var level_1 := LevelCatalog.get_level(1)
+	var level_2 := LevelCatalog.get_level(2)
+	var level_3 := LevelCatalog.get_level(3)
 	assert(not state.wing_boost_purchased)
 	assert(not state.wall_grips_purchased)
+	assert(state.boots_cost == 6)
+	assert(state.next_heart_container_cost() == 10)
+	assert(state.can_access_shop_item(&"boots"))
+	assert(state.can_access_shop_item(&"dash_boost"))
+	assert(not state.can_access_shop_item(&"wing_boost"))
+	assert(not state.can_access_shop_item(&"heart_container"))
+	assert(not state.can_access_shop_item(&"wall_grips"))
+	assert(level_1.coin_count == 23)
+	assert(level_2.coin_count == 32)
+	assert(level_3.coin_count == 22)
+	assert(_route_coins_before_shop(level_1) == 12)
+	assert(_route_coins_before_shop(level_2) == 18)
+	assert(_route_coins_before_shop(level_3) == 12)
+	assert(
+		floori(float(_route_coins_before_shop(level_1)) * 0.7)
+		>= state.boots_cost + 2
+	)
+	assert(
+		floori(float(_route_coins_before_shop(level_2)) * 0.7)
+		>= GameState.WING_BOOST_COST + 2
+	)
+	var level_1_cache_coins := int(level_1.coin_caches[0].get("count", 0))
+	var level_2_cache_coins := int(level_2.coin_caches[0].get("count", 0))
+	var level_3_cache_coins := int(level_3.coin_caches[0].get("count", 0))
+	assert(level_3_cache_coins == 8)
+	assert(
+		floori(float(_route_coins_before_shop(level_3) + level_3_cache_coins) * 0.7)
+		>= GameState.WALL_GRIPS_COST + 2
+	)
+	assert(
+		_route_coins_before_shop(level_1)
+		+ level_1_cache_coins
+		+ int(level_1.optional_objectives[0].get("reward_coins", 0))
+		>= state.boots_cost + 6 + 2
+	)
+	assert(
+		_route_coins_before_shop(level_2)
+		+ level_2_cache_coins
+		+ int(level_2.optional_objectives[0].get("reward_coins", 0))
+		>= GameState.WING_BOOST_COST + (load("res://combat_upgrades/multi_shot.tres") as CombatUpgrade).cost
+	)
+	assert(
+		_route_coins_before_shop(level_3)
+		+ level_3_cache_coins
+		+ 4
+		>= GameState.WALL_GRIPS_COST + (load("res://combat_upgrades/charged_melee.tres") as CombatUpgrade).cost
+	)
 	assert(state.can_access_level(1))
 	assert(not state.can_access_level(2))
 	state.highest_level_unlocked = 3
@@ -19,23 +83,46 @@ func _init() -> void:
 	assert(state.can_access_level(6))
 	assert(not state.can_access_level(7))
 
-	state.coins = 12
+	state.coins = 20
+	assert(not state.buy_wing_boost())
+	assert(not state.buy_wall_grips())
+	assert(not state.buy_heart_container())
+	state.level = 2
+	assert(state.can_access_shop_item(&"wing_boost"))
+	assert(state.can_access_shop_item(&"multi_shot"))
+	assert(state.can_access_shop_item(&"heart_container"))
+	assert(state.can_access_shop_item(&"boots"))
+	assert(state.can_access_shop_item(&"dash_boost"))
+	assert(not state.can_access_shop_item(&"wall_grips"))
+	state.coins = 10
 	assert(state.buy_heart_container())
 	assert(state.max_hearts == 4)
 	assert(state.hearts == 4)
 	assert(state.coins == 0)
+	assert(state.next_heart_container_cost() == 14)
+	assert(not state.can_access_shop_item(&"heart_container"))
 	assert(not state.buy_heart_container())
-	state.coins = 12
+	state.level = 3
+	assert(state.can_access_shop_item(&"wall_grips"))
+	assert(state.can_access_shop_item(&"charged_melee"))
+	assert(state.can_access_shop_item(&"heart_container"))
+	assert(state.can_access_shop_item(&"boots"))
+	assert(state.can_access_shop_item(&"wing_boost"))
+	assert(state.can_access_shop_item(&"multi_shot"))
+	assert(state.can_access_shop_item(&"dash_boost"))
+	state.coins = 14
 	assert(state.buy_heart_container())
 	assert(state.max_hearts == 5)
 	assert(not state.buy_heart_container())
 
 	state.coins = 10
+	state.level = 2
 	assert(state.buy_wing_boost())
 	assert(state.wing_boost_purchased)
 	assert(state.coins == 0)
 	assert(not state.buy_wing_boost())
 	state.coins = 12
+	state.level = 3
 	assert(state.buy_wall_grips())
 	assert(state.wall_grips_purchased)
 	assert(state.coins == 0)
@@ -45,26 +132,43 @@ func _init() -> void:
 	retention_state.coins = 100
 	retention_state.begin_level_stats(1)
 	assert(retention_state.buy_boots())
-	assert(retention_state.buy_heart_container())
+	var dash_boost := load("res://combat_upgrades/dash_boost.tres") as CombatUpgrade
+	var multi_shot := load("res://combat_upgrades/multi_shot.tres") as CombatUpgrade
 	var charged_melee := load("res://combat_upgrades/charged_melee.tres") as CombatUpgrade
-	assert(retention_state.buy_combat_upgrade(charged_melee))
+	assert(dash_boost.cost == 6)
+	assert(multi_shot.cost == 10)
+	assert(charged_melee.cost == 10)
+	assert(retention_state.buy_combat_upgrade(dash_boost))
+	assert(not retention_state.buy_wing_boost())
+	assert(not retention_state.buy_combat_upgrade(charged_melee))
 	retention_state.begin_level_stats(2)
 	assert(retention_state.current_area_purchases.is_empty())
 	assert(retention_state.boots_purchased)
-	assert(retention_state.max_hearts == 4)
-	assert(retention_state.has_combat_upgrade(&"charged_melee"))
-	retention_state.coins = 100
+	assert(retention_state.has_combat_upgrade(&"dash_boost"))
 	assert(retention_state.buy_wing_boost())
+	assert(retention_state.buy_combat_upgrade(multi_shot))
+	assert(not retention_state.buy_combat_upgrade(charged_melee))
+	assert(retention_state.buy_heart_container())
+	assert(retention_state.max_hearts == 4)
+	retention_state.begin_level_stats(3)
+	assert(retention_state.current_area_purchases.is_empty())
+	assert(retention_state.boots_purchased)
+	assert(retention_state.wing_boost_purchased)
+	assert(retention_state.has_combat_upgrade(&"multi_shot"))
+	assert(retention_state.max_hearts == 4)
 	assert(retention_state.buy_wall_grips())
+	assert(retention_state.buy_combat_upgrade(charged_melee))
 	assert(retention_state.buy_heart_container())
 	assert(retention_state.max_hearts == 5)
 	assert(retention_state.consume_life())
 	assert(retention_state.lives == 2)
 	assert(retention_state.boots_purchased)
-	assert(not retention_state.wing_boost_purchased)
+	assert(retention_state.wing_boost_purchased)
+	assert(retention_state.has_combat_upgrade(&"dash_boost"))
+	assert(retention_state.has_combat_upgrade(&"multi_shot"))
 	assert(not retention_state.wall_grips_purchased)
+	assert(not retention_state.has_combat_upgrade(&"charged_melee"))
 	assert(retention_state.max_hearts == 4)
-	assert(retention_state.has_combat_upgrade(&"charged_melee"))
 	retention_state.free()
 
 	var retry_state = game_state_script.new()
@@ -138,6 +242,7 @@ func _init() -> void:
 	var backup_path := "user://bda_recovery_backup.cfg"
 	var previous_save := ConfigFile.new()
 	previous_save.set_value("progress", "level", 3)
+	previous_save.set_value("progress", "boots_cost", 8)
 	assert(previous_save.save(primary_path) == OK)
 	assert(backup_state._backup_valid_save(primary_path, backup_path) == OK)
 	var incomplete_save := ConfigFile.new()
@@ -146,6 +251,7 @@ func _init() -> void:
 	assert(backup_state._load_progress_from_paths(primary_path, backup_path, false))
 	assert(backup_state.last_save_recovered)
 	assert(backup_state.level == 3)
+	assert(backup_state.boots_cost == 6)
 	assert(backup_state.best_level_results.is_empty())
 	assert(backup_state.collected_coin_ids.is_empty())
 	backup_state.best_level_results["3"] = {

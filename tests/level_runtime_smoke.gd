@@ -5,6 +5,37 @@ func _ready() -> void:
 	call_deferred("_start")
 
 
+func _assert_shop_tier_ui(gameplay_scene: Node2D, stage: int) -> void:
+	gameplay_scene.call("_open_shop")
+	var shop_path := "HUD/ShopPanel/"
+	var boots := gameplay_scene.get_node(shop_path + "BuyBoots") as Button
+	var wing_boost := gameplay_scene.get_node(shop_path + "BuyWingBoost") as Button
+	var wall_grips := gameplay_scene.get_node(shop_path + "BuyWallGrips") as Button
+	var heart := gameplay_scene.get_node(shop_path + "BuyHeartContainer") as Button
+	var charged_melee := gameplay_scene.get_node(shop_path + "BuyChargedMelee") as Button
+	var multi_shot := gameplay_scene.get_node(shop_path + "BuyMultiShot") as Button
+	var long_dash := gameplay_scene.get_node(shop_path + "BuyDashBoost") as Button
+	if stage == 1:
+		assert(boots.text.contains("Recommended: Wind Boots"))
+		assert(boots.text.contains("Need 6 more"))
+		assert(long_dash.text.contains("Need 6 more"))
+		assert(wing_boost.text.contains("Unlocks in Stage 2"))
+		assert(heart.text.contains("Unlocks in Stage 2"))
+		assert(charged_melee.text.contains("Unlocks in Stage 3"))
+	elif stage == 2:
+		assert(wing_boost.text.contains("Recommended: Wing Boost"))
+		assert(wing_boost.text.contains("Need 10 more"))
+		assert(multi_shot.text.contains("Need 10 more"))
+		assert(heart.text.contains("Need 10 more"))
+		assert(wall_grips.text.contains("Unlocks in Stage 3"))
+		assert(charged_melee.text.contains("Unlocks in Stage 3"))
+	else:
+		assert(wall_grips.text.contains("Recommended: Wall Grips"))
+		assert(wall_grips.text.contains("Need 12 more"))
+		assert(charged_melee.text.contains("Need 10 more"))
+	gameplay_scene.call("_close_shop")
+
+
 func _start() -> void:
 	GameState.tutorial_seen = true
 	GameSettings.blockout_testing_mode = true
@@ -76,6 +107,7 @@ func _start() -> void:
 	var art_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
 	get_tree().root.add_child(art_scene)
 	await get_tree().process_frame
+	_assert_responsive_layout(art_scene)
 	assert(not art_scene.blockout_test_mode)
 	assert(art_scene.player.get_node("Sprite2D").visible)
 	assert(art_scene.player.get_node("Sprite2D").texture != null)
@@ -103,6 +135,8 @@ func _start() -> void:
 		get_tree().root.add_child(gameplay_scene)
 		await get_tree().process_frame
 		assert(gameplay_scene.level_data.level_order == level_order)
+		if level_order <= 3:
+			_assert_shop_tier_ui(gameplay_scene, level_order)
 		assert(gameplay_scene.level_builder.get_child_count() > 0)
 		assert(gameplay_scene.blockout_test_mode)
 		assert(gameplay_scene.get_node("Backdrop").visible)
@@ -408,12 +442,19 @@ func _start() -> void:
 			assert(ambusher.velocity.y < 0.0)
 			assert(is_zero_approx(ambusher.velocity.x))
 			assert(ambusher.global_position == ambush_start_position)
+			var ambush_teleport_target: Vector2 = (
+				gameplay_scene.player.global_position + Vector2(80.0, 0.0)
+			)
+			gameplay_scene.player.global_position = ambush_teleport_target
 			ambusher.ambush_timer = 0.0
 			ambusher._update_ambush(0.01)
 			assert(ambusher.ambush_state == ambusher.AmbushState.HIDDEN_WAIT)
 			assert(not ambusher.get_node("Sprite2D").visible)
 			assert(ambusher.ambush_timer >= 2.0)
 			assert(ambusher.global_position == ambusher.ambush_hidden_position)
+			assert(is_equal_approx(ambusher.global_position.x, ambush_teleport_target.x))
+			assert(is_equal_approx(ambusher.ambush_drop_position.x, ambush_teleport_target.x))
+			assert(ambusher.ambush_warning.global_position == ambusher.global_position)
 			assert(not ambusher._blockout_body_visual.visible)
 			ambusher.ambush_timer = 0.0
 			ambusher._update_ambush(0.01)
@@ -592,6 +633,35 @@ func _assert_jump_binding() -> void:
 				or key_event.physical_keycode == KEY_UP
 			)
 	assert(debug_up_is_bound)
+
+
+func _assert_responsive_layout(gameplay_scene: Node2D) -> void:
+	assert(bool(ProjectSettings.get_setting("display/window/size/resizable")))
+	assert(
+		str(ProjectSettings.get_setting("display/window/stretch/mode"))
+		== "canvas_items"
+	)
+	assert(
+		str(ProjectSettings.get_setting("display/window/stretch/aspect"))
+		== "expand"
+	)
+	for path in [
+		"HUD/StoryCard",
+		"HUD/ShopPanel",
+		"HUD/TutorialPanel",
+		"HUD/PausePanel",
+		"HUD/GameOver",
+		"Rescue",
+	]:
+		var panel := gameplay_scene.get_node(path) as Control
+		assert(is_equal_approx(panel.anchor_left, 0.5))
+		assert(is_equal_approx(panel.anchor_top, 0.5))
+		assert(is_equal_approx(panel.anchor_right, 0.5))
+		assert(is_equal_approx(panel.anchor_bottom, 0.5))
+	for path in ["HUD/Notice", "HUD/BossHealth"]:
+		var centered_hud := gameplay_scene.get_node(path) as Control
+		assert(is_equal_approx(centered_hud.anchor_left, 0.5))
+		assert(is_equal_approx(centered_hud.anchor_right, 0.5))
 
 
 func _test_gamepad_up_aim_and_charge(player) -> void:

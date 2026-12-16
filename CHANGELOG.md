@@ -1,5 +1,17 @@
 # Change log
 
+## Ambusher tracking telegraph
+
+- Ambushers now teleport above Baby Dragon after leaping out of view, retarget the vertical drop warning to that location, then keep the warning visible through the existing wait before falling.
+- Added runtime coverage that moves the player during the leap and verifies the hidden ambusher and damage warning relocate to the player's updated lane.
+
+## Tiered shop progression and coin pacing
+
+- Gated Ate MJ's inventory by campaign stage while keeping missed earlier-tier upgrades available in later areas. Shop buttons now show owned, affordable, short-on-coins, or future-stage status and highlight a recommended tool.
+- Set Wind Boots and Long Dash to 6 coins, Charged Melee to 10, and Heart Containers to 10 for the fourth heart and 14 for the fifth; Wing Boost, Multi-Shot Milk, and Wall Grips remain 10, 10, and 12.
+- Tuned pre-shop route coins to 12, 18, and 12 in Stages 1–3, and increased the Stage 3 hidden cache to eight coins to support its higher-cost upgrades.
+- Updated content-progression checks for stage locks, purchase prices, heart tiers, and route coin pacing.
+
 ## Visual testing toggle, aim controls, and zero-lives flow
 
 - Made Block-Out Test Mode an opt-in, persisted Settings toggle. Normal sprites and backgrounds remain assigned and are restored by default.
