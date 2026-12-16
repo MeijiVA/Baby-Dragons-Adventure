@@ -3,6 +3,7 @@
 ## Ambusher tracking telegraph
 
 - Ambushers now teleport above Baby Dragon after leaping out of view, retarget the vertical drop warning to that location, then keep the warning visible through the existing wait before falling.
+- Shortened the hidden wait to 1.15 seconds and increased the drop's initial speed so the warning provides a brief reaction window, while the attack itself is quick.
 - Added runtime coverage that moves the player during the leap and verifies the hidden ambusher and damage warning relocate to the player's updated lane.
 
 ## Tiered shop progression and coin pacing

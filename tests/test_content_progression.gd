@@ -184,6 +184,8 @@ func _init() -> void:
 	retry_state.boots_purchased = true
 	retry_state.wing_boost_purchased = true
 	retry_state.current_area_purchases = {"wing_boost": 1}
+	assert(retry_state.record_enemy_defeat(&"level_4_enemy_1"))
+	assert(not retry_state.record_enemy_defeat(&"level_4_enemy_1"))
 	assert(retry_state.claim_coin(&"level_4_route_coin_2"))
 	assert(not retry_state.claim_coin(&"level_4_route_coin_2"))
 	retry_state.prepare_checkpoint_retry()
@@ -197,8 +199,10 @@ func _init() -> void:
 	assert(not retry_state.wing_boost_purchased)
 	assert(retry_state.current_area_purchases.is_empty())
 	assert(retry_state.has_collected_coin(&"level_4_route_coin_2"))
+	assert(retry_state.has_defeated_enemy(&"level_4_enemy_1"))
 	retry_state.begin_level_stats(4, true)
 	assert(not retry_state.has_collected_coin(&"level_4_route_coin_2"))
+	assert(not retry_state.has_defeated_enemy(&"level_4_enemy_1"))
 	retry_state.free()
 
 	state.milk = 28
@@ -254,6 +258,7 @@ func _init() -> void:
 	assert(backup_state.boots_cost == 6)
 	assert(backup_state.best_level_results.is_empty())
 	assert(backup_state.collected_coin_ids.is_empty())
+	assert(backup_state.defeated_enemy_ids.is_empty())
 	backup_state.best_level_results["3"] = {
 		"time_seconds": 45.0,
 		"coins": 5,
@@ -265,6 +270,7 @@ func _init() -> void:
 	backup_state.current_area_purchases = {"wall_grips": 1}
 	backup_state.purchase_area_level = 3
 	backup_state.collected_coin_ids = {"level_3_route_coin_4": true}
+	backup_state.defeated_enemy_ids = {"level_3_enemy_2": true}
 	assert(backup_state.save_progress(primary_path, backup_path))
 	backup_state.free()
 	var loaded_state = game_state_script.new()
@@ -274,6 +280,7 @@ func _init() -> void:
 	assert(loaded_state.current_area_purchases == {"wall_grips": 1})
 	assert(loaded_state.purchase_area_level == 3)
 	assert(loaded_state.has_collected_coin(&"level_3_route_coin_4"))
+	assert(loaded_state.has_defeated_enemy(&"level_3_enemy_2"))
 	loaded_state.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(primary_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path))

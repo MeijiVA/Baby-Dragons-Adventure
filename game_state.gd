@@ -3,7 +3,7 @@ extends Node
 const SAVE_PATH := "user://save.cfg"
 const SAVE_BACKUP_PATH := "user://save.cfg.bak"
 const SAVE_SECTION := "progress"
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const BOOTS_COST := 6
 const WING_BOOST_COST := 10
 const WALL_GRIPS_COST := 12
@@ -28,6 +28,7 @@ var milk := 50
 var level_start_milk := 50
 var coins := 0
 var collected_coin_ids: Dictionary = {}
+var defeated_enemy_ids: Dictionary = {}
 var boots_purchased := false
 var boots_cost := BOOTS_COST
 var wing_boost_purchased := false
@@ -38,6 +39,10 @@ var tutorial_seen := false
 var checkpoint := 1
 var checkpoint_position := 110.0
 var paused := false
+## Difficulty chosen for this run (0 Story, 1 Adventure, 2 Challenge). It is
+## applied through GameSettings so the existing effects are reused, and saved
+## with the run so Continue can restore it.
+var difficulty := 1
 var story_flags: Dictionary = {}
 var quest_state: Dictionary = {}
 var objective_progress: Dictionary = {}
@@ -69,6 +74,7 @@ func reset_game() -> void:
 	level_start_milk = 50
 	coins = 0
 	collected_coin_ids.clear()
+	defeated_enemy_ids.clear()
 	boots_purchased = false
 	boots_cost = BOOTS_COST
 	wing_boost_purchased = false
@@ -79,6 +85,8 @@ func reset_game() -> void:
 	checkpoint = 1
 	checkpoint_position = 110.0
 	paused = false
+	# A fresh adventure starts on the difficulty currently in effect.
+	difficulty = current_difficulty()
 	story_flags.clear()
 	quest_state.clear()
 	objective_progress.clear()
@@ -99,6 +107,18 @@ func reset_game() -> void:
 	last_level_results.clear()
 	best_level_results.clear()
 	last_save_recovered = false
+
+
+## The difficulty currently in effect, read from the settings autoload. The
+## autoload is found by node path so this script still compiles and loads saves
+## in tests that run without autoloads, where the run keeps its own value.
+func current_difficulty() -> int:
+	var tree := Engine.get_main_loop() as SceneTree
+	var settings := tree.root.get_node_or_null("GameSettings") if tree != null else null
+	if settings == null:
+		return clampi(difficulty, 0, 2)
+	return clampi(int(settings.get("difficulty")), 0, 2)
+
 
 func refill() -> bool:
 	if coins < 2 or milk >= 50:
@@ -226,6 +246,7 @@ func begin_level_stats(level_order: int, force_reset: bool = false) -> void:
 	purchase_area_level = level_order
 	if force_reset:
 		_clear_collected_coins_for_level(level_order)
+		defeated_enemy_ids.clear()
 	if not force_reset and active_stats_level == level_order:
 		return
 	active_stats_level = level_order
@@ -267,6 +288,18 @@ func claim_coin(coin_id: StringName) -> bool:
 	if key.is_empty() or bool(collected_coin_ids.get(key, false)):
 		return false
 	collected_coin_ids[key] = true
+	return true
+
+
+func has_defeated_enemy(enemy_id: StringName) -> bool:
+	return bool(defeated_enemy_ids.get(str(enemy_id), false))
+
+
+func record_enemy_defeat(enemy_id: StringName) -> bool:
+	var key := str(enemy_id)
+	if key.is_empty() or bool(defeated_enemy_ids.get(key, false)):
+		return false
+	defeated_enemy_ids[key] = true
 	return true
 
 
@@ -437,6 +470,7 @@ func save_progress(
 ) -> bool:
 	var config := ConfigFile.new()
 	config.set_value(SAVE_SECTION, "save_version", SAVE_VERSION)
+	config.set_value(SAVE_SECTION, "difficulty", difficulty)
 	config.set_value(SAVE_SECTION, "level", level)
 	config.set_value(SAVE_SECTION, "checkpoint", checkpoint)
 	config.set_value(SAVE_SECTION, "checkpoint_position", checkpoint_position)
@@ -446,6 +480,7 @@ func save_progress(
 	config.set_value(SAVE_SECTION, "level_start_milk", level_start_milk)
 	config.set_value(SAVE_SECTION, "coins", coins)
 	config.set_value(SAVE_SECTION, "collected_coin_ids", collected_coin_ids)
+	config.set_value(SAVE_SECTION, "defeated_enemy_ids", defeated_enemy_ids)
 	config.set_value(SAVE_SECTION, "boots_purchased", boots_purchased)
 	config.set_value(SAVE_SECTION, "boots_cost", boots_cost)
 	config.set_value(SAVE_SECTION, "wing_boost_purchased", wing_boost_purchased)
@@ -508,6 +543,12 @@ func _load_progress_from_paths(
 	if config == null:
 		return false
 	level = clampi(int(config.get_value(SAVE_SECTION, "level")), 1, 6)
+	# Saves written before the key existed keep the difficulty already in effect.
+	difficulty = clampi(
+		int(config.get_value(SAVE_SECTION, "difficulty", current_difficulty())),
+		0,
+		2
+	)
 	checkpoint = clampi(int(config.get_value(SAVE_SECTION, "checkpoint", level)), 1, 6)
 	checkpoint_position = maxf(float(config.get_value(SAVE_SECTION, "checkpoint_position", 110.0)), 110.0)
 	max_hearts = clampi(int(config.get_value(SAVE_SECTION, "max_hearts", 3)), 3, 5)
@@ -522,6 +563,11 @@ func _load_progress_from_paths(
 	collected_coin_ids = config.get_value(
 		SAVE_SECTION,
 		"collected_coin_ids",
+		{}
+	) as Dictionary
+	defeated_enemy_ids = config.get_value(
+		SAVE_SECTION,
+		"defeated_enemy_ids",
 		{}
 	) as Dictionary
 	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))

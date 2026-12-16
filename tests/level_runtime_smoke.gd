@@ -1,21 +1,30 @@
 extends Node
 
+const LEVEL_CATALOG := preload("res://level_catalog.gd")
+const PLAYER_SCRIPT := preload("res://player.gd")
+const ABILITY_ICONS := preload("res://ability_icons.gd")
+const SHARED_SETTINGS_SCENE := "res://settings_panel.tscn"
+
 
 func _ready() -> void:
 	call_deferred("_start")
 
 
 func _assert_shop_tier_ui(gameplay_scene: Node2D, stage: int) -> void:
-	# Earlier movement checks leave upgrades purchased, which would make the shop
-	# show "Owned" instead of the tier guidance this helper verifies.
-	var saved_boots := GameState.boots_purchased
-	var saved_wing_boost := GameState.wing_boost_purchased
-	var saved_wall_grips := GameState.wall_grips_purchased
-	var saved_coins := GameState.coins
+	var previous_level := GameState.level
+	var previous_coins := GameState.coins
+	var previous_max_hearts := GameState.max_hearts
+	var previous_boots_purchased := GameState.boots_purchased
+	var previous_wing_boost_purchased := GameState.wing_boost_purchased
+	var previous_wall_grips_purchased := GameState.wall_grips_purchased
+	var previous_combat_upgrades := GameState.combat_upgrades.duplicate(true)
+	GameState.level = stage
+	GameState.coins = 0
+	GameState.max_hearts = 3
 	GameState.boots_purchased = false
 	GameState.wing_boost_purchased = false
 	GameState.wall_grips_purchased = false
-	GameState.coins = 0
+	GameState.combat_upgrades.clear()
 	gameplay_scene.call("_open_shop")
 	var shop_path := "HUD/ShopPanel/"
 	var boots := gameplay_scene.get_node(shop_path + "BuyBoots") as Button
@@ -44,10 +53,139 @@ func _assert_shop_tier_ui(gameplay_scene: Node2D, stage: int) -> void:
 		assert(wall_grips.text.contains("Need 12 more"))
 		assert(charged_melee.text.contains("Need 10 more"))
 	gameplay_scene.call("_close_shop")
-	GameState.boots_purchased = saved_boots
-	GameState.wing_boost_purchased = saved_wing_boost
-	GameState.wall_grips_purchased = saved_wall_grips
-	GameState.coins = saved_coins
+	GameState.level = previous_level
+	GameState.coins = previous_coins
+	GameState.max_hearts = previous_max_hearts
+	GameState.boots_purchased = previous_boots_purchased
+	GameState.wing_boost_purchased = previous_wing_boost_purchased
+	GameState.wall_grips_purchased = previous_wall_grips_purchased
+	GameState.combat_upgrades.clear()
+	for upgrade_id in previous_combat_upgrades:
+		GameState.combat_upgrades[upgrade_id] = previous_combat_upgrades[upgrade_id]
+
+
+## Bottom-strip notices now share one countdown instead of staying forever.
+## Time is driven by calling the tick with synthetic deltas (like the dialogue
+## reveal), so nothing waits for real seconds; every changed field is restored.
+func _assert_notice_lifetime(gameplay_scene: Node2D) -> void:
+	var previous_coins := GameState.coins
+	var previous_milk := GameState.milk
+	var previous_boots := GameState.boots_purchased
+	var previous_level := GameState.level
+	var previous_paused := GameState.paused
+	var previous_area_purchases := GameState.current_area_purchases.duplicate(true)
+	var previous_secrets := GameState.secret_collectibles.duplicate(true)
+	var previous_secret_count := GameState.level_secret_collectibles_collected
+	var previous_quests := GameState.quest_state.duplicate(true)
+	var previous_objective_progress := GameState.objective_progress.duplicate(true)
+	var previous_optional_progress: Dictionary = (
+		gameplay_scene.optional_objective_progress.duplicate(true)
+	)
+	var previous_notice: String = gameplay_scene.notice.text
+	gameplay_scene.call("_open_shop")
+	# 1. The report: a Wind Boots purchase used to sit in the strip forever.
+	GameState.coins = GameState.boots_cost
+	GameState.boots_purchased = false
+	gameplay_scene.call("_purchase_boots")
+	var boots_message: String = gameplay_scene.notice.text
+	assert(boots_message.contains("Wind Boots"))
+	assert(not boots_message.is_empty())
+	gameplay_scene.call("_tick_notice", 2.9)
+	assert(not gameplay_scene.notice.text.is_empty())
+	gameplay_scene.call("_tick_notice", 0.2)
+	assert(gameplay_scene.notice.text.is_empty())
+	assert(is_equal_approx(gameplay_scene._notice_left, 0.0))
+	# 2. Two purchases 1.5 s apart: the first countdown never wipes the second.
+	GameState.coins = 100
+	GameState.milk = 0
+	gameplay_scene.call("_purchase_shop_refill")
+	var refill_message: String = gameplay_scene.notice.text
+	assert(refill_message.contains("refilled"))
+	gameplay_scene.call("_tick_notice", 1.5)
+	assert(gameplay_scene.notice.text == refill_message)
+	GameState.boots_purchased = false
+	gameplay_scene.call("_purchase_boots")
+	assert(gameplay_scene.notice.text == boots_message)
+	gameplay_scene.call("_tick_notice", 1.5)
+	assert(gameplay_scene.notice.text == boots_message)
+	gameplay_scene.call("_tick_notice", 1.4)
+	assert(gameplay_scene.notice.text == boots_message)
+	gameplay_scene.call("_tick_notice", 0.2)
+	assert(gameplay_scene.notice.text.is_empty())
+	# 3. A notice written after a purchase (boss or story text) is not cleared.
+	GameState.coins = GameState.boots_cost
+	GameState.boots_purchased = false
+	gameplay_scene.call("_purchase_boots")
+	assert(gameplay_scene.notice.text == boots_message)
+	gameplay_scene.notice.text = "Dragon Lady defeated."
+	gameplay_scene.call("_tick_notice", 3.1)
+	assert(gameplay_scene.notice.text == "Dragon Lady defeated.")
+	assert(is_equal_approx(gameplay_scene._notice_left, 0.0))
+	assert(gameplay_scene._notice_owner == "")
+	# 4. A failed purchase clears after the same 3.0 s.
+	GameState.boots_purchased = false
+	GameState.coins = 0
+	gameplay_scene.call("_purchase_boots")
+	assert(gameplay_scene.notice.text.contains("cost"))
+	gameplay_scene.call("_tick_notice", 2.9)
+	assert(not gameplay_scene.notice.text.is_empty())
+	gameplay_scene.call("_tick_notice", 0.2)
+	assert(gameplay_scene.notice.text.is_empty())
+	# 5. A newly included notice (secret Dragon Scale) clears after 3.0 s too.
+	var pickable := Area2D.new()
+	gameplay_scene.get_node("Actors").add_child(pickable)
+	gameplay_scene.call(
+		"_on_secret_collectible_body",
+		gameplay_scene.player,
+		&"smoke_notice_secret",
+		pickable
+	)
+	var secret_message: String = gameplay_scene.notice.text
+	assert(secret_message.contains("Secret Dragon Scale"))
+	gameplay_scene.call("_tick_notice", 2.9)
+	assert(gameplay_scene.notice.text == secret_message)
+	gameplay_scene.call("_tick_notice", 0.2)
+	assert(gameplay_scene.notice.text.is_empty())
+	# 6. The countdown freezes while the pause panel is open.
+	GameState.coins = GameState.boots_cost
+	GameState.boots_purchased = false
+	gameplay_scene.call("_purchase_boots")
+	assert(not gameplay_scene.notice.text.is_empty())
+	var left_before_pause: float = gameplay_scene._notice_left
+	assert(left_before_pause > 0.0)
+	GameState.paused = true
+	gameplay_scene.call("_process", 1.0)
+	assert(is_equal_approx(gameplay_scene._notice_left, left_before_pause))
+	assert(not gameplay_scene.notice.text.is_empty())
+	GameState.paused = false
+	gameplay_scene.call("_tick_notice", left_before_pause)
+	assert(gameplay_scene.notice.text.is_empty())
+	gameplay_scene.call("_close_shop")
+	gameplay_scene.notice.text = previous_notice
+	gameplay_scene._notice_left = 0.0
+	gameplay_scene._notice_owner = ""
+	GameState.level = previous_level
+	GameState.coins = previous_coins
+	GameState.milk = previous_milk
+	GameState.boots_purchased = previous_boots
+	GameState.current_area_purchases.clear()
+	for key in previous_area_purchases:
+		GameState.current_area_purchases[key] = previous_area_purchases[key]
+	GameState.secret_collectibles.clear()
+	for key in previous_secrets:
+		GameState.secret_collectibles[key] = previous_secrets[key]
+	GameState.level_secret_collectibles_collected = previous_secret_count
+	GameState.quest_state.clear()
+	for key in previous_quests:
+		GameState.quest_state[key] = previous_quests[key]
+	GameState.objective_progress.clear()
+	for key in previous_objective_progress:
+		GameState.objective_progress[key] = previous_objective_progress[key]
+	gameplay_scene.optional_objective_progress.clear()
+	for key in previous_optional_progress:
+		gameplay_scene.optional_objective_progress[key] = previous_optional_progress[key]
+	GameState.paused = previous_paused
+	gameplay_scene.update_hud()
 
 
 func _start() -> void:
@@ -68,30 +206,76 @@ func _start() -> void:
 	assert(is_equal_approx(hazard.amplitude, 48.0))
 	hazard.free()
 
+	var original_difficulty: int = GameSettings.difficulty
 	var menu_scene := (load("res://menu.tscn") as PackedScene).instantiate()
+	# Keep this test's own scene alive: the menu only announces navigation.
+	menu_scene.change_scene_on_navigation = false
 	get_tree().root.add_child(menu_scene)
 	await get_tree().process_frame
 	assert(not menu_scene.get_node("Story").visible)
 	assert(menu_scene.get_node("VBox").visible)
-	assert(menu_scene.get_node("Story/MommyReaction").texture is AtlasTexture)
+	assert(not menu_scene.get_node("DifficultyPicker").visible)
+	# Menu art is replaced by flat colour blocks, never textures.
+	assert(menu_scene.get_node("Story/MommyReaction") is ColorRect)
+	assert(menu_scene.get_node("Story/KidnappingVehicle") is ColorRect)
+	assert(menu_scene.get_node("VBox/Portrait") is ColorRect)
 	menu_scene.get_node("VBox/Controls").emit_signal("pressed")
 	assert(menu_scene.get_node("ControlsPanel").visible)
 	assert(not menu_scene.get_node("VBox").visible)
 	menu_scene.get_node("ControlsPanel/Close").emit_signal("pressed")
 	menu_scene.open_settings()
-	var blockout_toggle := menu_scene.get_node("SettingsPanel/BlockoutTestingMode") as CheckButton
-	assert(blockout_toggle is CheckButton)
+	assert(menu_scene.get_node("SettingsPanel").visible)
+	# Block-out rendering is permanent, so the old test-mode toggle is gone.
+	assert(menu_scene.get_node_or_null("SettingsPanel/BlockoutTestingMode") == null)
+	# Difficulty moved to the adventure picker, so Settings no longer has a row.
+	assert(menu_scene.get_node_or_null("SettingsPanel/Difficulty") == null)
+	# The main menu shows the one shared settings scene, not a private copy.
+	assert(menu_scene.get_node("SettingsPanel").scene_file_path == SHARED_SETTINGS_SCENE)
+	var reduced_flash_toggle := menu_scene.get_node("SettingsPanel/ReducedFlash") as CheckButton
+	assert(reduced_flash_toggle is CheckButton)
 	assert(
-		blockout_toggle.toggled.is_connected(
-			Callable(GameSettings, "set_blockout_testing_mode")
+		reduced_flash_toggle.toggled.is_connected(
+			Callable(GameSettings, "set_reduced_flash")
 		)
 	)
 	menu_scene.close_settings()
+	assert(not menu_scene.get_node("SettingsPanel").visible)
+	assert(menu_scene.get_node("VBox").visible)
+	# Start Adventure now asks for a difficulty before showing the story.
 	menu_scene.get_node("VBox/Start").emit_signal("pressed")
-	assert(menu_scene.get_node("Story").visible)
+	assert(menu_scene.get_node("DifficultyPicker").visible)
+	assert(not menu_scene.get_node("Story").visible)
 	assert(not menu_scene.get_node("VBox").visible)
+	# The highlighted difficulty carries a text mark and owns keyboard focus.
+	var picker_focus := menu_scene.get_viewport().gui_get_focus_owner() as Button
+	assert(picker_focus != null)
+	assert(picker_focus.get_parent() == menu_scene.get_node("DifficultyPicker/Options"))
+	assert(picker_focus.text.contains("current"))
+	# The picker stays inside the safe area at normal, wide and phone sizes.
+	var original_window_size := get_tree().root.size
+	for window_size in [Vector2i(1280, 720), Vector2i(1680, 720), Vector2i(720, 1280)]:
+		get_tree().root.size = window_size
+		await get_tree().process_frame
+		var view := menu_scene.get_viewport().get_visible_rect()
+		assert(view.encloses((menu_scene.get_node("DifficultyPicker") as Control).get_global_rect()))
+		assert(view.encloses((menu_scene.get_node("VBox") as Control).get_global_rect()))
+	get_tree().root.size = original_window_size
+	await get_tree().process_frame
+	# Back returns to the main menu without choosing anything.
+	menu_scene.get_node("DifficultyPicker/Options/Back").emit_signal("pressed")
+	assert(not menu_scene.get_node("DifficultyPicker").visible)
+	assert(menu_scene.get_node("VBox").visible)
+	# Choosing a difficulty applies it and then shows the story screen.
+	menu_scene.get_node("VBox/Start").emit_signal("pressed")
+	menu_scene.get_node("DifficultyPicker/Options/Challenge").emit_signal("pressed")
+	assert(menu_scene.get_node("Story").visible)
+	assert(not menu_scene.get_node("DifficultyPicker").visible)
+	assert(GameSettings.difficulty == 2)
 	menu_scene.queue_free()
 	await get_tree().process_frame
+	await _test_continue_and_level_select_difficulty()
+	GameSettings.difficulty = 1
+	GameState.paused = false
 	GameState.level = 1
 	GameState.hearts = 3
 	GameState.max_hearts = 3
@@ -122,18 +306,25 @@ func _start() -> void:
 	get_tree().root.add_child(art_scene)
 	await get_tree().process_frame
 	_assert_responsive_layout(art_scene)
-	assert(not art_scene.blockout_test_mode)
-	assert(art_scene.player.get_node("Sprite2D").visible)
+	await _assert_ability_icon_layout(art_scene)
+	# The legacy toggle no longer selects a textured mode: rendering stays flat
+	# even with the setting turned off.
+	assert(art_scene.blockout_test_mode)
+	assert(not art_scene.player.get_node("Sprite2D").visible)
 	assert(art_scene.player.get_node("Sprite2D").texture != null)
-	assert(not art_scene.get_node("Backdrop").visible)
-	var visible_enemy_found := false
+	assert(is_instance_valid(art_scene.player.blockout_body_visual))
+	assert(art_scene.player.blockout_body_visual.visible)
+	assert(art_scene.get_node("Backdrop").visible)
+	assert(not art_scene.get_node("OriginalForest").visible)
+	var flat_enemy_found := false
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if not bool(enemy.get("boss")):
-			assert(enemy.get_node("Sprite2D").visible)
+			assert(not enemy.get_node("Sprite2D").visible)
 			assert(enemy.get_node("Sprite2D").texture != null)
-			visible_enemy_found = true
+			assert(is_instance_valid(enemy.get_node_or_null("BlockoutEnemyBody")))
+			flat_enemy_found = true
 			break
-	assert(visible_enemy_found)
+	assert(flat_enemy_found)
 	art_scene.free()
 	await get_tree().process_frame
 	GameSettings.blockout_testing_mode = true
@@ -151,6 +342,8 @@ func _start() -> void:
 		assert(gameplay_scene.level_data.level_order == level_order)
 		if level_order <= 3:
 			_assert_shop_tier_ui(gameplay_scene, level_order)
+		if level_order == 1:
+			_assert_notice_lifetime(gameplay_scene)
 		assert(gameplay_scene.level_builder.get_child_count() > 0)
 		assert(gameplay_scene.blockout_test_mode)
 		assert(gameplay_scene.get_node("Backdrop").visible)
@@ -177,6 +370,66 @@ func _start() -> void:
 			assert(gameplay_scene.story_card.visible)
 			gameplay_scene._close_story_card()
 			assert(not gameplay_scene.story_card.visible)
+		if gameplay_scene.level_data.has_shop:
+			var ate_mj := gameplay_scene.story_npc_actors.get("Ate MJ") as Node2D
+			assert(is_instance_valid(ate_mj))
+			GameState.paused = false
+			# Put Baby Dragon back afterwards: the movement tests below assume
+			# the level start, not the shop.
+			var bubble_origin: Vector2 = gameplay_scene.player.global_position
+			gameplay_scene.player.global_position = (
+				ate_mj.global_position + Vector2(120.0, 0.0)
+			)
+			gameplay_scene._update_interact_bubble()
+			assert(gameplay_scene.interact_bubble.visible)
+			assert(
+				gameplay_scene.interact_bubble_text.text.contains(
+					InputSettings.binding_label("interact")
+				)
+			)
+			gameplay_scene.player.global_position = (
+				ate_mj.global_position + Vector2(900.0, 0.0)
+			)
+			gameplay_scene._update_interact_bubble()
+			assert(not gameplay_scene.interact_bubble.visible)
+			gameplay_scene.player.global_position = bubble_origin
+			gameplay_scene.player.velocity = Vector2.ZERO
+		# Clearing the encounter shows a popup instead of a blocking dialogue,
+		# and every state change that dialogue carried still happens at once.
+		if not gameplay_scene.level_data.encounter_clear_speaker.is_empty():
+			GameState.paused = false
+			gameplay_scene.cleared = gameplay_scene.required - 1
+			gameplay_scene.on_enemy_defeated()
+			assert(gameplay_scene.cleared >= gameplay_scene.required)
+			assert(gameplay_scene.toast.visible)
+			assert(not GameState.paused)
+			assert(not gameplay_scene.story_card.visible)
+			assert(gameplay_scene.toast_text.text.contains("You can proceed"))
+			assert(
+				GameState.has_story_flag(
+					StringName("%s_encounter_cleared" % gameplay_scene.level_data.level_id)
+				)
+			)
+			var toast_rest: Vector2 = gameplay_scene._toast_rest_position()
+			assert(is_equal_approx(gameplay_scene.toast.position.y, toast_rest.y))
+			var toast_view := gameplay_scene.get_viewport().get_visible_rect().size
+			assert(
+				toast_rest.x + gameplay_scene.TOAST_SIDE_WIDTH <= toast_view.x
+			)
+			assert(
+				toast_rest.y + gameplay_scene.TOAST_HEIGHT
+				<= toast_view.y - gameplay_scene.TOAST_NOTICE_CLEARANCE
+			)
+			# With the Android pad showing, the popup lifts above the buttons.
+			gameplay_scene.touch_controls.visible = true
+			var touch_rest: Vector2 = gameplay_scene._toast_rest_position()
+			assert(touch_rest.y < toast_rest.y)
+			assert(
+				touch_rest.y + gameplay_scene.TOAST_HEIGHT
+				<= toast_view.y - 4.0 * gameplay_scene.TOAST_TOUCH_BUTTON - 60.0
+			)
+			gameplay_scene.touch_controls.visible = false
+			gameplay_scene.toast.visible = false
 		var expected_hazard_count: int = (
 			gameplay_scene.level_data.hazards.size()
 			if not gameplay_scene.level_data.hazards.is_empty()
@@ -186,6 +439,44 @@ func _start() -> void:
 			get_tree().get_nodes_in_group("spike_hazards").size()
 			== expected_hazard_count
 		)
+		# Shops and checkpoints are safe zones: nothing dangerous inside.
+		for zone_hazard in get_tree().get_nodes_in_group("spike_hazards"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_hazard as Node2D).global_position.x
+				)
+			)
+		for zone_obstacle in get_tree().get_nodes_in_group("route_obstacles"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_obstacle as Node2D).global_position.x
+				)
+			)
+		for zone_enemy in get_tree().get_nodes_in_group("enemies"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_enemy as Node2D).global_position.x
+				)
+			)
+		for zone_block in get_tree().get_nodes_in_group("terrain_blocks"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_block as Node2D).global_position.x
+				)
+			)
+		for piece_node in get_tree().get_nodes_in_group("authored_set_piece"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(piece_node as Node2D).global_position.x
+				)
+			)
+		if not gameplay_scene.level_data.has_shop:
+			var zone_center: float = gameplay_scene.level_data.checkpoint_x
+			assert(gameplay_scene.is_inside_safe_zone(zone_center))
+			assert(gameplay_scene.is_inside_safe_zone(zone_center + 300.0))
+			assert(not gameplay_scene.is_inside_safe_zone(zone_center + 400.0))
+			assert(gameplay_scene.safe_zone_blocks_enemy(zone_center + 390.0))
+			assert(not gameplay_scene.safe_zone_blocks_enemy(zone_center + 420.0))
 		var expected_set_piece_count := 0
 		for piece in gameplay_scene.level_data.set_pieces:
 			expected_set_piece_count += piece.get("platforms", []).size()
@@ -464,7 +755,8 @@ func _start() -> void:
 			ambusher._update_ambush(0.01)
 			assert(ambusher.ambush_state == ambusher.AmbushState.HIDDEN_WAIT)
 			assert(not ambusher.get_node("Sprite2D").visible)
-			assert(ambusher.ambush_timer >= 2.0)
+			assert(ambusher.ambush_timer >= 0.9)
+			assert(ambusher.ambush_timer <= 1.3)
 			assert(ambusher.global_position == ambusher.ambush_hidden_position)
 			assert(is_equal_approx(ambusher.global_position.x, ambush_teleport_target.x))
 			assert(is_equal_approx(ambusher.ambush_drop_position.x, ambush_teleport_target.x))
@@ -473,7 +765,122 @@ func _start() -> void:
 			ambusher.ambush_timer = 0.0
 			ambusher._update_ambush(0.01)
 			assert(ambusher.ambush_state == ambusher.AmbushState.DROP)
+			assert(is_equal_approx(ambusher.velocity.y, ambusher.AMBUSH_DROP_SPEED))
 			assert(ambusher._blockout_body_visual.visible)
+
+			# Above the screen the ambusher follows Baby Dragon every frame:
+			# body, collision, drop point and warning lane all move together.
+			ambusher.ambush_state = ambusher.AmbushState.HIDDEN_WAIT
+			ambusher.ambush_locked = false
+			ambusher.ambush_hang_timer = 0.0
+			ambusher.ambush_timer = 30.0
+			ambusher._teleport_ambusher_above_player()
+			var follow_from_x: float = ambusher.global_position.x
+			gameplay_scene.player.global_position += Vector2(200.0, 0.0)
+			for _follow_frame in range(4):
+				await get_tree().physics_frame
+			assert(not ambusher.ambush_locked)
+			assert(ambusher.global_position.x > follow_from_x + 150.0)
+			assert(
+				absf(ambusher.ambush_drop_position.x - gameplay_scene.player.global_position.x)
+				< 8.0
+			)
+			assert(is_equal_approx(ambusher.global_position.x, ambusher.ambush_drop_position.x))
+			assert(
+				is_equal_approx(
+					ambusher.ambush_warning.global_position.x,
+					ambusher.ambush_drop_position.x
+				)
+			)
+			# The lane still starts at the spider and ends on the drop point.
+			var follow_bounds := _polygon_bounds(ambush_hitbox.polygon)
+			assert(
+				is_equal_approx(follow_bounds.size.x, ambusher.AMBUSH_DAMAGE_RADIUS * 2.0)
+			)
+			assert(is_equal_approx(follow_bounds.position.x, -ambusher.AMBUSH_DAMAGE_RADIUS))
+			assert(
+				is_equal_approx(
+					follow_bounds.size.y,
+					ambusher.AMBUSH_HIDDEN_HEIGHT + ambusher.AMBUSH_DAMAGE_RADIUS * 2.0
+				)
+			)
+
+			# The moment any of the spider reaches the view the x locks: from
+			# then on it falls on one line and never follows again.
+			var ambush_view: Rect2 = ambusher._ambush_camera_rect()
+			assert(ambush_view.size.x > 0.0)
+			assert(ambush_view.size.y > 0.0)
+			assert(ambush_view.has_point(gameplay_scene.player.global_position))
+			ambusher.ambush_state = ambusher.AmbushState.DROP
+			ambusher.ambush_locked = false
+			ambusher.ambush_hang_timer = 0.0
+			ambusher.global_position = Vector2(
+				gameplay_scene.player.global_position.x,
+				ambush_view.position.y - ambusher.AMBUSH_BODY_RADIUS - 120.0
+			)
+			assert(not ambusher._ambush_body_in_camera_view())
+			gameplay_scene.player.global_position += Vector2(90.0, 0.0)
+			ambusher._update_ambush(0.0)
+			assert(not ambusher.ambush_locked)
+			assert(
+				absf(ambusher.global_position.x - gameplay_scene.player.global_position.x)
+				< 8.0
+			)
+			ambusher.global_position.y = ambush_view.position.y + 10.0
+			assert(ambusher._ambush_body_in_camera_view())
+			ambusher._update_ambush(0.0)
+			assert(ambusher.ambush_locked)
+			assert(is_zero_approx(ambusher.velocity.y))
+			assert(ambusher.ambush_hang_timer >= 0.5)
+			assert(ambusher.ambush_warning.visible)
+			var locked_x: float = ambusher.global_position.x
+			assert(
+				is_equal_approx(
+					ambusher.ambush_drop_position.y,
+					ambusher._ambush_surface_y(locked_x) - 48.0
+				)
+			)
+			gameplay_scene.player.global_position += Vector2(520.0, 0.0)
+			ambusher._update_ambush(1.0 / 60.0)
+			assert(is_equal_approx(ambusher.global_position.x, locked_x))
+			assert(is_equal_approx(ambusher.ambush_warning.global_position.x, locked_x))
+			assert(is_equal_approx(ambusher.ambush_drop_position.x, locked_x))
+			# The hang is the dodge window: half a second at least, lane on
+			# screen, no falling, and then the old drop speed.
+			var hang_elapsed := 0.0
+			while ambusher.ambush_hang_timer > 0.0 and hang_elapsed < 2.0:
+				assert(ambusher.ambush_warning.visible)
+				assert(is_zero_approx(ambusher.velocity.y))
+				ambusher._update_ambush(1.0 / 120.0)
+				hang_elapsed += 1.0 / 120.0
+			assert(hang_elapsed >= 0.5)
+			assert(ambusher.ambush_hang_timer <= 0.0)
+			assert(ambusher.ambush_state == ambusher.AmbushState.DROP)
+			assert(ambusher.ambush_warning.visible)
+			ambusher._update_ambush(1.0 / 120.0)
+			assert(is_equal_approx(ambusher.velocity.y, ambusher.AMBUSH_DROP_SPEED))
+			assert(is_equal_approx(ambusher.global_position.x, locked_x))
+			assert(is_equal_approx(ambusher.ambush_warning.global_position.x, locked_x))
+			# Lock to impact, the hang plus the fall it has already begun, is
+			# still more time than the player needs to leave the lane.
+			var fall_seconds: float = (
+				absf(ambusher.global_position.y - ambusher.ambush_drop_position.y)
+				/ ambusher.AMBUSH_DROP_SPEED
+			)
+			assert(hang_elapsed + fall_seconds >= 0.5)
+			# A stagger cancels the ambush: lane gone, spider solid and visible
+			# again instead of an invisible ghost.
+			ambusher.ambush_state = ambusher.AmbushState.HIDDEN_WAIT
+			ambusher._set_ambush_visible(false)
+			ambusher._cancel_ambush_for_stagger()
+			assert(ambusher.ambush_state == ambusher.AmbushState.NONE)
+			assert(not ambusher.ambush_warning.visible)
+			assert(ambusher._blockout_body_visual.visible)
+			# And the end of the attack puts the lock away and the lane out.
+			ambusher._finish_ambush()
+			assert(not ambusher.ambush_locked)
+			assert(is_zero_approx(ambusher.ambush_hang_timer))
+			assert(not ambusher.ambush_warning.visible)
 
 			var charger: CharacterBody2D
 			for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -526,6 +933,231 @@ func _start() -> void:
 				dragon_lady._dead = false
 				dragon_lady.attack_state = 0
 				dragon_lady._update_boss_visual(0.0)
+			# Arena walls replace the old locked camera.
+			var walls := get_tree().get_nodes_in_group("boss_arena_walls")
+			assert(walls.size() == 2)
+			var arena_half: float = gameplay_scene.boss_arena_half_width
+			var wall_xs: Array[float] = []
+			for wall in walls:
+				wall_xs.append((wall as Node2D).global_position.x)
+				assert((wall as StaticBody2D).collision_layer == 4)
+				var wall_shape := (
+					(wall as StaticBody2D).get_node("CollisionShape2D")
+					as CollisionShape2D
+				)
+				assert((wall_shape.shape as RectangleShape2D).size.y >= 2000.0)
+				# The walls do not exist yet: hidden and non-solid until the
+				# boss cutscene starts.
+				assert(not (wall as CanvasItem).visible)
+				assert(wall_shape.disabled)
+			wall_xs.sort()
+			assert(is_equal_approx(wall_xs[0], 16200.0 - arena_half))
+			assert(is_equal_approx(wall_xs[1], 16200.0 + arena_half))
+			assert(arena_half > 1280.0 * 0.5 / 1.15)
+			assert(not gameplay_scene._boss_arena_walls_active())
+			# The arena floor is one flat height, so her charge can never be
+			# stopped by a terrain step.
+			var floor_y: float = gameplay_scene.route_surface_y(wall_xs[0])
+			for sample_x in [wall_xs[0], wall_xs[0] + 200.0, 16000.0, 16200.0, 16600.0, wall_xs[1]]:
+				assert(is_equal_approx(gameplay_scene.route_surface_y(sample_x), floor_y))
+			# Nothing dangerous or solid sits in the lane she charges along.
+			for lane_hazard_x in gameplay_scene.level_data.hazard_positions:
+				assert(lane_hazard_x < wall_xs[0] or lane_hazard_x > wall_xs[1])
+			for lane_hazard in gameplay_scene.level_data.hazards:
+				var lane_hazard_at := float(lane_hazard.get("x", 0.0))
+				assert(lane_hazard_at < wall_xs[0] or lane_hazard_at > wall_xs[1])
+			for lane_block in gameplay_scene.level_data.terrain_blocks:
+				var lane_block_at := float(lane_block.get("x", 0.0))
+				assert(lane_block_at < wall_xs[0] or lane_block_at > wall_xs[1])
+			# She waits for the cutscene before attacking.
+			assert(not bool(dragon_lady.boss_fight_active))
+			# Ten-hit rule: every hit removes exactly one point.
+			var boss_hp_before: int = dragon_lady.hp
+			dragon_lady.vulnerable = true
+			dragon_lady.take_hit(2)
+			assert(dragon_lady.hp == boss_hp_before - 1)
+			dragon_lady.vulnerable = true
+			dragon_lady.boss_tired = true
+			dragon_lady.take_hit(2)
+			assert(dragon_lady.hp == boss_hp_before - 2)
+			# Warnings are built from the same numbers as the hit tests.
+			dragon_lady._show_boss_club_warning()
+			assert(dragon_lady.boss_club_warning.visible)
+			var club_bounds := _polygon_bounds(
+				(dragon_lady.boss_club_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			assert(is_equal_approx(club_bounds.size.x, dragon_lady.BOSS_CLUB_RADIUS * 2.0))
+			assert(is_equal_approx(club_bounds.size.y, dragon_lady.BOSS_CLUB_RADIUS * 2.0))
+			dragon_lady._start_boss_sweep()
+			assert(dragon_lady.boss_sweep_warning.visible)
+			var lane_bounds := _polygon_bounds(
+				(dragon_lady.boss_sweep_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			assert(is_equal_approx(lane_bounds.size.x, arena_half * 2.0))
+			assert(
+				is_equal_approx(
+					lane_bounds.size.y, dragon_lady.BOSS_SWEEP_HIT_HALF_HEIGHT * 2.0
+				)
+			)
+			dragon_lady._start_boss_charge_warning()
+			assert(dragon_lady.boss_charge_warning.visible)
+			var charge_bounds := _polygon_bounds(
+				(dragon_lady.boss_charge_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			assert(charge_bounds.size.x >= dragon_lady.boss_charge_distance)
+			assert(
+				is_equal_approx(
+					charge_bounds.size.y, dragon_lady.BOSS_CHARGE_RADIUS * 2.0
+				)
+			)
+			dragon_lady._hide_boss_warnings()
+			assert(not dragon_lady.boss_sweep_warning.visible)
+			# Ring of Fire: a hoop with one gap, sized from Baby Dragon's own
+			# jump and capsule, that snuffs out when she is reached through it.
+			var ring_radius: float = dragon_lady.BOSS_RING_RADIUS
+			var ring_thickness: float = dragon_lady.BOSS_RING_THICKNESS
+			var ring_body: Vector2 = dragon_lady._player_body_size()
+			var jump_height: float = (
+				gameplay_scene.player.JUMP_VELOCITY * gameplay_scene.player.JUMP_VELOCITY
+				/ (2.0 * gameplay_scene.player.GRAVITY)
+			)
+			var ring_gap: float = dragon_lady._boss_ring_gap_half_angle()
+			# The hoop stands above her jump, so the gap is the only way in.
+			assert(ring_radius > jump_height + ring_body.y)
+			# ...and the gap fits the capsule without Wind Boots or Wing Boost.
+			assert(
+				ring_gap
+				>= asin(
+					(ring_body.y + dragon_lady.BOSS_RING_GAP_MARGIN) / ring_radius
+				)
+			)
+			assert(jump_height + ring_body.y > ring_radius * sin(ring_gap))
+			dragon_lady.boss_phase = 2
+			assert(dragon_lady._boss_attack_plan().has(dragon_lady.BOSS_ATTACK_RING))
+			dragon_lady.boss_phase = 1
+			assert(not dragon_lady._boss_attack_plan().has(dragon_lady.BOSS_ATTACK_RING))
+			var ring_ground: float = dragon_lady.boss_arena_ground_y
+			dragon_lady.global_position = Vector2(16200.0, ring_ground - 48.0)
+			gameplay_scene.player.global_position = Vector2(16520.0, ring_ground + 2.0)
+			dragon_lady._start_boss_ring()
+			assert(dragon_lady.boss_ring_warning.visible)
+			var ring_bounds := _polygon_bounds(
+				(dragon_lady.boss_ring_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			# The drawn hoop is as tall as the radius plus its own thickness.
+			assert(ring_bounds.size.y >= ring_radius)
+			assert(ring_bounds.size.y <= ring_radius + ring_thickness * 0.5)
+			# The gap on her side is safe; the far side of the same hoop burns.
+			var ring_center: Vector2 = dragon_lady.boss_ring_center
+			assert(not dragon_lady._boss_ring_touches_player())
+			gameplay_scene.player.global_position = Vector2(
+				ring_center.x - ring_radius, ring_ground + 2.0
+			)
+			assert(dragon_lady._boss_ring_touches_player())
+			# Standing in the fire hurts, like every other attack of hers.
+			GameState.hearts = 3
+			gameplay_scene.player.debug_invulnerable = false
+			gameplay_scene.player.invulnerable = 0.0
+			dragon_lady.boss_ring_active = true
+			dragon_lady.boss_ring_entered = false
+			dragon_lady.boss_ring_player_outside = true
+			dragon_lady._update_boss_ring()
+			assert(GameState.hearts == 2)
+			assert(not dragon_lady.boss_ring_entered)
+			# Getting in through the gap puts the fire out and staggers her.
+			dragon_lady.hp = 30
+			dragon_lady.boss_max_hp = 30
+			dragon_lady.boss_phase = 1
+			dragon_lady.attack_clock = dragon_lady.BOSS_RING_DURATION
+			dragon_lady.attack_state = dragon_lady.BOSS_STEP_STRIKE
+			dragon_lady.boss_attack_kind = dragon_lady.BOSS_ATTACK_RING
+			dragon_lady.boss_ring_active = true
+			dragon_lady.boss_ring_entered = false
+			dragon_lady.boss_ring_player_outside = true
+			gameplay_scene.player.global_position = Vector2(
+				ring_center.x + 40.0, ring_ground + 2.0
+			)
+			dragon_lady._update_boss_ring()
+			assert(dragon_lady.boss_ring_entered)
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_RECOVER)
+			assert(dragon_lady.vulnerable)
+			assert(not dragon_lady.boss_ring_warning.visible)
+			assert(
+				dragon_lady.boss_ring_stagger_hits == dragon_lady.BOSS_RING_STAGGER_HITS
+			)
+			var ring_hp: int = dragon_lady.hp
+			dragon_lady.take_hit(1)
+			assert(dragon_lady.hp == ring_hp - 1)
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_RECOVER)
+			dragon_lady.take_hit(1)
+			dragon_lady.take_hit(1)
+			assert(dragon_lady.hp == ring_hp - 3)
+			assert(not dragon_lady.vulnerable)
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_SETTLE)
+			# The fourth hit during the stagger lands on a guarded boss.
+			dragon_lady.take_hit(1)
+			assert(dragon_lady.hp == ring_hp - 3)
+			# Timing out without breaking through leaves her no opening at all.
+			dragon_lady._start_boss_ring()
+			dragon_lady.boss_ring_active = true
+			dragon_lady.boss_ring_entered = false
+			dragon_lady.attack_clock = 0.0
+			dragon_lady._begin_boss_recover()
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_SETTLE)
+			assert(not dragon_lady.vulnerable)
+			assert(not dragon_lady.boss_ring_warning.visible)
+			dragon_lady.stop_boss_ring()
+			assert(not dragon_lady.boss_ring_active)
+			assert(not dragon_lady.boss_ring_warning.visible)
+			dragon_lady.hp = 10
+			dragon_lady.boss_max_hp = 10
+			dragon_lady.boss_phase = 1
+			dragon_lady.vulnerable = false
+			dragon_lady.attack_state = dragon_lady.BOSS_STEP_IDLE
+			# Arena gate: teleport, walls, skippable cutscene, no replay.
+			GameState.story_flags.erase("dragon_lady_intro_seen")
+			GameState.paused = false
+			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_IDLE)
+			gameplay_scene.player.global_position.x = (
+				gameplay_scene.boss_arena_trigger_x + 1.0
+			)
+			gameplay_scene._update_boss_arena()
+			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_CUTSCENE)
+			assert(
+				is_equal_approx(
+					gameplay_scene.player.global_position.x,
+					16200.0 + gameplay_scene.BOSS_ARENA_ENTRY_OFFSET
+				)
+			)
+			assert(GameState.paused)
+			assert(gameplay_scene.story_card.visible)
+			assert(gameplay_scene.story_card_skip.visible)
+			assert(is_equal_approx(gameplay_scene.player_camera.limit_left, wall_xs[0]))
+			assert(is_equal_approx(gameplay_scene.player_camera.limit_right, wall_xs[1]))
+			# Crossing the gate raises the walls with the cutscene.
+			assert(gameplay_scene._boss_arena_walls_active())
+			for wall in walls:
+				assert((wall as CanvasItem).visible)
+			# The collision is enabled deferred, so let the frame settle first.
+			await get_tree().physics_frame
+			for wall in walls:
+				assert(
+					not (
+						((wall as StaticBody2D).get_node("CollisionShape2D")
+						as CollisionShape2D).disabled
+					)
+				)
+			gameplay_scene._skip_boss_cutscene()
+			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_FIGHT)
+			# Skipping the cutscene leaves the walls up for the fight.
+			assert(gameplay_scene._boss_arena_walls_active())
+			for wall in walls:
+				assert((wall as CanvasItem).visible)
+			assert(GameState.has_story_flag(&"dragon_lady_intro_seen"))
+			assert(not gameplay_scene.story_card.visible)
+			assert(not GameState.paused)
+			assert(bool(dragon_lady.boss_fight_active))
+			GameState.story_flags.erase("dragon_lady_intro_seen")
 		gameplay_scene.free()
 		await get_tree().process_frame
 		if level_order == 1:
@@ -553,9 +1185,21 @@ func _start() -> void:
 			await get_tree().process_frame
 			if not bridge_ambush_was_set:
 				GameState.story_flags.erase(str(bridge_ambush_flag))
+	# Terrain types: a PLATFORM drops through with Down, a WALL does not.
+	GameState.level = 1
+	GameState.story_flags["level_1_intro_seen"] = true
+	var terrain_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(terrain_scene)
+	await get_tree().process_frame
+	await _test_terrain_types(terrain_scene)
+	terrain_scene.free()
+	await get_tree().process_frame
+	await _test_pause_settings_and_ability_icons()
+
 	GameState.level = 1
 	GameState.checkpoint = 1
 	GameState.checkpoint_position = 880.0
+	GameState.defeated_enemy_ids = {"level_1_enemy_0": true}
 	GameState.lives = 0
 	GameSettings.blockout_testing_mode = true
 	var game_over_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
@@ -563,6 +1207,7 @@ func _start() -> void:
 	await get_tree().process_frame
 	assert(game_over_scene.get_node("HUD/GameOver").visible)
 	assert(game_over_scene.player.global_position.x == 880.0)
+	assert(game_over_scene.cleared == 1)
 	assert(
 		game_over_scene.get_node("HUD/GameOver/Retry").pressed.is_connected(
 			Callable(game_over_scene, "_on_retry_pressed")
@@ -581,6 +1226,7 @@ func _start() -> void:
 	game_over_scene.free()
 	GameState.paused = false
 	GameState.lives = 3
+	GameState.defeated_enemy_ids.clear()
 	GameState.story_completed = true
 	GameState.last_completed_level = 4
 	GameState.last_level_results = {"level": 4}
@@ -588,7 +1234,9 @@ func _start() -> void:
 	get_tree().root.add_child(results_scene)
 	await get_tree().process_frame
 	assert(results_scene.get_node("Panel/Reunion").visible)
-	assert(results_scene.get_node("Panel/Reunion/Mommy").texture is AtlasTexture)
+	assert(results_scene.get_node("Panel/Reunion/Mommy") is ColorRect)
+	assert(results_scene.get_node("Panel/Reunion/Baby") is ColorRect)
+	assert(results_scene.get_node("Panel/Reunion/Daddy") is ColorRect)
 	results_scene.free()
 
 	GameState.paused = true
@@ -611,6 +1259,9 @@ func _start() -> void:
 	assert(armored.has_active_armor())
 	armored.free()
 	GameState.paused = false
+	await _test_rescue_flow()
+	# The picker wrote the real settings file, so put the player's value back.
+	GameSettings.set_difficulty(original_difficulty)
 	print("All six level and player movement smoke tests passed.")
 	get_tree().quit()
 
@@ -665,7 +1316,7 @@ func _assert_responsive_layout(gameplay_scene: Node2D) -> void:
 		"HUD/TutorialPanel",
 		"HUD/PausePanel",
 		"HUD/GameOver",
-		"Rescue",
+		"HUD/Rescue",
 	]:
 		var panel := gameplay_scene.get_node(path) as Control
 		assert(is_equal_approx(panel.anchor_left, 0.5))
@@ -676,6 +1327,238 @@ func _assert_responsive_layout(gameplay_scene: Node2D) -> void:
 		var centered_hud := gameplay_scene.get_node(path) as Control
 		assert(is_equal_approx(centered_hud.anchor_left, 0.5))
 		assert(is_equal_approx(centered_hud.anchor_right, 0.5))
+
+
+## The icon row hugs the top-right corner: clear of the top HUD text, the boss
+## bar and the Android touch pause button, and inside the safe screen margin at
+## a normal, a wide and a phone-shaped window.
+func _assert_ability_icon_layout(gameplay_scene: Node2D) -> void:
+	var icons := gameplay_scene.get_node("HUD/AbilityIcons") as Control
+	var original_window_size := get_tree().root.size
+	for window_size in [Vector2i(1280, 720), Vector2i(1680, 720), Vector2i(720, 1280)]:
+		get_tree().root.size = window_size
+		await get_tree().process_frame
+		var view := gameplay_scene.get_viewport().get_visible_rect()
+		var icon_rect := icons.get_global_rect()
+		# The stretch mode never shrinks the logical view below 1280x720.
+		assert(view.size.x >= 1280.0)
+		assert(view.size.y >= 720.0)
+		assert(view.encloses(icon_rect))
+		assert(icon_rect.end.x <= view.end.x - 24.0)
+		assert(not icon_rect.intersects((gameplay_scene.get_node("HUD/BossHealth") as Control).get_global_rect()))
+		assert(not icon_rect.intersects((gameplay_scene.get_node("HUD/Info") as Control).get_global_rect()))
+		# Same rule touch_controls.gd uses for its pause button in the corner.
+		var touch_button_size := 96.0 * GameSettings.touch_sensitivity
+		var pause_button_rect := Rect2(
+			view.position.x + view.size.x - touch_button_size - 24.0,
+			24.0,
+			touch_button_size,
+			64.0
+		)
+		assert(not icon_rect.intersects(pause_button_rect))
+	get_tree().root.size = original_window_size
+	await get_tree().process_frame
+
+
+## Continue names and restores the run's difficulty, the level-select picker
+## loads the chosen map on the chosen difficulty, and a save written before the
+## difficulty key existed falls back to the value already in effect.
+func _test_continue_and_level_select_difficulty() -> void:
+	GameState.level = 2
+	GameState.checkpoint = 2
+	GameState.checkpoint_position = 110.0
+	GameState.hearts = GameState.max_hearts
+	GameState.highest_level_unlocked = 2
+	GameState.difficulty = 2
+	assert(GameState.save_progress())
+	var level_two := LEVEL_CATALOG.get_level(2)
+	assert(level_two != null)
+	var menu_scene := (load("res://menu.tscn") as PackedScene).instantiate()
+	menu_scene.change_scene_on_navigation = false
+	var navigated: Array[String] = []
+	menu_scene.navigation_requested.connect(
+		func(scene_path: String) -> void: navigated.append(scene_path)
+	)
+	get_tree().root.add_child(menu_scene)
+	await get_tree().process_frame
+	var continue_button := menu_scene.get_node("VBox/Continue") as Button
+	assert(continue_button.visible)
+	assert(continue_button.text.contains(level_two.level_name))
+	assert(continue_button.text.contains("Challenge"))
+	# Continue restores the saved difficulty through the existing effects.
+	GameSettings.difficulty = 1
+	continue_button.emit_signal("pressed")
+	assert(GameSettings.difficulty == 2)
+	assert(GameState.difficulty == 2)
+	assert(navigated == ["res://gameplay.tscn"])
+	# Level Select opens the picker, and Back returns to the map list.
+	menu_scene.open_level_select()
+	assert(menu_scene.get_node("LevelSelectPanel").visible)
+	var rows: VBoxContainer = menu_scene.get_node("LevelSelectPanel/Rows")
+	var first_level := LEVEL_CATALOG.all_levels()[0]
+	var first_row := rows.get_child(0) as Button
+	assert(first_row != null)
+	assert(first_row.text == first_level.level_name)
+	first_row.emit_signal("pressed")
+	assert(menu_scene.get_node("DifficultyPicker").visible)
+	assert(not menu_scene.get_node("LevelSelectPanel").visible)
+	menu_scene.get_node("DifficultyPicker/Options/Back").emit_signal("pressed")
+	assert(menu_scene.get_node("LevelSelectPanel").visible)
+	assert(not menu_scene.get_node("DifficultyPicker").visible)
+	# Choosing a difficulty loads THAT map on the chosen difficulty.
+	first_row = rows.get_child(0) as Button
+	first_row.emit_signal("pressed")
+	menu_scene.get_node("DifficultyPicker/Options/Story").emit_signal("pressed")
+	assert(GameState.level == first_level.level_order)
+	assert(GameState.checkpoint == first_level.level_order)
+	assert(GameState.difficulty == 0)
+	assert(GameSettings.difficulty == 0)
+	assert(navigated.size() == 2)
+	assert(navigated[1] == "res://gameplay.tscn")
+	var reached_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(reached_scene)
+	await get_tree().process_frame
+	assert(reached_scene.level_data.level_order == first_level.level_order)
+	reached_scene.free()
+	await get_tree().process_frame
+	menu_scene.queue_free()
+	await get_tree().process_frame
+	# A save written before difficulty existed still loads and keeps whatever
+	# difficulty is currently in effect.
+	GameSettings.difficulty = 1
+	var legacy := ConfigFile.new()
+	legacy.set_value("progress", "save_version", 5)
+	legacy.set_value("progress", "level", 3)
+	legacy.set_value("progress", "checkpoint", 3)
+	legacy.set_value("progress", "checkpoint_position", 420.0)
+	assert(legacy.save("user://save.cfg") == OK)
+	assert(GameState.load_progress())
+	assert(GameState.level == 3)
+	assert(GameState.checkpoint == 3)
+	assert(GameState.difficulty == 1)
+	# That legacy save carries no tutorial flag; the level tests expect it set.
+	GameState.tutorial_seen = true
+
+
+## Pause -> Settings stays paused and Back returns to the pause menu, while the
+## ability icons track the live player and never take input.
+func _test_pause_settings_and_ability_icons() -> void:
+	GameState.tutorial_seen = true
+	GameState.level = 1
+	GameState.checkpoint = 1
+	GameState.checkpoint_position = 110.0
+	GameState.lives = 3
+	GameState.boots_purchased = false
+	GameState.paused = false
+	GameSettings.blockout_testing_mode = true
+	var scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(scene)
+	await get_tree().process_frame
+	var icons := scene.get_node("HUD/AbilityIcons") as Control
+	assert(icons != null)
+	assert(icons.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	# Drawn in one node, so a retry that reloads the scene leaks no children.
+	assert(icons.get_child_count() == 0)
+	var player = scene.player
+	# Wait for the level's floor before reading the on-ground jump state.
+	for _frame in range(90):
+		await get_tree().physics_frame
+		if player.is_on_floor():
+			break
+	# Attack and dash fills follow the player's own cooldown constants.
+	player.attack_cooldown = 0.0
+	player.dash_cooldown = 0.0
+	icons.refresh()
+	assert(is_equal_approx(icons.attack_fill, 1.0))
+	assert(is_equal_approx(icons.dash_fill, 1.0))
+	player.attack_cooldown = PLAYER_SCRIPT.ATTACK_COOLDOWN
+	player.dash_cooldown = PLAYER_SCRIPT.DASH_COOLDOWN
+	icons.refresh()
+	assert(is_equal_approx(icons.attack_fill, 0.0))
+	assert(is_equal_approx(icons.dash_fill, 0.0))
+	player.attack_cooldown = PLAYER_SCRIPT.ATTACK_COOLDOWN * 0.5
+	player.dash_cooldown = PLAYER_SCRIPT.DASH_COOLDOWN * 0.25
+	icons.refresh()
+	assert(is_equal_approx(icons.attack_fill, 0.5))
+	assert(is_equal_approx(icons.dash_fill, 0.75))
+	# The icons also follow a cooldown they did not set themselves.
+	player.attack_cooldown = PLAYER_SCRIPT.ATTACK_COOLDOWN
+	await get_tree().process_frame
+	assert(icons.attack_fill < 1.0)
+	# Jump: ready on the ground, used in the air, armed with Wind Boots.
+	GameState.boots_purchased = false
+	player.double_jump_available = false
+	icons.refresh()
+	assert(player.is_on_floor())
+	assert(icons.jump_state == ABILITY_ICONS.JUMP_STATE_READY)
+	assert(is_equal_approx(icons.jump_fill, 1.0))
+	assert(not icons.double_jump_owned)
+	# High above the route, so the player is airborne with no platform to rest on.
+	player.global_position = Vector2(player.global_position.x, 60.0)
+	player.velocity = Vector2.ZERO
+	for _frame in range(3):
+		await get_tree().physics_frame
+	icons.refresh()
+	assert(not player.is_on_floor())
+	assert(icons.jump_state == ABILITY_ICONS.JUMP_STATE_USED)
+	assert(is_equal_approx(icons.jump_fill, 0.0))
+	GameState.boots_purchased = true
+	player.double_jump_available = true
+	icons.refresh()
+	assert(icons.jump_state == ABILITY_ICONS.JUMP_STATE_ARMED)
+	assert(icons.double_jump_owned)
+	GameState.boots_purchased = false
+	# While paused the icons hold still instead of drifting.
+	GameState.paused = true
+	var frozen_fill: float = icons.attack_fill
+	player.attack_cooldown = 0.0
+	await get_tree().process_frame
+	assert(is_equal_approx(icons.attack_fill, frozen_fill))
+	GameState.paused = false
+	# Pause -> Settings uses the one shared scene and keeps the game paused.
+	scene.toggle_pause()
+	assert(GameState.paused)
+	assert(scene.get_node("HUD/PausePanel").visible)
+	scene.get_node("HUD/PausePanel/Settings").emit_signal("pressed")
+	var pause_settings := scene.get_node("HUD/SettingsPanel") as Control
+	assert(pause_settings.visible)
+	assert(pause_settings.scene_file_path == SHARED_SETTINGS_SCENE)
+	assert(GameState.paused)
+	assert(scene.get_node("HUD/PausePanel").visible)
+	# A setting changed while paused applies and saves immediately.
+	var original_reduced_flash: bool = GameSettings.reduced_flash
+	pause_settings.get_node("ReducedFlash").emit_signal("toggled", not original_reduced_flash)
+	assert(GameSettings.reduced_flash == not original_reduced_flash)
+	pause_settings.get_node("ReducedFlash").emit_signal("toggled", original_reduced_flash)
+	assert(GameSettings.reduced_flash == original_reduced_flash)
+	# Back returns to the pause menu with the game still paused.
+	pause_settings.get_node("Close").emit_signal("pressed")
+	assert(not pause_settings.visible)
+	assert(GameState.paused)
+	assert(scene.get_node("HUD/PausePanel").visible)
+	# Leaving the pause menu closes Settings, which was drawn over it.
+	scene.get_node("HUD/PausePanel/Settings").emit_signal("pressed")
+	scene.toggle_pause()
+	assert(not GameState.paused)
+	assert(not pause_settings.visible)
+	scene.free()
+	await get_tree().process_frame
+	# A retry reloads the scene: the icons come back from the scene file with no
+	# leftover nodes from the previous attempt.
+	var retried := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(retried)
+	await get_tree().process_frame
+	var retried_icons := retried.get_node("HUD/AbilityIcons") as Control
+	assert(retried_icons.get_child_count() == 0)
+	var icon_count := 0
+	for child in retried.get_node("HUD").get_children():
+		if child.name == "AbilityIcons":
+			icon_count += 1
+	assert(icon_count == 1)
+	retried.free()
+	await get_tree().process_frame
+	GameState.boots_purchased = false
+	GameState.paused = false
 
 
 func _test_gamepad_up_aim_and_charge(player) -> void:
@@ -794,3 +1677,172 @@ func _polygon_bounds(points: PackedVector2Array) -> Rect2:
 		minimum = minimum.min(point)
 		maximum = maximum.max(point)
 	return Rect2(minimum, maximum - minimum)
+
+
+func _terrain_top(body: Node2D) -> float:
+	for child in body.get_children():
+		var shape_node := child as CollisionShape2D
+		if not is_instance_valid(shape_node):
+			continue
+		var half_height := 0.0
+		if shape_node.shape is RectangleShape2D:
+			half_height = (shape_node.shape as RectangleShape2D).size.y * 0.5
+		return shape_node.global_position.y - half_height
+	return body.global_position.y
+
+
+func _wait_physics(frames: int) -> void:
+	for _frame in range(frames):
+		await get_tree().physics_frame
+
+
+func _test_terrain_types(gameplay_scene: Node2D) -> void:
+	var player = gameplay_scene.player
+	# The ambusher now follows Baby Dragon and drops on the spot she stands on,
+	# so a player who is teleported around and never dodges would be killed by
+	# combat this terrain test does not check. Damage is off for its duration.
+	var was_debug_invulnerable: bool = player.debug_invulnerable
+	player.debug_invulnerable = true
+	var platforms := get_tree().get_nodes_in_group("drop_through")
+	assert(not platforms.is_empty())
+	var static_platform: Node2D
+	var moving_platform: Node2D
+	for candidate in platforms:
+		if candidate is AnimatableBody2D:
+			if moving_platform == null:
+				moving_platform = candidate
+		elif static_platform == null:
+			static_platform = candidate
+	assert(is_instance_valid(static_platform))
+
+	# PLATFORM: Down drops cleanly through it, with no pushing.
+	player.global_position = Vector2(
+		static_platform.global_position.x,
+		_terrain_top(static_platform) - 120.0
+	)
+	player.velocity = Vector2.ZERO
+	await _wait_physics(60)
+	assert(player.is_on_floor())
+	var platform_stand_y: float = player.global_position.y
+	Input.action_press("drop_down")
+	await get_tree().physics_frame
+	Input.action_release("drop_down")
+	await _wait_physics(70)
+	assert(player.global_position.y > platform_stand_y + 60.0)
+	assert(player.drop_through_body == null)
+
+	# WALL: Down does nothing at all.
+	var wall_block: Node2D
+	for candidate in get_tree().get_nodes_in_group("terrain_blocks"):
+		if candidate.is_in_group("drop_through"):
+			continue
+		wall_block = candidate
+		break
+	assert(is_instance_valid(wall_block))
+	player.global_position = Vector2(
+		wall_block.global_position.x,
+		_terrain_top(wall_block) - 120.0
+	)
+	player.velocity = Vector2.ZERO
+	await _wait_physics(60)
+	assert(player.is_on_floor())
+	var wall_stand_y: float = player.global_position.y
+	Input.action_press("drop_down")
+	await get_tree().physics_frame
+	Input.action_release("drop_down")
+	await _wait_physics(40)
+	assert(absf(player.global_position.y - wall_stand_y) < 2.0)
+	assert(player.drop_through_body == null)
+
+	# Falling onto a WALL lands on top of it.
+	player.global_position = Vector2(
+		wall_block.global_position.x,
+		_terrain_top(wall_block) - 260.0
+	)
+	player.velocity = Vector2.ZERO
+	await _wait_physics(120)
+	assert(player.is_on_floor())
+	assert(absf(player.global_position.y - wall_stand_y) < 4.0)
+
+	# PLATFORM: moving platforms drop through too.
+	if is_instance_valid(moving_platform):
+		var moving_top := _terrain_top(moving_platform)
+		player.global_position = Vector2(
+			moving_platform.global_position.x,
+			moving_top - 120.0
+		)
+		player.velocity = Vector2.ZERO
+		await _wait_physics(40)
+		assert(player.is_on_floor())
+		Input.action_press("drop_down")
+		await get_tree().physics_frame
+		Input.action_release("drop_down")
+		await _wait_physics(90)
+		assert(player.global_position.y > moving_top + 30.0)
+		assert(player.drop_through_body == null)
+	player.debug_invulnerable = was_debug_invulnerable
+
+
+## The end of Daddy's Rescue used to deadlock: the rescue panel opened on top of
+## the story card the rescue itself queued, so the card's Continue button could
+## not be clicked and nothing ever unpaused. This drives the real Interact press
+## and the two-step card close, then puts every changed field back.
+func _test_rescue_flow() -> void:
+	var previous_level := GameState.level
+	var previous_paused := GameState.paused
+	var previous_story_flags := GameState.story_flags.duplicate(true)
+	var previous_quests := GameState.quest_state.duplicate(true)
+	GameState.tutorial_seen = true
+	GameState.level = 4
+	GameState.set_story_flag(&"level_4_intro_seen")
+	GameState.paused = false
+	GameSettings.blockout_testing_mode = true
+	var scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(scene)
+	await get_tree().process_frame
+	assert(scene.level_data.has_daddy)
+	var hud := scene.get_node("HUD")
+	var rescue := scene.get_node("HUD/Rescue") as Panel
+	var message := scene.get_node("HUD/Rescue/Message") as Label
+	var finish := scene.get_node("HUD/Rescue/Finish") as Button
+	# Both the hint and the reunion line wrap inside the panel.
+	assert(message.autowrap_mode == TextServer.AUTOWRAP_WORD)
+	# The card is drawn over the panel, so the panel can never eat its clicks.
+	assert(hud.get_children().find(rescue) < hud.get_children().find(scene.story_card))
+	assert(finish.text == "Continue")
+	# At the cage the hint is up before the rescue happens, with no Finish button.
+	scene.player.global_position.x = scene.level_length - 300.0
+	scene._process(0.0)
+	assert(rescue.visible)
+	assert(not finish.visible)
+	assert(message.text == scene.level_data.rescue_message)
+	# Interact queues the rescue dialogue and the panel steps out of its way.
+	Input.action_press("interact")
+	scene._process(0.0)
+	Input.action_release("interact")
+	assert(scene.daddy_rescued)
+	assert(scene.story_card.visible)
+	assert(not rescue.visible)
+	assert(GameState.paused)
+	assert(scene.story_card_close.has_focus())
+	# One press finishes the typewriter, the next empties the queue: the card
+	# goes away and the reunion panel takes over with focus, no third press.
+	scene._close_story_card()
+	assert(scene.story_card.visible)
+	scene._close_story_card()
+	assert(not scene.story_card.visible)
+	assert(not GameState.paused)
+	assert(rescue.visible)
+	assert(finish.visible)
+	assert(finish.has_focus())
+	assert(message.text == "Happy Family Reunion!")
+	scene.free()
+	await get_tree().process_frame
+	GameState.level = previous_level
+	GameState.paused = previous_paused
+	GameState.story_flags.clear()
+	for flag in previous_story_flags:
+		GameState.story_flags[flag] = previous_story_flags[flag]
+	GameState.quest_state.clear()
+	for quest in previous_quests:
+		GameState.quest_state[quest] = previous_quests[quest]

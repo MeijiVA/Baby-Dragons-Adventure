@@ -1,0 +1,167 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://settings_panel.gd" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_settings"]
+bg_color = Color(0.11, 0.16, 0.2, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.36, 0.48, 0.56, 1)
+
+[node name="SettingsPanel" type="Panel"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -330.0
+offset_right = 300.0
+offset_bottom = 330.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_settings")
+script = ExtResource("1")
+[node name="Title" type="Label" parent="."]
+offset_left = 30.0
+offset_top = 24.0
+offset_right = 570.0
+offset_bottom = 70.0
+theme_override_font_sizes/font_size = 30
+text = "Settings"
+horizontal_alignment = 1
+[node name="VolumeLabel" type="Label" parent="."]
+offset_left = 70.0
+offset_top = 89.0
+offset_right = 250.0
+offset_bottom = 124.0
+text = "Master Volume"
+[node name="Volume" type="HSlider" parent="."]
+offset_left = 270.0
+offset_top = 91.0
+offset_right = 530.0
+offset_bottom = 121.0
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.8
+[node name="MusicLabel" type="Label" parent="."]
+offset_left = 70.0
+offset_top = 133.0
+offset_right = 250.0
+offset_bottom = 168.0
+text = "Music Volume"
+[node name="MusicVolume" type="HSlider" parent="."]
+offset_left = 270.0
+offset_top = 135.0
+offset_right = 530.0
+offset_bottom = 165.0
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.8
+[node name="SfxLabel" type="Label" parent="."]
+offset_left = 70.0
+offset_top = 177.0
+offset_right = 250.0
+offset_bottom = 212.0
+text = "SFX Volume"
+[node name="SfxVolume" type="HSlider" parent="."]
+offset_left = 270.0
+offset_top = 179.0
+offset_right = 530.0
+offset_bottom = 209.0
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.8
+[node name="Fullscreen" type="CheckButton" parent="."]
+offset_left = 70.0
+offset_top = 218.0
+offset_right = 530.0
+offset_bottom = 258.0
+text = "Fullscreen"
+[node name="TouchLabel" type="Label" parent="."]
+offset_left = 70.0
+offset_top = 263.0
+offset_right = 250.0
+offset_bottom = 298.0
+text = "Touch Size"
+[node name="TouchSensitivity" type="HSlider" parent="."]
+offset_left = 270.0
+offset_top = 265.0
+offset_right = 530.0
+offset_bottom = 295.0
+min_value = 0.75
+max_value = 1.25
+step = 0.05
+value = 1.0
+[node name="ReducedFlash" type="CheckButton" parent="."]
+offset_left = 70.0
+offset_top = 305.0
+offset_right = 530.0
+offset_bottom = 345.0
+text = "Reduced Flash"
+tooltip_text = "Reduces rapid visual flashes and intense hit feedback."
+[node name="ScreenShake" type="CheckButton" parent="."]
+offset_left = 70.0
+offset_top = 345.0
+offset_right = 530.0
+offset_bottom = 385.0
+text = "Screen Shake"
+tooltip_text = "Turn off camera shake during impacts and boss attacks."
+[node name="AssistMode" type="CheckButton" parent="."]
+offset_left = 70.0
+offset_top = 385.0
+offset_right = 530.0
+offset_bottom = 425.0
+text = "Assist Mode"
+tooltip_text = "Reduces enemy health and extends damage invulnerability."
+[node name="ColorblindLabel" type="Label" parent="."]
+offset_left = 70.0
+offset_top = 430.0
+offset_right = 250.0
+offset_bottom = 465.0
+text = "Color Filter"
+[node name="ColorblindMode" type="OptionButton" parent="."]
+offset_left = 270.0
+offset_top = 430.0
+offset_right = 530.0
+offset_bottom = 465.0
+tooltip_text = "Applies a palette filter for Protanopia, Deuteranopia, or Tritanopia."
+[node name="DialogueSizeLabel" type="Label" parent="."]
+offset_left = 70.0
+offset_top = 470.0
+offset_right = 250.0
+offset_bottom = 505.0
+text = "Dialogue Text Size"
+[node name="DialogueSize" type="HSlider" parent="."]
+offset_left = 270.0
+offset_top = 472.0
+offset_right = 530.0
+offset_bottom = 502.0
+min_value = 0.8
+max_value = 1.4
+step = 0.1
+value = 1.0
+[node name="DialogueSpeedLabel" type="Label" parent="."]
+offset_left = 70.0
+offset_top = 510.0
+offset_right = 250.0
+offset_bottom = 545.0
+text = "Dialogue Text Speed"
+[node name="DialogueSpeed" type="HSlider" parent="."]
+offset_left = 270.0
+offset_top = 512.0
+offset_right = 530.0
+offset_bottom = 542.0
+min_value = 0.5
+max_value = 2.0
+step = 0.1
+value = 1.0
+[node name="Close" type="Button" parent="."]
+offset_left = 205.0
+offset_top = 570.0
+offset_right = 395.0
+offset_bottom = 615.0
+text = "Back"

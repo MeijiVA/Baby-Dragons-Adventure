@@ -4,10 +4,11 @@
 [ext_resource type="Texture2D" path="res://Idle_Hold_Bottle.png" id="3"]
 [ext_resource type="Texture2D" path="res://Milk_Projectile.png" id="4"]
 [ext_resource type="Texture2D" path="res://forest game background 2d  application. Vector design. Tileable horizontally. Size.jpg" id="5"]
-[ext_resource type="Texture2D" path="res://assets/characters/story_npcs.png" id="6"]
 [ext_resource type="Script" path="res://touch_controls.gd" id="7"]
 [ext_resource type="Script" path="res://debug_controller.gd" id="8"]
 [ext_resource type="Script" path="res://level_builder.gd" id="9"]
+[ext_resource type="Script" path="res://ability_icons.gd" id="10"]
+[ext_resource type="PackedScene" path="res://settings_panel.tscn" id="11"]
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
 size = Vector2(9000, 60)
 [sub_resource type="CircleShape2D" id="CircleShape2D_shot"]
@@ -15,10 +16,6 @@ radius = 12.0
 [sub_resource type="CapsuleShape2D" id="CapsuleShape2D_player"]
 radius = 18.0
 height = 62.0
-[sub_resource type="AtlasTexture" id="AtlasTexture_ate_shop"]
-atlas = ExtResource("6")
-region = Rect2(0, 0, 724, 724)
-filter_clip = true
 [node name="Gameplay" type="Node2D"]
 script = ExtResource("1")
 [node name="Background" type="Sprite2D" parent="."]
@@ -85,37 +82,89 @@ texture = ExtResource("4")
 [node name="Goal" type="Marker2D" parent="."]
 position = Vector2(2400, 0)
 [node name="HUD" type="CanvasLayer" parent="."]
-[node name="Title" type="Label" parent="HUD"]
-offset_left = 20.0
-offset_top = 10.0
-offset_right = 550.0
-offset_bottom = 50.0
+[node name="Info" type="VBoxContainer" parent="HUD"]
+offset_left = 16.0
+offset_top = 44.0
+offset_right = 636.0
+offset_bottom = 260.0
+theme_override_constants/separation = 4
+[node name="Title" type="Label" parent="HUD/Info"]
+layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "Adventure"
-[node name="Stats" type="Label" parent="HUD"]
-offset_left = 20.0
-offset_top = 50.0
-offset_right = 800.0
-offset_bottom = 90.0
+[node name="Stats" type="Label" parent="HUD/Info"]
+layout_mode = 2
 theme_override_font_sizes/font_size = 20
-[node name="Notice" type="Label" parent="HUD"]
-anchor_left = 0.5
-anchor_top = 0.0
-anchor_right = 0.5
-anchor_bottom = 0.0
-offset_left = -350.0
-offset_top = 100.0
-offset_right = 350.0
-offset_bottom = 145.0
-theme_override_font_sizes/font_size = 20
-horizontal_alignment = 1
-[node name="Objective" type="Label" parent="HUD"]
-offset_left = 20.0
-offset_top = 90.0
-offset_right = 620.0
-offset_bottom = 130.0
+autowrap_mode = 2
+[node name="Objective" type="Label" parent="HUD/Info"]
+layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "Objective"
+autowrap_mode = 2
+[node name="Notice" type="Label" parent="HUD"]
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -350.0
+offset_top = -150.0
+offset_right = 350.0
+offset_bottom = -100.0
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+autowrap_mode = 2
+[node name="Toast" type="Panel" parent="HUD"]
+visible = false
+process_mode = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -356.0
+offset_top = -300.0
+offset_right = -24.0
+offset_bottom = -160.0
+[node name="Title" type="Label" parent="HUD/Toast"]
+offset_left = 16.0
+offset_top = 8.0
+offset_right = 316.0
+offset_bottom = 34.0
+theme_override_font_sizes/font_size = 20
+text = "Enemies cleared"
+[node name="Text" type="Label" parent="HUD/Toast"]
+offset_left = 16.0
+offset_top = 38.0
+offset_right = 316.0
+offset_bottom = 132.0
+theme_override_font_sizes/font_size = 16
+autowrap_mode = 2
+[node name="Rescue" type="Panel" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -340.0
+offset_top = -200.0
+offset_right = 340.0
+offset_bottom = 200.0
+[node name="Message" type="Label" parent="HUD/Rescue"]
+offset_left = 45.0
+offset_top = 75.0
+offset_right = 635.0
+offset_bottom = 205.0
+theme_override_font_sizes/font_size = 26
+horizontal_alignment = 1
+autowrap_mode = 2
+vertical_alignment = 1
+[node name="Finish" type="Button" parent="HUD/Rescue"]
+visible = false
+offset_left = 195.0
+offset_top = 260.0
+offset_right = 485.0
+offset_bottom = 320.0
+text = "Continue"
 [node name="StoryCard" type="Panel" parent="HUD"]
 visible = false
 anchors_preset = 8
@@ -149,6 +198,24 @@ offset_top = 275.0
 offset_right = 395.0
 offset_bottom = 325.0
 text = "Continue"
+[node name="Skip" type="Button" parent="HUD/StoryCard"]
+visible = false
+offset_left = 430.0
+offset_top = 275.0
+offset_right = 565.0
+offset_bottom = 325.0
+text = "Skip"
+[node name="InteractBubble" type="Panel" parent="HUD"]
+visible = false
+mouse_filter = 2
+offset_right = 240.0
+offset_bottom = 40.0
+[node name="Text" type="Label" parent="HUD/InteractBubble"]
+offset_left = 14.0
+offset_top = 8.0
+offset_right = 226.0
+offset_bottom = 32.0
+theme_override_font_sizes/font_size = 18
 [node name="ShopPanel" type="Panel" parent="HUD"]
 visible = false
 anchors_preset = 8
@@ -157,9 +224,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -240.0
-offset_top = -320.0
+offset_top = -350.0
 offset_right = 240.0
-offset_bottom = 320.0
+offset_bottom = 350.0
 [node name="ShopTitle" type="Label" parent="HUD/ShopPanel"]
 offset_left = 45.0
 offset_top = 28.0
@@ -168,14 +235,12 @@ offset_bottom = 75.0
 theme_override_font_sizes/font_size = 28
 text = "Ate MJ's Shop"
 horizontal_alignment = 1
-[node name="AtePortrait" type="TextureRect" parent="HUD/ShopPanel"]
+[node name="AtePortrait" type="ColorRect" parent="HUD/ShopPanel"]
 offset_left = 20.0
 offset_top = 92.0
 offset_right = 112.0
 offset_bottom = 184.0
-texture = SubResource("AtlasTexture_ate_shop")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.36, 0.8, 0.45, 1)
 [node name="Description" type="Label" parent="HUD/ShopPanel"]
 offset_left = 125.0
 offset_top = 90.0
@@ -217,7 +282,6 @@ offset_top = 330.0
 offset_right = 415.0
 offset_bottom = 365.0
 theme_override_font_sizes/font_size = 18
-theme_override_font_sizes/font_size = 14
 text = "Tiered upgrades"
 horizontal_alignment = 1
 [node name="BuyChargedMelee" type="Button" parent="HUD/ShopPanel"]
@@ -268,11 +332,22 @@ anchor_top = 0.0
 anchor_right = 0.5
 anchor_bottom = 0.0
 offset_left = -200.0
-offset_top = 56.0
+offset_top = 8.0
 offset_right = 200.0
-offset_bottom = 78.0
+offset_bottom = 30.0
 max_value = 15.0
 value = 15.0
+[node name="AbilityIcons" type="Control" parent="HUD"]
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = -232.0
+offset_top = 96.0
+offset_right = -24.0
+offset_bottom = 160.0
+mouse_filter = 2
+script = ExtResource("10")
 [node name="TutorialPanel" type="Panel" parent="HUD"]
 visible = false
 anchors_preset = 8
@@ -308,9 +383,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -240.0
-offset_top = -145.0
+offset_top = -190.0
 offset_right = 240.0
-offset_bottom = 145.0
+offset_bottom = 190.0
 [node name="PauseTitle" type="Label" parent="HUD/PausePanel"]
 offset_left = 160.0
 offset_top = 30.0
@@ -323,12 +398,20 @@ offset_top = 100.0
 offset_right = 325.0
 offset_bottom = 150.0
 text = "Resume"
-[node name="Menu" type="Button" parent="HUD/PausePanel"]
+[node name="Settings" type="Button" parent="HUD/PausePanel"]
 offset_left = 155.0
 offset_top = 175.0
 offset_right = 325.0
 offset_bottom = 225.0
+text = "Settings"
+[node name="Menu" type="Button" parent="HUD/PausePanel"]
+offset_left = 155.0
+offset_top = 250.0
+offset_right = 325.0
+offset_bottom = 300.0
 text = "Main Menu"
+[node name="SettingsPanel" parent="HUD" instance=ExtResource("11")]
+visible = false
 [node name="GameOver" type="Panel" parent="HUD"]
 visible = false
 anchors_preset = 8
@@ -375,29 +458,3 @@ script = ExtResource("7")
 script = ExtResource("8")
 [node name="LevelBuilder" type="Node2D" parent="."]
 script = ExtResource("9")
-[node name="Rescue" type="Panel" parent="."]
-visible = false
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -340.0
-offset_top = -200.0
-offset_right = 340.0
-offset_bottom = 200.0
-[node name="Message" type="Label" parent="Rescue"]
-offset_left = 45.0
-offset_top = 75.0
-offset_right = 635.0
-offset_bottom = 205.0
-theme_override_font_sizes/font_size = 26
-horizontal_alignment = 1
-vertical_alignment = 1
-[node name="Finish" type="Button" parent="Rescue"]
-visible = false
-offset_left = 195.0
-offset_top = 260.0
-offset_right = 485.0
-offset_bottom = 320.0
-text = "Play Again"

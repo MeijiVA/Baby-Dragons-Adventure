@@ -52,7 +52,7 @@ Run the resource and progression checks with `godot --headless --path . --script
 - Procedural menu and stage music plus jump, shot, dash, coin, stomp, damage, defeat, boss telegraph/swing, checkpoint, shop, and cage-release sounds without external audio files.
 - Debug builds provide F1 tools for spawning enemies/bosses, immunity, flight, terrain placement, teleport, and level reload. These controls are unavailable in release builds.
 - Four spider roles: charger, ambusher, armored spider, and lunge spider, with visible health pips.
-- Spider skills use visible windup/recoil poses and translucent hitbox-shaped warnings for charger lanes and ambusher drops; ambushers leap offscreen, teleport above Baby Dragon, wait with the drop zone highlighted, then fall vertically.
+- Spider skills use visible windup/recoil poses and translucent hitbox-shaped warnings for charger lanes and ambusher drops; ambushers leap offscreen, teleport above Baby Dragon, briefly wait with the drop zone highlighted, then make a fast vertical drop.
 - Level data is stored in reusable `LevelData` resources for route length, terrain, authored set-piece layouts, exact hazard and cache placements, spawns, biome art, backgrounds, NPCs, shops, bosses, arena platforms, and stage transitions.
 - Level hazards support stationary, moving, and timed types. Stages include a flying sentry archetype alongside the existing web-shooting armored spider.
 - Every level has one persistent secret Dragon Scale and an optional objective; earlier coin objectives remain optional and never block the main route.

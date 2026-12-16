@@ -49,8 +49,10 @@ class_name LevelData
 @export var boss_x := 0.0
 @export var boss_hp := 15
 @export var boss_arena_platforms: Array[Dictionary] = []
-@export var boss_intro_speaker := ""
-@export_multiline var boss_intro_text := ""
+@export var boss_arena_wall_margin := 140.0
+## Cutscene cards shown once when Baby Dragon reaches the arena gate.
+## Each entry is {"speaker": String, "text": String}.
+@export var boss_cutscene_lines: Array[Dictionary] = []
 @export var boss_intro_flag := &""
 @export var has_daddy := false
 @export var secret_collectibles: Array[Dictionary] = []

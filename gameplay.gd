@@ -9,27 +9,74 @@ const DADDY_RESCUED := preload("res://assets/sprites/characters/daddy_dragon_res
 const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const STORY_NPCS := preload("res://assets/characters/story_npcs.png")
 const SHOP_STALL_ART := preload("res://assets/characters/ate_mj_shop_stall.png")
+const FLAT := preload("res://flat_visuals.gd")
 const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
+# Flat shapes keep the size the artwork used to occupy (its visual bounds).
+const NPC_PORTRAIT_CELL := 724.0
+const NPC_PORTRAIT_SCALE := 0.32
+const CAGE_FRAME_SIZE := Vector2(543.0, 724.0)
+const CAGE_SCALE := 0.46
+const SHOP_STALL_SIZE := Vector2(512.0, 384.0)
+const SHOP_STALL_SCALE := 0.34
+const DADDY_FRAME_SIZE := Vector2(131.0, 251.0)
+const DADDY_SCALE := 1.1
+const DADDY_CELEBRATE_TIME := 0.8
+# The rescue panel owns the end of Daddy's Rescue. It opens near the cage, hides
+# under the story card that the rescue itself queues, then shows the reunion
+# line once that card is gone.
+const RESCUE_TRIGGER_DISTANCE := 320.0
+const RESCUE_REUNION_MESSAGE := "Happy Family Reunion!"
 const COMBAT_UPGRADE_RESOURCES: Array[Resource] = [
 	preload("res://combat_upgrades/charged_melee.tres"),
 	preload("res://combat_upgrades/multi_shot.tres"),
 	preload("res://combat_upgrades/dash_boost.tres")
 ]
 const BACKGROUND_Y := 333.0
-const BACKGROUND_SCALE_X := 0.72
-const BACKGROUND_SCALE_Y := 1.45
-const BACKGROUND_BLEND := 0.12
 const CAMERA_LOOK_AHEAD_DISTANCE := 92.0
 const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
 const DIALOGUE_BASE_CHARS_PER_SECOND := 42.0
 const DIALOGUE_BASE_FONT_SIZE := 20
+# Shop, pickup and bonus notices run one shared countdown in the bottom strip.
+const PURCHASE_NOTICE_DURATION := 3.0
+# Achievement popups slide in bottom right, hold, then fade. They never pause
+# the game and need no button press.
+const TOAST_SLIDE_TIME := 0.30
+const TOAST_HOLD_TIME := 4.0
+const TOAST_FADE_TIME := 0.45
+const TOAST_EDGE_MARGIN := 24.0
+const TOAST_SIDE_WIDTH := 332.0
+const TOAST_HEIGHT := 140.0
+const TOAST_NOTICE_CLEARANCE := 136.0
+const TOAST_TOUCH_BUTTON := 96.0
+# Shops and checkpoints are safe zones: nothing dangerous spawns inside them and
+# enemies neither chase into them nor step inside.
+const SHOP_SAFE_HALF := 420.0
+const CHECKPOINT_SAFE_HALF := 360.0
+const SAFE_ZONE_ENEMY_MARGIN := 40.0
+# Dragon Lady: the cutscene fires at the arena gate, teleports Baby Dragon in,
+# raises the walls, then hands control back for the fight.
+const BOSS_ARENA_IDLE := 0
+const BOSS_ARENA_CUTSCENE := 1
+const BOSS_ARENA_FIGHT := 2
+const BOSS_CUTSCENE_TRIGGER_DISTANCE := 780.0
+const BOSS_ARENA_ENTRY_OFFSET := -380.0
+const BOSS_ARENA_WALL_MARGIN := 140.0
+const BOSS_ARENA_HALF_WIDTH_MIN := 700.0
+const INTERACT_BUBBLE_RANGE := 260.0
 @export var blockout_test_mode := false
 @onready var player: CharacterBody2D = $Player
 @onready var player_camera: Camera2D = $Player/Camera2D
 @onready var actors: Node2D = $Actors
-@onready var hud: Label = $HUD/Stats
+@onready var hud: Label = $HUD/Info/Stats
 @onready var notice: Label = $HUD/Notice
+@onready var toast: Panel = $HUD/Toast
+@onready var toast_title: Label = $HUD/Toast/Title
+@onready var toast_text: Label = $HUD/Toast/Text
+@onready var touch_controls: CanvasLayer = $TouchControls
 @onready var boss_bar: ProgressBar = $HUD/BossHealth
+## Both come from their own scripts, so they stay untyped for their methods.
+@onready var ability_icons = $HUD/AbilityIcons
+@onready var pause_settings = $HUD/SettingsPanel
 @onready var shop_panel: Panel = $HUD/ShopPanel
 @onready var shop_balance: Label = $HUD/ShopPanel/Balance
 @onready var shop_upgrade_title: Label = $HUD/ShopPanel/UpgradeTitle
@@ -41,7 +88,7 @@ const DIALOGUE_BASE_FONT_SIZE := 20
 @onready var shop_charged_melee: Button = $HUD/ShopPanel/BuyChargedMelee
 @onready var shop_multi_shot: Button = $HUD/ShopPanel/BuyMultiShot
 @onready var shop_dash_boost: Button = $HUD/ShopPanel/BuyDashBoost
-@onready var objective: Label = $HUD/Objective
+@onready var objective: Label = $HUD/Info/Objective
 @onready var tutorial_panel: Panel = $HUD/TutorialPanel
 @onready var tutorial_text: Label = $HUD/TutorialPanel/Text
 @onready var tutorial_close: Button = $HUD/TutorialPanel/Close
@@ -49,6 +96,12 @@ const DIALOGUE_BASE_FONT_SIZE := 20
 @onready var story_card_title: Label = $HUD/StoryCard/Title
 @onready var story_card_text: Label = $HUD/StoryCard/Text
 @onready var story_card_close: Button = $HUD/StoryCard/Close
+@onready var story_card_skip: Button = $HUD/StoryCard/Skip
+@onready var interact_bubble: Panel = $HUD/InteractBubble
+@onready var interact_bubble_text: Label = $HUD/InteractBubble/Text
+@onready var rescue_panel: Panel = $HUD/Rescue
+@onready var rescue_message: Label = $HUD/Rescue/Message
+@onready var rescue_finish: Button = $HUD/Rescue/Finish
 @onready var debug_controller: Node = $DebugController
 @onready var level_builder: Node = $LevelBuilder
 var required := 0
@@ -58,34 +111,46 @@ var checkpoint_x := 0.0
 var hazard_count := 0
 var shop_position := Vector2(-10000, -10000)
 var daddy_rescued := false
-var daddy_actor: AnimatedSprite2D
+var daddy_actor: Node2D
+var daddy_pose := ""
+var daddy_pose_clock := 0.0
+var daddy_celebrate_time := 0.0
+var daddy_facing := 1.0
 var story_npc_actors: Dictionary = {}
 var escaping_npc: Node2D
 var escaping_npc_name := ""
 var escaping_npc_clock := 0.0
 var escaping_npc_base_y := 0.0
 var boss_defeat_transition_started := false
-var boss_camera_center_x := 0.0
-var boss_camera_active := false
+var boss_arena_state := BOSS_ARENA_IDLE
+var boss_arena_half_width := BOSS_ARENA_HALF_WIDTH_MIN
+var boss_arena_trigger_x := 0.0
+var boss_actor: Node2D
+var safe_zone_centers: Array[Vector2] = []
 var _game_over_active := false
 var _level_completion_started := false
-var boss_intro_seen := false
+var _last_input_device := "keyboard"
 var level_data: LevelData
 var optional_objective_progress: Dictionary = {}
 var _dialogue_queue: Array[DialogueResource] = []
 var _active_dialogue: DialogueResource
 var _dialogue_reveal_progress := 0.0
+var _toast_tween: Tween
 var _hit_stop_active := false
 var _camera_shake_time := 0.0
 var _camera_shake_strength := 0.0
+var _notice_left := 0.0
+var _notice_owner := ""
 
 func _ready() -> void:
 	GameState.paused = false
 	$HUD/PausePanel/Resume.pressed.connect(_on_resume_pressed)
+	$HUD/PausePanel/Settings.pressed.connect(_on_pause_settings_pressed)
 	$HUD/PausePanel/Menu.pressed.connect(_on_menu_pressed)
+	pause_settings.closed.connect(_on_pause_settings_closed)
 	$HUD/GameOver/Retry.pressed.connect(_on_retry_pressed)
 	$HUD/GameOver/Menu.pressed.connect(_on_menu_pressed)
-	$Rescue/Finish.pressed.connect(_on_finish_pressed)
+	rescue_finish.pressed.connect(_on_finish_pressed)
 	$HUD/ShopPanel/Buy.pressed.connect(_purchase_shop_refill)
 	shop_heart_container.pressed.connect(_purchase_heart_container)
 	shop_boots.pressed.connect(_purchase_boots)
@@ -103,7 +168,13 @@ func _ready() -> void:
 	$HUD/ShopPanel/Close.pressed.connect(_close_shop)
 	tutorial_close.pressed.connect(_close_tutorial)
 	story_card_close.pressed.connect(_close_story_card)
+	story_card_skip.pressed.connect(_skip_boss_cutscene)
+	story_card_skip.visible = false
+	interact_bubble.visible = false
+	if DisplayServer.is_touchscreen_available():
+		_last_input_device = "touch"
 	player.add_to_group("player")
+	ability_icons.setup(player)
 	player.changed.connect(update_hud)
 	player.defeated.connect(game_over)
 	$Floor/CollisionShape2D.set_deferred("disabled", true)
@@ -112,7 +183,8 @@ func _ready() -> void:
 	if level_data == null:
 		push_error("No LevelData resource found for level order %d." % GameState.level)
 		return
-	blockout_test_mode = GameSettings.blockout_testing_mode
+	# Flat shapes are the only rendering mode: no texture is ever displayed.
+	blockout_test_mode = true
 	_configure_blockout_test_mode()
 	level_builder.setup(self, level_data)
 	level_builder.blockout_test_mode = blockout_test_mode
@@ -135,6 +207,7 @@ func setup_level() -> void:
 	GameState.begin_level_stats(level_data.level_order)
 	GameState.hearts = GameState.max_hearts
 	_level_completion_started = false
+	_rebuild_safe_zones()
 	optional_objective_progress.clear()
 	for optional in level_data.optional_objectives:
 		var optional_id := str(optional.get("id", ""))
@@ -148,7 +221,7 @@ func setup_level() -> void:
 				GameState.set_objective_progress(StringName(optional_id), progress)
 				GameState.complete_quest(StringName("optional_" + optional_id))
 			optional_objective_progress[optional_id] = progress
-	$HUD/Title.text = level_data.level_name
+	$HUD/Info/Title.text = level_data.level_name
 	objective.text = level_data.objective
 	required = level_data.required
 	level_length = level_data.route_length
@@ -161,14 +234,24 @@ func setup_level() -> void:
 		)
 		boss_bar.max_value = boss_hp
 		boss_bar.value = boss_hp
-	for spawn in level_data.enemy_spawns:
+	for enemy_index in range(level_data.enemy_spawns.size()):
+		var spawn: Dictionary = level_data.enemy_spawns[enemy_index]
+		var enemy_id := StringName(
+			"level_%d_enemy_%d" % [level_data.level_order, enemy_index]
+		)
+		if GameState.has_defeated_enemy(enemy_id):
+			cleared += 1
+			continue
 		var spawn_x := float(spawn.get("x", 0.0))
 		var spawn_hp := int(spawn.get("hp", 0))
 		spawn_enemy(
 			Vector2(spawn_x, route_surface_y(spawn_x) - 48.0),
 			spawn_hp,
 			false,
-			int(spawn.get("variant", 1))
+			int(spawn.get("variant", 1)),
+			true,
+			false,
+			enemy_id
 		)
 	for index in range(level_data.coin_count):
 		var progress := (
@@ -201,24 +284,29 @@ func setup_level() -> void:
 			level_data.npc_cell
 		)
 	if level_data.has_boss:
-		spawn_enemy(
+		boss_arena_half_width = _compute_boss_arena_half_width()
+		boss_arena_trigger_x = level_data.boss_x - BOSS_CUTSCENE_TRIGGER_DISTANCE
+		boss_actor = spawn_enemy(
 			Vector2(
 				level_data.boss_x,
 				route_surface_y(level_data.boss_x) - 48.0
 			),
 			level_data.boss_hp,
 			true
-		)
+		) as Node2D
+		if is_instance_valid(boss_actor):
+			# She waits for the cutscene to end before attacking.
+			boss_actor.set("boss_fight_active", false)
+			boss_actor.set("boss_arena_half_width", boss_arena_half_width)
 		level_builder.build_boss_arena(
 			level_data.boss_x,
 			route_surface_y(level_data.boss_x),
-			level_data.boss_arena_platforms
+			level_data.boss_arena_platforms,
+			boss_arena_half_width
 		)
-		boss_camera_center_x = level_data.boss_x
-		boss_camera_active = false
+		boss_arena_state = BOSS_ARENA_IDLE
 	if level_data.has_daddy:
-		$Rescue.visible = false
-		$Rescue/Message.text = level_data.rescue_message
+		_refresh_rescue_panel()
 		spawn_daddy_prison()
 	for marker in level_data.markers:
 		add_level_marker(float(marker.get("x", 0.0)), str(marker.get("text", "")))
@@ -227,80 +315,36 @@ func setup_level() -> void:
 	spawn_route_hazards()
 	$Goal.position = Vector2(level_length, route_surface_y(level_length))
 	_add_goal_pole()
-	$HUD/Stats.text = ""
+	hud.text = ""
 	$HUD/Notice.text = ""
 	$OriginalForest.visible = false
-	if not blockout_test_mode:
-		var continuation_textures: Array[Texture2D] = []
-		for background_path in level_data.background_paths:
-			continuation_textures.append(load(background_path) as Texture2D)
-		_add_parallax_layer(continuation_textures[0])
-		var background_x := -continuation_textures[0].get_width() * BACKGROUND_SCALE_X
-		var continuation_index := 0
-		while background_x < level_length + 1400.0:
-			var continuation: Texture2D = continuation_textures[continuation_index % continuation_textures.size()]
-			var tile_width := continuation.get_width() * BACKGROUND_SCALE_X
-			var overlap := tile_width * BACKGROUND_BLEND
-			var tile := Sprite2D.new()
-			tile.texture = continuation
-			tile.position = Vector2(background_x + tile_width * 0.5, BACKGROUND_Y)
-			tile.scale = Vector2(BACKGROUND_SCALE_X, BACKGROUND_SCALE_Y)
-			tile.material = _make_background_material(BACKGROUND_BLEND, BACKGROUND_BLEND)
-			tile.z_index = -10
-			add_child(tile)
-			background_x += tile_width - overlap
-			continuation_index += 1
 
 
 func _configure_blockout_test_mode() -> void:
-	$Backdrop.visible = blockout_test_mode
+	$Backdrop.visible = true
+	$Backdrop.color = FLAT.BACKGROUND
+	$Backdrop.position = Vector2(-1000.0, -1000.0)
+	$Backdrop.size = Vector2(level_data.route_length + 2000.0, 3000.0)
+	_add_flat_background_band()
 	$OriginalForest.visible = false
 	$Background.visible = false
 	$Forest.visible = false
 	$Scenery.visible = false
-	if blockout_test_mode:
-		$Backdrop.position = Vector2(-1000.0, -1000.0)
-		$Backdrop.size = Vector2(level_data.route_length + 2000.0, 3000.0)
-	player.set_blockout_test_mode(blockout_test_mode)
+	player.set_blockout_test_mode(true)
 
 
-func _add_parallax_layer(texture: Texture2D) -> void:
-	var parallax := Parallax2D.new()
-	parallax.name = "FarParallax"
-	parallax.scroll_scale = Vector2(0.34, 0.62)
-	var scale_x := BACKGROUND_SCALE_X * 0.78
-	var scale_y := BACKGROUND_SCALE_Y * 0.70
-	var repeat_width := texture.get_width() * scale_x
-	parallax.repeat_size = Vector2(repeat_width, 0.0)
-	parallax.repeat_times = 8
-	parallax.z_index = -9
-	var layer_sprite := Sprite2D.new()
-	layer_sprite.texture = texture
-	layer_sprite.position = Vector2(repeat_width * 0.5, BACKGROUND_Y - 36.0)
-	layer_sprite.scale = Vector2(scale_x, scale_y)
-	layer_sprite.modulate = Color(0.68, 0.78, 0.92, 0.28)
-	parallax.add_child(layer_sprite)
-	add_child(parallax)
-
-func _make_background_material(fade_in: float, fade_out: float) -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """
-	shader_type canvas_item;
-	uniform float fade_in = 0.0;
-	uniform float fade_out = 0.0;
-	void fragment() {
-		vec4 color = texture(TEXTURE, UV) * COLOR;
-		float left_alpha = fade_in > 0.0 ? smoothstep(0.0, fade_in, UV.x) : 1.0;
-		float right_alpha = fade_out > 0.0 ? 1.0 - smoothstep(1.0 - fade_out, 1.0, UV.x) : 1.0;
-		color.a *= left_alpha * right_alpha;
-		COLOR = color;
-	}
-	"""
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	material.set_shader_parameter("fade_in", fade_in)
-	material.set_shader_parameter("fade_out", fade_out)
-	return material
+## A single flat band marks the horizon so the backdrop does not read as empty.
+func _add_flat_background_band() -> void:
+	var band := FLAT.rect_points(
+		Vector2(level_data.route_length + 2000.0, 220.0),
+		Vector2(-1000.0, BACKGROUND_Y - 110.0)
+	)
+	var visual := Polygon2D.new()
+	visual.name = "FlatBackgroundBand"
+	visual.polygon = band
+	visual.color = FLAT.BACKGROUND_FAR
+	visual.z_index = -19
+	add_child(visual)
 
 func build_platform_route() -> void:
 	level_builder.build_platform_route()
@@ -328,8 +372,15 @@ func _spawn_hidden_coin_cache() -> void:
 func route_surface_y(world_x: float) -> float:
 	return level_builder.route_surface_y(world_x)
 
-func add_platform(center_x: float, top_y: float, width: float, height: float, tint: Color) -> StaticBody2D:
-	return level_builder.add_platform(center_x, top_y, width, height, tint)
+func add_platform(
+	center_x: float,
+	top_y: float,
+	width: float,
+	height: float,
+	tint: Color,
+	is_platform: bool = false
+) -> StaticBody2D:
+	return level_builder.add_platform(center_x, top_y, width, height, tint, is_platform)
 
 func add_moving_platform(
 	center_x: float,
@@ -358,12 +409,44 @@ func add_route_obstacle(x: float, y: float) -> StaticBody2D:
 	return level_builder.add_route_obstacle(x, y)
 
 func is_obstruction_blocked(world_x: float) -> bool:
-	if absf(world_x - shop_position.x) < 420.0:
+	if is_inside_safe_zone(world_x):
 		return true
 	for npc in story_npc_actors.values():
 		if is_instance_valid(npc) and absf(world_x - npc.global_position.x) < 360.0:
 			return true
 	return false
+
+
+## Shops and checkpoints keep a strip of flat ground with nothing dangerous in
+## it. Enemies keep a further margin so they cannot attack into the zone.
+func _rebuild_safe_zones() -> void:
+	safe_zone_centers.clear()
+	if level_data == null:
+		return
+	if level_data.has_shop:
+		safe_zone_centers.append(Vector2(level_data.shop_x, SHOP_SAFE_HALF))
+	safe_zone_centers.append(Vector2(level_data.checkpoint_x, CHECKPOINT_SAFE_HALF))
+
+
+func is_inside_safe_zone(world_x: float) -> bool:
+	for zone in safe_zone_centers:
+		if absf(world_x - zone.x) <= zone.y:
+			return true
+	return false
+
+
+func safe_zone_blocks_enemy(world_x: float) -> bool:
+	for zone in safe_zone_centers:
+		if absf(world_x - zone.x) <= zone.y + SAFE_ZONE_ENEMY_MARGIN:
+			return true
+	return false
+
+
+func safe_zone_escape_direction(world_x: float) -> float:
+	for zone in safe_zone_centers:
+		if absf(world_x - zone.x) <= zone.y + SAFE_ZONE_ENEMY_MARGIN:
+			return -1.0 if world_x < zone.x else 1.0
+	return 0.0
 
 func add_level_marker(_x: float, _text: String) -> void:
 	return
@@ -411,35 +494,22 @@ func spawn_hazard(x: float, y: float) -> void:
 	warning_glow.position = Vector2(0, -4)
 	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
 	warning_glow.z_index = 0
-	warning_glow.visible = not blockout_test_mode
 	hazard.add_child(warning_glow)
-	var visual := Sprite2D.new()
-	visual.texture = THORN_ART
-	visual.visible = not blockout_test_mode
-	visual.region_enabled = true
-	visual.region_rect = Rect2(460, 45, 620, 840)
-	visual.scale = Vector2(0.12, 0.12)
-	# The cropped art's grass line is 35.5 units below the sprite center.
-	visual.position.y = -35.5
-	visual.z_index = 1
-	hazard.add_child(visual)
-	if blockout_test_mode:
-		var hitbox_block := Polygon2D.new()
-		hitbox_block.name = "BlockoutHazardHitbox"
-		hitbox_block.position = Vector2(0.0, -25.0)
-		hitbox_block.polygon = PackedVector2Array([
-			Vector2(-32.0, -25.0),
-			Vector2(32.0, -25.0),
-			Vector2(32.0, 25.0),
-			Vector2(-32.0, 25.0)
-		])
-		hitbox_block.color = Color(1.0, 0.16, 0.12, 0.82)
-		hitbox_block.z_index = 1
-		hazard.add_child(hitbox_block)
+	var hitbox_block := Polygon2D.new()
+	hitbox_block.name = "HazardVisual"
+	hitbox_block.position = Vector2(0.0, -25.0)
+	hitbox_block.polygon = PackedVector2Array([
+		Vector2(-32.0, -25.0),
+		Vector2(32.0, -25.0),
+		Vector2(32.0, 25.0),
+		Vector2(-32.0, 25.0)
+	])
+	hitbox_block.color = FLAT.HAZARD
+	hitbox_block.z_index = 1
+	hazard.add_child(hitbox_block)
 	var warning_sign := Node2D.new()
 	warning_sign.position = Vector2(0, -126)
 	warning_sign.z_index = 2
-	warning_sign.visible = not blockout_test_mode
 	var sign_border := Polygon2D.new()
 	sign_border.polygon = PackedVector2Array([Vector2(0, -22), Vector2(25, 18), Vector2(-25, 18)])
 	sign_border.color = Color(0.47, 0.07, 0.04, 1.0)
@@ -474,7 +544,15 @@ func _on_hazard_body(body: Node2D, hazard: Area2D) -> void:
 func find_nearest_safe_position(origin: Vector2) -> Vector2:
 	return level_builder.find_nearest_safe_position(origin)
 
-func spawn_enemy(at: Vector2, hp: int, is_boss: bool, spider_variant: int = 0, counts_for_clear: bool = true, is_test_spawn: bool = false) -> void:
+func spawn_enemy(
+	at: Vector2,
+	hp: int,
+	is_boss: bool,
+	spider_variant: int = 0,
+	counts_for_clear: bool = true,
+	is_test_spawn: bool = false,
+	persistent_id: StringName = &""
+) -> Node:
 	var e = ENEMY.instantiate()
 	e.position = at
 	e.hp = maxi(1, roundi(float(hp) * GameSettings.enemy_health_multiplier()))
@@ -486,10 +564,11 @@ func spawn_enemy(at: Vector2, hp: int, is_boss: bool, spider_variant: int = 0, c
 	if is_test_spawn:
 		e.add_to_group("debug_spawned")
 	if counts_for_clear:
-		e.defeated.connect(on_enemy_defeated)
+		e.defeated.connect(on_enemy_defeated.bind(persistent_id))
 	if is_boss:
 		e.health_changed.connect(_on_boss_health)
 	actors.add_child(e)
+	return e
 
 func spawn_coin(at: Vector2, coin_id: StringName) -> void:
 	if GameState.has_collected_coin(coin_id):
@@ -500,7 +579,7 @@ func spawn_coin(at: Vector2, coin_id: StringName) -> void:
 	c.add_to_group("coins")
 	var visual := Polygon2D.new()
 	visual.polygon = PackedVector2Array([Vector2(0,-30),Vector2(22,-14),Vector2(22,14),Vector2(0,30),Vector2(-22,14),Vector2(-22,-14)])
-	visual.color = Color(1,0.78,0.12)
+	visual.color = FLAT.PICKUP
 	c.add_child(visual)
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
@@ -527,7 +606,7 @@ func spawn_secret_collectible(at: Vector2, secret_id: StringName) -> void:
 		Vector2(-12.0, 20.0),
 		Vector2(-19.0, -8.0)
 	])
-	outer.color = Color(0.25, 0.88, 1.0, 1.0)
+	outer.color = FLAT.PICKUP_SECRET
 	collectible.add_child(outer)
 	var inner := Polygon2D.new()
 	inner.polygon = PackedVector2Array([
@@ -556,7 +635,7 @@ func _on_secret_collectible_body(
 		return
 	GameState.coins += 4
 	_update_optional_objectives("collect_secret", 1)
-	notice.text = "Secret Dragon Scale found! (+4 coins)"
+	_show_purchase_notice("Secret Dragon Scale found! (+4 coins)")
 	AudioManager.play_sfx("coin")
 	GameState.save_progress()
 	collectible.queue_free()
@@ -565,18 +644,15 @@ func _on_secret_collectible_body(
 func spawn_shop(at: Vector2) -> void:
 	var shop := Area2D.new()
 	shop.position = at
-	var stall := Sprite2D.new()
+	var stall_size := SHOP_STALL_SIZE * SHOP_STALL_SCALE
+	var stall := Polygon2D.new()
 	stall.name = "ShopStall"
-	stall.texture = SHOP_STALL_ART
+	stall.polygon = FLAT.rect_points(stall_size, -stall_size * 0.5)
 	stall.position = Vector2(0, -32)
-	stall.scale = Vector2(0.34, 0.34)
+	stall.color = FLAT.PROP
 	shop.add_child(stall)
-	var label := Label.new()
-	label.text = "Shop\nPress %s" % InputSettings.binding_label("interact")
-	label.position = Vector2(-48, -132)
-	label.add_theme_font_size_override("font_size", 20)
-	label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.78))
-	shop.add_child(label)
+	# The interact prompt is the HUD bubble above Ate MJ, which follows the
+	# active device and rebounds; the stall no longer carries its own label.
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = 90
@@ -586,18 +662,15 @@ func spawn_shop(at: Vector2) -> void:
 	actors.add_child(shop)
 	spawn_story_npc("Ate MJ", Vector2(at.x - 400.0, route_surface_y(at.x) - 116.0), 0)
 
-func spawn_story_npc(character_name: String, at: Vector2, cell: int) -> void:
+func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	var npc := Node2D.new()
 	npc.name = character_name.replace(" ", "")
 	npc.position = at
 	npc.z_index = 1
-	var portrait := Sprite2D.new()
-	var atlas := AtlasTexture.new()
-	atlas.atlas = STORY_NPCS
-	atlas.region = Rect2(cell * 724.0, 0.0, 724.0, 724.0)
-	atlas.filter_clip = true
-	portrait.texture = atlas
-	portrait.scale = Vector2(0.32, 0.32)
+	var portrait_size := Vector2(NPC_PORTRAIT_CELL, NPC_PORTRAIT_CELL)
+	var portrait := Polygon2D.new()
+	portrait.polygon = FLAT.rect_points(portrait_size * NPC_PORTRAIT_SCALE, -portrait_size * NPC_PORTRAIT_SCALE * 0.5)
+	portrait.color = FLAT.NPC
 	portrait.name = "Portrait"
 	npc.add_child(portrait)
 	var name_label := Label.new()
@@ -613,53 +686,73 @@ func spawn_story_npc(character_name: String, at: Vector2, cell: int) -> void:
 	story_npc_actors[character_name] = npc
 
 func spawn_daddy_prison() -> void:
-	var cage := Sprite2D.new()
-	var atlas := AtlasTexture.new()
-	atlas.atlas = CAGE_ART
-	atlas.region = Rect2(0, 0, 543, 724)
-	atlas.filter_clip = true
-	cage.texture = atlas
-	cage.scale = Vector2(0.46, 0.46)
+	var cage_size := CAGE_FRAME_SIZE * CAGE_SCALE
+	var cage := Polygon2D.new()
+	cage.polygon = FLAT.rect_points(cage_size, -cage_size * 0.5)
+	cage.color = FLAT.CAGE
 	var cage_x := level_length - 620.0
 	cage.position = Vector2(cage_x, route_surface_y(cage_x) - 166.0)
 	cage.name = "DaddyCage"
 	add_child(cage)
-
-func create_animation(frames: SpriteFrames, animation_name: String, texture: Texture2D, frame_count: int, fps: float, looping: bool) -> void:
-	frames.add_animation(animation_name)
-	frames.set_animation_speed(animation_name, fps)
-	frames.set_animation_loop(animation_name, looping)
-	var frame_width := float(texture.get_width()) / frame_count
-	for i in range(frame_count):
-		var atlas := AtlasTexture.new()
-		atlas.atlas = texture
-		atlas.region = Rect2(frame_width * i, 0, frame_width, texture.get_height())
-		atlas.filter_clip = true
-		frames.add_frame(animation_name, atlas)
 
 func show_rescued_daddy() -> void:
 	var cage := get_node_or_null("DaddyCage")
 	if cage:
 		cage.visible = false
 	if daddy_actor == null:
-		daddy_actor = AnimatedSprite2D.new()
-		daddy_actor.name = "DaddyDragon"
-		var frames := SpriteFrames.new()
-		frames.remove_animation("default")
-		create_animation(frames, "idle", DADDY_IDLE, 4, 4.0, true)
-		create_animation(frames, "walk", DADDY_WALK, 6, 8.0, true)
-		create_animation(frames, "run", DADDY_RUN, 6, 10.0, true)
-		create_animation(frames, "rescued", DADDY_RESCUED, 4, 5.0, false)
-		daddy_actor.sprite_frames = frames
-		daddy_actor.scale = Vector2(1.1, 1.1)
-		daddy_actor.animation_finished.connect(_on_daddy_animation_finished)
+		var body_size := DADDY_FRAME_SIZE * DADDY_SCALE
+		var body := Polygon2D.new()
+		body.name = "DaddyDragon"
+		body.polygon = FLAT.rect_points(body_size, -body_size * 0.5)
+		body.color = FLAT.NPC
+		var facing_mark := Polygon2D.new()
+		facing_mark.name = "Facing"
+		var mark_size := Vector2(16.0, 52.0)
+		facing_mark.polygon = FLAT.rect_points(mark_size, -mark_size * 0.5)
+		facing_mark.color = FLAT.PLAYER_DETAIL
+		body.add_child(facing_mark)
+		daddy_actor = body
 		add_child(daddy_actor)
+		_set_daddy_facing(1.0)
 	daddy_actor.position = Vector2(player.position.x + 180.0, player.position.y - 120.0)
-	daddy_actor.play("rescued")
+	daddy_pose = ""
+	daddy_pose_clock = 0.0
+	daddy_celebrate_time = DADDY_CELEBRATE_TIME
+	_animate_daddy("rescued", 0.0)
 
-func _on_daddy_animation_finished() -> void:
-	if daddy_actor and daddy_actor.animation == "rescued":
-		daddy_actor.play("idle")
+
+## Flat replacement for the old sprite poses: a pulse during the rescue
+## celebration and a light bob while Daddy follows Baby Dragon.
+func _animate_daddy(motion: String, delta: float) -> void:
+	if motion != daddy_pose:
+		daddy_pose = motion
+		daddy_pose_clock = 0.0
+	else:
+		daddy_pose_clock += delta
+	var body := daddy_actor as Polygon2D
+	if not is_instance_valid(body):
+		return
+	match daddy_pose:
+		"rescued":
+			var pulse := absf(sin(daddy_pose_clock * 9.0))
+			body.scale = Vector2(1.0 + pulse * 0.06, 1.0 - pulse * 0.04)
+			body.color = FLAT.NPC.lerp(FLAT.PICKUP_SECRET, 0.40)
+		"walk", "run":
+			var bounce := absf(sin(daddy_pose_clock * (13.0 if daddy_pose == "run" else 9.0)))
+			body.scale = Vector2(1.0, 1.0 - bounce * 0.06)
+			body.color = FLAT.NPC
+		_:
+			body.scale = Vector2.ONE
+			body.color = FLAT.NPC
+
+
+func _set_daddy_facing(direction: float) -> void:
+	if direction == 0.0 or not is_instance_valid(daddy_actor):
+		return
+	daddy_facing = 1.0 if direction > 0.0 else -1.0
+	var facing_mark := daddy_actor.get_node_or_null("Facing") as Polygon2D
+	if is_instance_valid(facing_mark):
+		facing_mark.position.x = daddy_facing * (DADDY_FRAME_SIZE.x * DADDY_SCALE * 0.5 - 8.0)
 
 func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 	if body.is_in_group("player"):
@@ -677,8 +770,10 @@ func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 
 func _on_shop_body(body: Node2D) -> void:
 	if body.is_in_group("player"):
-		notice.text = "Ate MJ: press %s / Interact to browse upgrades and milk refills." % (
-			InputSettings.binding_label("interact")
+		_show_purchase_notice(
+			"Ate MJ: press %s / Interact to browse upgrades and milk refills." % (
+				InputSettings.binding_label("interact")
+			)
 		)
 
 func _open_shop() -> void:
@@ -845,14 +940,36 @@ func _shop_item_owned(item_id: StringName) -> bool:
 		_:
 			return false
 
+## Shows a one-off message in the bottom strip and starts (or restarts) the
+## shared countdown that clears it again.
+func _show_purchase_notice(message: String) -> void:
+	notice.text = message
+	_notice_owner = message
+	_notice_left = PURCHASE_NOTICE_DURATION
+
+
+## Ticks the notice countdown once per unpaused frame. It only clears the strip
+## while the message still belongs to this countdown, so a notice that replaced
+## it survives.
+func _tick_notice(delta: float) -> void:
+	if _notice_left <= 0.0:
+		return
+	_notice_left = maxf(0.0, _notice_left - delta)
+	if _notice_left > 0.0:
+		return
+	if notice.text == _notice_owner:
+		notice.text = ""
+	_notice_owner = ""
+
+
 func _purchase_shop_refill() -> void:
 	if GameState.refill():
-		notice.text = "Ate MJ refilled the bottle. Milk: 50."
+		_show_purchase_notice("Ate MJ refilled the bottle. Milk: 50.")
 		AudioManager.play_sfx("shop")
 		_close_shop()
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Ate MJ: the bottle is already full."
 			if GameState.milk >= 50
 			else "Ate MJ's refill costs 2 dragon coins."
@@ -862,11 +979,13 @@ func _purchase_shop_refill() -> void:
 
 func _purchase_boots() -> void:
 	if GameState.buy_boots():
-		notice.text = "Ate MJ gave Baby Dragon Wind Boots. Sprint and jump height increased."
+		_show_purchase_notice(
+			"Ate MJ gave Baby Dragon Wind Boots. Sprint and jump height increased."
+		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Wind Boots are already owned."
 			if GameState.boots_purchased
 			else (
@@ -881,11 +1000,11 @@ func _purchase_boots() -> void:
 
 func _purchase_wing_boost() -> void:
 	if GameState.buy_wing_boost():
-		notice.text = "Wing Boost unlocked. Hold Jump while falling to glide."
+		_show_purchase_notice("Wing Boost unlocked. Hold Jump while falling to glide.")
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Wing Boost is already owned."
 			if GameState.wing_boost_purchased
 			else (
@@ -900,11 +1019,13 @@ func _purchase_wing_boost() -> void:
 
 func _purchase_wall_grips() -> void:
 	if GameState.buy_wall_grips():
-		notice.text = "Wall Grips unlocked. Hold toward a wall to cling and press Jump to kick off."
+		_show_purchase_notice(
+			"Wall Grips unlocked. Hold toward a wall to cling and press Jump to kick off."
+		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Wall Grips are already owned."
 			if GameState.wall_grips_purchased
 			else (
@@ -919,11 +1040,13 @@ func _purchase_wall_grips() -> void:
 
 func _purchase_heart_container() -> void:
 	if GameState.buy_heart_container():
-		notice.text = "Heart Container purchased. Maximum health: %d hearts." % GameState.max_hearts
+		_show_purchase_notice(
+			"Heart Container purchased. Maximum health: %d hearts." % GameState.max_hearts
+		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Maximum health is already 5 hearts."
 			if GameState.max_hearts >= 5
 			else (
@@ -941,11 +1064,11 @@ func _purchase_heart_container() -> void:
 func _purchase_combat_upgrade(upgrade: CombatUpgrade) -> void:
 	if GameState.buy_combat_upgrade(upgrade):
 		player.apply_combat_upgrade(upgrade)
-		notice.text = "%s unlocked." % upgrade.display_name
+		_show_purchase_notice("%s unlocked." % upgrade.display_name)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"%s is already owned." % upgrade.display_name
 			if GameState.has_combat_upgrade(upgrade.id)
 			else (
@@ -986,6 +1109,40 @@ func show_story_card(title: String, message: String) -> void:
 	queue_dialogue(DIALOGUE_RESOURCE.create(title, message))
 
 
+## A non-blocking achievement popup. It slides in at the bottom right, holds,
+## then fades; the game keeps running and nothing has to be dismissed.
+func show_achievement_toast(title: String, message: String) -> void:
+	toast_title.text = title
+	toast_text.text = message
+	var rest := _toast_rest_position()
+	toast.visible = true
+	toast.modulate.a = 1.0
+	toast.position = Vector2(rest.x + TOAST_SIDE_WIDTH + TOAST_EDGE_MARGIN, rest.y)
+	if _toast_tween and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = toast.create_tween()
+	_toast_tween.tween_property(
+		toast, "position:x", rest.x, TOAST_SLIDE_TIME
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_toast_tween.tween_interval(TOAST_HOLD_TIME)
+	_toast_tween.tween_property(toast, "modulate:a", 0.0, TOAST_FADE_TIME)
+	_toast_tween.tween_callback(func() -> void: toast.visible = false)
+
+
+## Bottom right, above the notice line, and lifted clear of the Android touch
+## pad whenever it is on screen.
+func _toast_rest_position() -> Vector2:
+	var view := get_viewport().get_visible_rect().size
+	var rest := Vector2(
+		view.x - TOAST_SIDE_WIDTH - TOAST_EDGE_MARGIN,
+		view.y - TOAST_HEIGHT - TOAST_EDGE_MARGIN - TOAST_NOTICE_CLEARANCE
+	)
+	if is_instance_valid(touch_controls) and touch_controls.visible:
+		var pad_height := 4.0 * TOAST_TOUCH_BUTTON * GameSettings.touch_sensitivity + 60.0
+		rest.y = minf(rest.y, view.y - pad_height - 12.0 - TOAST_HEIGHT)
+	return rest
+
+
 func queue_dialogue(dialogue: DialogueResource) -> void:
 	_dialogue_queue.append(dialogue)
 	if not story_card.visible:
@@ -1006,7 +1163,16 @@ func _show_next_dialogue() -> void:
 	)
 	_dialogue_reveal_progress = 0.0
 	story_card.visible = true
+	story_card_skip.visible = boss_arena_state == BOSS_ARENA_CUTSCENE
 	GameState.paused = true
+	_refresh_rescue_panel()
+	# A card needs a focused button: without one, keyboard and gamepad players
+	# have no way to dismiss it and the game stays paused forever.
+	var focus_button: Button = (
+		story_card_skip if story_card_skip.visible else story_card_close
+	)
+	if is_instance_valid(focus_button):
+		focus_button.grab_focus()
 
 
 func _close_story_card() -> void:
@@ -1022,9 +1188,44 @@ func _close_story_card() -> void:
 		_active_dialogue = null
 	if _dialogue_queue.is_empty():
 		story_card.visible = false
+		story_card_skip.visible = false
 		GameState.paused = false
+		_refresh_rescue_panel()
+		# The reunion panel only appears once the card is gone, so the focus
+		# moves to the button that finishes the level.
+		if (
+			rescue_panel.visible
+			and is_instance_valid(rescue_finish)
+			and rescue_finish.visible
+		):
+			rescue_finish.grab_focus()
+		if boss_arena_state == BOSS_ARENA_CUTSCENE:
+			_start_boss_fight()
 	else:
 		_show_next_dialogue()
+
+
+## The one place that decides what the rescue panel shows. It is only up near
+## the cage, and never while a story card is up: the panel is wider than the
+## card and its default mouse filter would eat clicks meant for the card, and
+## its Finish button must not be reachable before the reunion is announced.
+func _refresh_rescue_panel() -> void:
+	if not is_instance_valid(rescue_panel) or level_data == null:
+		return
+	var at_rescue_point := (
+		level_data.has_daddy
+		and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
+	)
+	var show_panel := at_rescue_point and not story_card.visible
+	rescue_panel.visible = show_panel
+	if not show_panel:
+		return
+	if daddy_rescued:
+		rescue_message.text = RESCUE_REUNION_MESSAGE
+		rescue_finish.visible = true
+	else:
+		rescue_message.text = level_data.rescue_message
+		rescue_finish.visible = false
 
 
 func _apply_dialogue_state(dialogue: DialogueResource) -> void:
@@ -1047,22 +1248,6 @@ func _apply_dialogue_reaction(reaction: StringName) -> void:
 			_start_story_npc_escape("Kuya Natnat")
 		&"dion_escape":
 			_start_story_npc_escape("Kuya Dion")
-
-
-func _show_boss_intro() -> void:
-	if (
-		boss_intro_seen
-		or not level_data.has_boss
-		or GameState.has_story_flag(level_data.boss_intro_flag)
-	):
-		return
-	boss_intro_seen = true
-	AudioManager.play_sfx("boss_intro")
-	queue_dialogue(DIALOGUE_RESOURCE.create(
-		level_data.boss_intro_speaker,
-		level_data.boss_intro_text,
-		level_data.boss_intro_flag
-	))
 
 
 func _show_near_story_npc_dialogue() -> bool:
@@ -1113,7 +1298,9 @@ func _show_near_story_npc_dialogue() -> bool:
 func _on_boss_health(value: int) -> void:
 	boss_bar.value = value
 
-func on_enemy_defeated() -> void:
+func on_enemy_defeated(enemy_id: StringName = &"") -> void:
+	if enemy_id != &"" and not GameState.record_enemy_defeat(enemy_id):
+		return
 	if level_data.has_boss and boss_defeat_transition_started:
 		return
 	if level_data.has_boss:
@@ -1131,9 +1318,10 @@ func on_enemy_defeated() -> void:
 			return
 		_complete_level()
 	elif cleared >= required:
-		notice.text = level_data.encounter_clear_notice
+		# The old blocking dialogue is now a popup, but every side effect it
+		# carried (story flag, quest, save, NPC escape) still fires at once.
 		if not level_data.encounter_clear_speaker.is_empty():
-			queue_dialogue(DIALOGUE_RESOURCE.create(
+			_apply_dialogue_state(DIALOGUE_RESOURCE.create(
 				level_data.encounter_clear_speaker,
 				level_data.encounter_clear_text,
 				StringName("%s_encounter_cleared" % level_data.level_id),
@@ -1141,6 +1329,10 @@ func on_enemy_defeated() -> void:
 				true,
 				level_data.encounter_clear_reaction
 			))
+		show_achievement_toast(
+			"Enemies cleared",
+			"%s\nYou can proceed." % level_data.encounter_clear_notice
+		)
 	update_hud()
 
 
@@ -1186,27 +1378,33 @@ func kill_all_entities() -> void:
 
 func _process(_delta: float) -> void:
 	_update_dialogue_reveal(_delta)
+	_update_interact_bubble()
 	if GameState.paused:
 		return
+	_tick_notice(_delta)
 	GameState.advance_play_time(_delta)
 	_update_camera_lookahead(_delta)
 	_update_camera_shake(_delta)
-	_update_boss_camera()
+	_update_boss_arena()
 	_update_story_npc_escape(_delta)
 	if level_data.has_daddy and daddy_rescued and daddy_actor:
-		# Let the rescue celebration finish before switching to follow locomotion.
-		if daddy_actor.animation != "rescued":
+		if daddy_celebrate_time > 0.0:
+			# Let the rescue celebration finish before switching to follow locomotion.
+			daddy_celebrate_time = maxf(0.0, daddy_celebrate_time - _delta)
+			_animate_daddy("rescued", _delta)
+		else:
 			var daddy_target := player.position + Vector2(-200.0, -120.0)
 			var before := daddy_actor.position
 			daddy_actor.position = daddy_actor.position.move_toward(daddy_target, 190.0 * _delta)
 			var follow_delta := daddy_actor.position.x - before.x
 			if absf(follow_delta) > 0.1:
-				daddy_actor.flip_h = follow_delta < 0.0
-				var motion := "run" if absf(follow_delta) / maxf(_delta, 0.001) > 120.0 else "walk"
-				if daddy_actor.animation != motion:
-					daddy_actor.play(motion)
-			elif daddy_actor.animation != "idle":
-				daddy_actor.play("idle")
+				_set_daddy_facing(follow_delta)
+				_animate_daddy(
+					"run" if absf(follow_delta) / maxf(_delta, 0.001) > 120.0 else "walk",
+					_delta
+				)
+			else:
+				_animate_daddy("idle", _delta)
 	if Input.is_action_just_pressed("interact"):
 		if shop_panel.visible:
 			_purchase_shop_refill()
@@ -1217,14 +1415,12 @@ func _process(_delta: float) -> void:
 		elif (
 			level_data.has_daddy
 			and not daddy_rescued
-			and player.global_position.x >= level_length - 320
+			and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
 		):
 			daddy_rescued = true
 			AudioManager.play_sfx("cage_release")
 			show_rescued_daddy()
-			$Rescue.visible = true
-			$Rescue/Message.text = "Daddy Dragon is rescued. Baby Dragon and Daddy return to reunite with their family."
-			$Rescue/Finish.visible = true
+			_refresh_rescue_panel()
 			queue_dialogue(DIALOGUE_RESOURCE.create(
 				"Daddy Dragon",
 				"Baby Dragon, you found me! Let's return to Mommy and the family.",
@@ -1233,15 +1429,10 @@ func _process(_delta: float) -> void:
 				true
 			))
 		elif level_data.has_daddy and not daddy_rescued:
-			notice.text = "Follow the castle passage to find Daddy Dragon."
+			_show_purchase_notice("Follow the castle passage to find Daddy Dragon.")
 		update_hud()
-	if level_data.has_daddy and player.global_position.x >= level_length - 320:
-		if not daddy_rescued:
-			$Rescue.visible = true
-			$Rescue/Message.text = level_data.rescue_message
-	if level_data.has_daddy and daddy_rescued and Input.is_action_just_pressed("ui_accept"):
-		$Rescue/Message.text = "Happy Family Reunion!"
-		$Rescue/Finish.visible = true
+	if level_data.has_daddy:
+		_refresh_rescue_panel()
 	if player.position.x >= $Goal.position.x:
 		if level_data.has_daddy:
 			return
@@ -1275,27 +1466,162 @@ func _update_dialogue_reveal(delta: float) -> void:
 		-1 if visible_characters >= total_characters else visible_characters
 	)
 
-func _update_boss_camera() -> void:
-	if not level_data.has_boss:
+## Floating prompt above Ate MJ naming the interact button for the device in
+## use, including rebound keys. Hidden while the shop is open or after leaving.
+func _update_interact_bubble() -> void:
+	if not is_instance_valid(interact_bubble):
 		return
-	var near_boss := absf(player.global_position.x - boss_camera_center_x) < 900.0
-	if near_boss and not boss_camera_active:
-		_show_boss_intro()
-		player_camera.limit_left = int(boss_camera_center_x - 520.0)
-		player_camera.limit_right = int(boss_camera_center_x + 520.0)
-		player_camera.limit_top = -1000
-		player_camera.limit_bottom = 900
-		player_camera.limit_smoothed = true
-		boss_camera_active = true
-	elif not near_boss and boss_camera_active:
-		player_camera.limit_left = -10000000
-		player_camera.limit_right = 10000000
-		boss_camera_active = false
+	var npc := story_npc_actors.get("Ate MJ") as Node2D
+	var can_show := (
+		not GameState.paused
+		and level_data != null
+		and is_instance_valid(npc)
+		and not shop_panel.visible
+		and not story_card.visible
+		and player.global_position.distance_to(npc.global_position)
+		< INTERACT_BUBBLE_RANGE
+	)
+	if not can_show:
+		interact_bubble.visible = false
+		return
+	interact_bubble_text.text = _interact_prompt_text()
+	interact_bubble.size = interact_bubble_text.get_combined_minimum_size() + Vector2(28.0, 16.0)
+	interact_bubble_text.position = Vector2(14.0, 8.0)
+	var anchor_point := npc.global_position + Vector2(0.0, -300.0)
+	var screen_position := get_viewport().get_canvas_transform() * anchor_point
+	var viewport_size := get_viewport().get_visible_rect().size
+	interact_bubble.position = Vector2(
+		clampf(
+			screen_position.x - interact_bubble.size.x * 0.5,
+			8.0,
+			maxf(viewport_size.x - interact_bubble.size.x - 8.0, 8.0)
+		),
+		clampf(
+			screen_position.y - interact_bubble.size.y,
+			8.0,
+			maxf(viewport_size.y - interact_bubble.size.y - 8.0, 8.0)
+		)
+	)
+	interact_bubble.visible = true
+
+
+func _interact_prompt_text() -> String:
+	match _last_input_device:
+		"gamepad":
+			return "Press %s to talk to Ate MJ" % InputSettings.gamepad_binding_label(
+				"interact"
+			)
+		"touch":
+			return "Tap Interact to talk to Ate MJ"
+		_:
+			return "Press %s to talk to Ate MJ" % InputSettings.binding_label("interact")
+
+
+## The arena gate. Crossing it once teleports Baby Dragon inside, raises the
+## walls and plays the cutscene (skipped once its flag is saved), then hands
+## control back for the fight.
+func _update_boss_arena() -> void:
+	if not level_data.has_boss or boss_arena_state != BOSS_ARENA_IDLE:
+		return
+	if player.global_position.x < boss_arena_trigger_x:
+		return
+	_start_boss_arena_arrival()
+
+
+func _start_boss_arena_arrival() -> void:
+	var skip_cutscene := (
+		level_data.boss_cutscene_lines.is_empty()
+		or GameState.has_story_flag(level_data.boss_intro_flag)
+	)
+	_teleport_player_into_arena()
+	_set_boss_arena_walls_active(true)
+	_apply_boss_camera_limits()
+	if skip_cutscene:
+		_start_boss_fight()
+		return
+	boss_arena_state = BOSS_ARENA_CUTSCENE
+	var lines := level_data.boss_cutscene_lines
+	for index in range(lines.size()):
+		var line: Dictionary = lines[index]
+		queue_dialogue(DIALOGUE_RESOURCE.create(
+			str(line.get("speaker", "")),
+			str(line.get("text", "")),
+			level_data.boss_intro_flag if index == lines.size() - 1 else &""
+		))
+
+
+func _teleport_player_into_arena() -> void:
+	var target_x := level_data.boss_x + BOSS_ARENA_ENTRY_OFFSET
+	player.global_position = Vector2(target_x, route_surface_y(target_x) - 60.0)
+	player.call("reset_for_arena_entry")
+	_update_camera_lookahead(1.0)
+
+
+func _apply_boss_camera_limits() -> void:
+	player_camera.limit_left = int(level_data.boss_x - boss_arena_half_width)
+	player_camera.limit_right = int(level_data.boss_x + boss_arena_half_width)
+	player_camera.limit_top = -1000
+	player_camera.limit_bottom = 900
+	player_camera.limit_smoothed = false
+
+
+## The arena walls are built hidden and without collision (level_builder.gd), so
+## they only appear once Baby Dragon has been teleported in and the fight is
+## about to start. They then stay visible and solid for the whole fight.
+func _set_boss_arena_walls_active(active: bool) -> void:
+	for wall in get_tree().get_nodes_in_group("boss_arena_walls"):
+		if not is_instance_valid(wall):
+			continue
+		(wall as CanvasItem).visible = active
+		# Deferred because enabling physics bodies is unsafe mid-flush.
+		var wall_shape := wall.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if wall_shape:
+			wall_shape.set_deferred("disabled", not active)
+		wall.set_meta("boss_arena_wall_active", active)
+
+
+func _boss_arena_walls_active() -> bool:
+	var walls := get_tree().get_nodes_in_group("boss_arena_walls")
+	if walls.is_empty():
+		return false
+	for wall in walls:
+		if not bool(wall.get_meta("boss_arena_wall_active", false)):
+			return false
+	return true
+
+
+func _start_boss_fight() -> void:
+	boss_arena_state = BOSS_ARENA_FIGHT
+	story_card_skip.visible = false
+	if is_instance_valid(boss_actor):
+		boss_actor.set("boss_fight_active", true)
+
+
+func _skip_boss_cutscene() -> void:
+	if boss_arena_state != BOSS_ARENA_CUTSCENE:
+		return
+	GameState.set_story_flag(level_data.boss_intro_flag)
+	GameState.save_progress()
+	_dialogue_queue.clear()
+	_active_dialogue = null
+	story_card.visible = false
+	GameState.paused = false
+	_start_boss_fight()
+
+
+func _compute_boss_arena_half_width() -> float:
+	var view_width := get_viewport().get_visible_rect().size.x
+	var view_zoom := maxf(player_camera.zoom.x, 0.01)
+	var half_view := view_width * 0.5 / view_zoom
+	return (
+		maxf(half_view, BOSS_ARENA_HALF_WIDTH_MIN - BOSS_ARENA_WALL_MARGIN)
+		+ BOSS_ARENA_WALL_MARGIN
+	)
 
 
 func _update_camera_lookahead(delta: float) -> void:
 	var target_offset := 0.0
-	if not boss_camera_active:
+	if boss_arena_state != BOSS_ARENA_FIGHT:
 		target_offset = clampf(
 			player.velocity.x * 0.24,
 			-CAMERA_LOOK_AHEAD_DISTANCE,
@@ -1324,9 +1650,10 @@ func _update_story_npc_escape(delta: float) -> void:
 	var bounce := absf(sin(escaping_npc_clock * 18.0))
 	escaping_npc.position.x += 280.0 * delta
 	escaping_npc.position.y = escaping_npc_base_y - bounce * 10.0
-	var portrait := escaping_npc.get_node("Portrait") as Sprite2D
-	portrait.rotation = sin(escaping_npc_clock * 18.0) * 0.035
-	portrait.scale = Vector2(0.32 * (1.0 + bounce * 0.025), 0.32 * (1.0 - bounce * 0.025))
+	var portrait := escaping_npc.get_node_or_null("Portrait") as Node2D
+	if is_instance_valid(portrait):
+		portrait.rotation = sin(escaping_npc_clock * 18.0) * 0.035
+		portrait.scale = Vector2(1.0 + bounce * 0.025, 1.0 - bounce * 0.025)
 	if escaping_npc_clock >= 2.8:
 		story_npc_actors.erase(escaping_npc_name)
 		escaping_npc.queue_free()
@@ -1354,12 +1681,14 @@ func _update_optional_objectives(objective_type: String, amount: int) -> void:
 			var reward := int(optional.get("reward_coins", 0))
 			if reward > 0:
 				GameState.coins += reward
-				notice.text = "Bonus complete: %s (+%d coins)" % [
+				_show_purchase_notice("Bonus complete: %s (+%d coins)" % [
 					str(optional.get("text", "Optional objective")),
 					reward
-				]
+				])
 			else:
-				notice.text = "Bonus complete: %s" % str(optional.get("text", "Optional objective"))
+				_show_purchase_notice(
+					"Bonus complete: %s" % str(optional.get("text", "Optional objective"))
+				)
 	update_hud()
 
 func update_hud() -> void:
@@ -1486,6 +1815,23 @@ func _exit_tree() -> void:
 func toggle_pause() -> void:
 	GameState.paused = not GameState.paused
 	$HUD/PausePanel.visible = GameState.paused
+	if not GameState.paused:
+		# Leaving the pause menu also leaves Settings, which is drawn over it.
+		pause_settings.visible = false
+
+## Settings from the pause menu is the same scene the main menu shows. The game
+## stays paused and the pause panel stays behind it, so Back returns to pausing.
+func _on_pause_settings_pressed() -> void:
+	pause_settings.open()
+
+func _on_pause_settings_closed() -> void:
+	if GameState.paused:
+		$HUD/PausePanel/Settings.grab_focus()
+
+## Backs out of the pause-menu Settings without resuming the game.
+func _close_pause_settings() -> void:
+	pause_settings.close()
+	get_viewport().set_input_as_handled()
 
 func _on_touch_pause() -> void:
 	if shop_panel.visible:
@@ -1513,6 +1859,9 @@ func game_over() -> void:
 	GameState.record_death()
 	var can_retry := GameState.consume_life()
 	GameState.paused = false
+	# Any burning ring goes out with Baby Dragon.
+	if is_instance_valid(boss_actor) and boss_actor.has_method("stop_boss_ring"):
+		boss_actor.call("stop_boss_ring")
 	await player.play_life_loss_animation()
 	GameState.save_progress()
 	if can_retry:
@@ -1531,11 +1880,29 @@ func retry() -> void:
 	GameState.save_progress()
 	get_tree().reload_current_scene()
 
+func _input(event: InputEvent) -> void:
+	# Remember which device the player last touched so prompts can name the
+	# right button, including rebound keys.
+	if event is InputEventKey:
+		_last_input_device = "keyboard"
+	elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		_last_input_device = "gamepad"
+	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_last_input_device = "touch"
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if debug_controller.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("pause"):
+		if pause_settings.visible:
+			_close_pause_settings()
+			return
+		if boss_arena_state == BOSS_ARENA_CUTSCENE and story_card.visible:
+			_skip_boss_cutscene()
+			get_viewport().set_input_as_handled()
+			return
 		if shop_panel.visible:
 			_close_shop()
 			get_viewport().set_input_as_handled()

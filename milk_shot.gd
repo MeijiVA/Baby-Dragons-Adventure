@@ -38,7 +38,7 @@ func _add_hitbox_indicator() -> void:
 	add_child(indicator)
 
 func _configure_laser() -> void:
-	var sprite := get_node_or_null("Sprite2D") as Sprite2D
+	var sprite := get_node_or_null("ProjectileVisual") as CanvasItem
 	if sprite:
 		sprite.visible = false
 	var collision := get_node_or_null("CollisionShape2D") as CollisionShape2D

@@ -25,6 +25,8 @@ const CROUCHING_CAPSULE_HEIGHT := 42.0
 const STANDING_COLLISION_POSITION := Vector2(0.0, -64.0)
 const CROUCHING_COLLISION_POSITION := Vector2(0.0, -44.0)
 const SHOT := preload("res://milk_shot.tscn")
+const FLAT := preload("res://flat_visuals.gd")
+const HURT_TINT := Color(1.0, 0.35, 0.25, 1.0)
 const ANIMATION_TEXTURE: Texture2D = preload("res://assets/characters/baby_dragon_all_animations.png")
 const ANIMATION_FRAME_WIDTH := 256
 const ANIMATION_FRAME_HEIGHT := 224
@@ -44,6 +46,9 @@ const DASH_BOOST_UPGRADE: CombatUpgrade = preload("res://combat_upgrades/dash_bo
 const BOOT_SPEED := 220.0
 const BOOT_JUMP_VELOCITY := -715.0
 const NORMAL_COLLISION_MASK := 13
+## Down ignores only the PLATFORM body under Baby Dragon, and only until he is
+## fully below it. The timeout is a safety net so a body can never stay ignored.
+const DROP_THROUGH_TIMEOUT := 1.0
 const MILK_BURST_CHARGE_TIME := 0.65
 const ATTACK_COOLDOWN := 0.55
 const MELEE_ACTIVE_DURATION := 0.24
@@ -109,12 +114,13 @@ var _ledge_low_probe: RayCast2D
 var jump_was_down := false
 var dash_was_down := false
 var drop_down_was_down := false
+var drop_through_body: Node = null
+var drop_through_clock := 0.0
 var shoot_was_down := false
 var melee_was_down := false
 var jump_buffer_time := 0.0
 var coyote_time := 0.0
 var knockback_time := 0.0
-var drop_down_time := 0.0
 var melee_charge := 0.0
 var melee_area: Area2D
 var melee_indicator: Line2D
@@ -311,20 +317,22 @@ func _update_charge_particle_effect(delta: float) -> void:
 		)
 
 
-func set_blockout_test_mode(enabled: bool) -> void:
+func set_blockout_test_mode(enabled: bool = true) -> void:
+	# Flat shapes are the only player rendering; the artwork is never shown.
 	blockout_test_mode = enabled
-	sprite.visible = not enabled
-	if enabled:
-		if not is_instance_valid(blockout_body_visual):
-			blockout_body_visual = Polygon2D.new()
-			blockout_body_visual.name = "BlockoutBody"
-			blockout_body_visual.color = Color(0.24, 0.78, 0.92, 1.0)
-			blockout_body_visual.z_index = 1
-			add_child(blockout_body_visual)
-		_update_blockout_body_visual()
-		blockout_body_visual.visible = true
-	elif is_instance_valid(blockout_body_visual):
-		blockout_body_visual.visible = false
+	sprite.visible = false
+	if not is_instance_valid(blockout_body_visual):
+		blockout_body_visual = Polygon2D.new()
+		blockout_body_visual.name = "BlockoutBody"
+		blockout_body_visual.color = FLAT.PLAYER
+		blockout_body_visual.z_index = 1
+		var facing_mark := Polygon2D.new()
+		facing_mark.name = "BlockoutFacing"
+		facing_mark.color = FLAT.PLAYER_DETAIL
+		blockout_body_visual.add_child(facing_mark)
+		add_child(blockout_body_visual)
+	_update_blockout_body_visual()
+	blockout_body_visual.visible = true
 
 
 func _update_blockout_body_visual() -> void:
@@ -340,6 +348,21 @@ func _update_blockout_body_visual() -> void:
 		scaled_size,
 		Vector2(0.0, scaled_size.y)
 	])
+	_update_blockout_facing(scaled_size)
+
+
+## A bright bar on the leading edge keeps facing readable on a plain rectangle.
+func _update_blockout_facing(scaled_size: Vector2) -> void:
+	var facing_mark := blockout_body_visual.get_node_or_null("BlockoutFacing") as Polygon2D
+	if not is_instance_valid(facing_mark):
+		return
+	var bar_size := Vector2(9.0, scaled_size.y * 0.5)
+	var inset := 7.0
+	var bar_x := (scaled_size.x - bar_size.x - inset) if facing > 0 else inset
+	facing_mark.polygon = FLAT.rect_points(
+		bar_size,
+		Vector2(bar_x, (scaled_size.y - bar_size.y) * 0.5)
+	)
 
 
 func _create_traversal_probes() -> void:
@@ -466,6 +489,66 @@ func _can_glide(jump_held: bool) -> bool:
 	)
 
 
+## Down drops only when the floor under Baby Dragon is a one-way PLATFORM.
+## Only that single body is ignored, so solid WALL terrain and the main ground
+## stay solid even while dropping.
+func _begin_drop_through() -> void:
+	var platform := _floor_body()
+	if not is_instance_valid(platform) or not platform.is_in_group("drop_through"):
+		return
+	if is_instance_valid(drop_through_body):
+		remove_collision_exception_with(drop_through_body)
+	drop_through_body = platform
+	drop_through_clock = DROP_THROUGH_TIMEOUT
+	add_collision_exception_with(platform)
+	velocity.y = 180.0
+	is_ledge_grabbing = false
+	is_wall_grabbing = false
+
+
+func _floor_body() -> Node:
+	for index in range(get_slide_collision_count()):
+		var slide := get_slide_collision(index)
+		if slide.get_normal().y <= -0.7:
+			return slide.get_collider()
+	return null
+
+
+## Restores collision with the platform once Baby Dragon is fully below it, so
+## he is never pushed back out while overlapping it.
+func _update_drop_through(delta: float) -> void:
+	if not is_instance_valid(drop_through_body):
+		return
+	drop_through_clock -= delta
+	if drop_through_clock <= 0.0 or _is_fully_below(drop_through_body):
+		remove_collision_exception_with(drop_through_body)
+		drop_through_body = null
+		drop_through_clock = 0.0
+
+
+func _is_fully_below(body: Node) -> bool:
+	var platform_bottom := NAN
+	for child in body.get_children():
+		var shape_node := child as CollisionShape2D
+		if not is_instance_valid(shape_node):
+			continue
+		var half_height := 0.0
+		if shape_node.shape is RectangleShape2D:
+			half_height = (
+				(shape_node.shape as RectangleShape2D).size.y
+				* 0.5
+				* absf(shape_node.scale.y)
+			)
+		platform_bottom = shape_node.global_position.y + half_height
+		break
+	if is_nan(platform_bottom):
+		return true
+	var bounds := _collision_shape.shape.get_rect()
+	var player_half_height := bounds.size.y * 0.5 * absf(_collision_shape.scale.y)
+	var player_top := global_position.y + _collision_shape.position.y - player_half_height
+	return player_top > platform_bottom + 8.0
+
+
 func get_attack_direction() -> Vector2:
 	var aim_up := Input.is_action_pressed("aim_up")
 	var aim_down := Input.is_action_pressed("drop_down")
@@ -488,10 +571,8 @@ func _physics_process(delta: float) -> void:
 	wall_grab_lockout = maxf(0.0, wall_grab_lockout - delta)
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	knockback_time = maxf(0.0, knockback_time - delta)
-	drop_down_time = maxf(0.0, drop_down_time - delta)
-	if drop_down_time > 0.0:
-		collision_mask = 8
-	elif not debug_flight:
+	_update_drop_through(delta)
+	if not debug_flight:
 		collision_mask = NORMAL_COLLISION_MASK
 	if shoot_animation_active:
 		shoot_animation_clock += delta
@@ -526,9 +607,7 @@ func _physics_process(delta: float) -> void:
 		and not Input.is_action_pressed("shoot")
 		and not Input.is_action_pressed("melee")
 	):
-		collision_mask = 8
-		drop_down_time = 0.45
-		velocity.y = 180.0
+		_begin_drop_through()
 	if debug_flight:
 		_update_debug_flight(delta)
 		return
@@ -887,6 +966,29 @@ func _set_melee_hitbox(attack_direction: Vector2) -> void:
 	])
 
 
+## Called when the boss arena teleports Baby Dragon; drops traversal state so
+## no dash, glide or wall grab carries into the cutscene.
+func reset_for_arena_entry() -> void:
+	velocity = Vector2.ZERO
+	dash_active = false
+	dash_clock = 0.0
+	is_gliding = false
+	is_wall_grabbing = false
+	is_ledge_grabbing = false
+	_wall_grab_normal = Vector2.ZERO
+	_ledge_wall_normal = Vector2.ZERO
+	jump_buffer_time = 0.0
+	knockback_time = 0.0
+	if is_instance_valid(drop_through_body):
+		remove_collision_exception_with(drop_through_body)
+		drop_through_body = null
+	drop_through_clock = 0.0
+	charging_shot = false
+	charging_melee = false
+	if is_instance_valid(charge_particles):
+		charge_particles.visible = false
+
+
 func set_debug_flight(enabled: bool) -> void:
 	if not OS.is_debug_build():
 		debug_flight = false
@@ -1153,3 +1255,14 @@ func update_animation(delta: float) -> void:
 		sprite.position.y = 18.0
 	else:
 		sprite.position.y = 0.0
+	if is_instance_valid(blockout_body_visual):
+		# Hurt flash and invulnerability blink live on the sprite's modulate, so
+		# mirror both onto the flat body.
+		blockout_body_visual.color = FLAT.PLAYER.lerp(
+			HURT_TINT,
+			clampf(hurt_flash / 0.3, 0.0, 1.0)
+		)
+		blockout_body_visual.modulate = sprite.modulate
+		_update_blockout_facing(
+			_collision_shape.shape.get_rect().size * _collision_shape.scale.abs()
+		)

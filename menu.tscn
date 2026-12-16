@@ -1,8 +1,14 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=4 format=3]
 [ext_resource type="Script" path="res://menu.gd" id="1"]
-[ext_resource type="Texture2D" path="res://UI_Portrait.png" id="2"]
-[ext_resource type="Texture2D" path="res://assets/reference/Damaged White Suzuki Car Cutout.png" id="3"]
-[ext_resource type="Texture2D" path="res://assets/characters/mommy_dragon_animation_strip.svg" id="4"]
+[ext_resource type="PackedScene" path="res://settings_panel.tscn" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_picker"]
+bg_color = Color(0.11, 0.16, 0.2, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.36, 0.48, 0.56, 1)
 [node name="Menu" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -27,12 +33,10 @@ offset_right = 240.0
 offset_bottom = 320.0
 alignment = 1
 theme_override_constants/separation = 24
-[node name="Portrait" type="TextureRect" parent="VBox"]
+[node name="Portrait" type="ColorRect" parent="VBox"]
 custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
-texture = ExtResource("2")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.24, 0.78, 0.92, 1)
 [node name="Title" type="Label" parent="VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 38
@@ -92,23 +96,19 @@ text = "Baby Dragon lived peacefully with Mommy Dragon and Daddy Dragon until Da
 autowrap_mode = 2
 horizontal_alignment = 0
 vertical_alignment = 1
-[node name="KidnappingVehicle" type="TextureRect" parent="Story"]
+[node name="KidnappingVehicle" type="ColorRect" parent="Story"]
 offset_left = 430.0
 offset_top = 112.0
 offset_right = 760.0
 offset_bottom = 298.0
-texture = ExtResource("3")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.55, 0.52, 0.62, 1)
 
-[node name="MommyReaction" type="TextureRect" parent="Story"]
+[node name="MommyReaction" type="ColorRect" parent="Story"]
 offset_left = 625.0
 offset_top = 155.0
 offset_right = 760.0
 offset_bottom = 325.0
-texture = ExtResource("4")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.36, 0.8, 0.45, 1)
 
 [node name="VehicleCaption" type="Label" parent="Story"]
 offset_left = 430.0
@@ -171,178 +171,9 @@ offset_top = 620.0
 offset_right = 630.0
 offset_bottom = 670.0
 text = "Back"
-[node name="SettingsPanel" type="Panel" parent="."]
+[node name="SettingsPanel" parent="." instance=ExtResource("2")]
 visible = false
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -300.0
-offset_top = -350.0
-offset_right = 300.0
-offset_bottom = 350.0
-[node name="Title" type="Label" parent="SettingsPanel"]
-offset_left = 30.0
-offset_top = 24.0
-offset_right = 570.0
-offset_bottom = 70.0
-theme_override_font_sizes/font_size = 30
-text = "Settings"
-horizontal_alignment = 1
-[node name="VolumeLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 89.0
-offset_right = 250.0
-offset_bottom = 124.0
-text = "Master Volume"
-[node name="Volume" type="HSlider" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 91.0
-offset_right = 530.0
-offset_bottom = 121.0
-min_value = 0.0
-max_value = 1.0
-step = 0.05
-value = 0.8
-[node name="MusicLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 133.0
-offset_right = 250.0
-offset_bottom = 168.0
-text = "Music Volume"
-[node name="MusicVolume" type="HSlider" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 135.0
-offset_right = 530.0
-offset_bottom = 165.0
-min_value = 0.0
-max_value = 1.0
-step = 0.05
-value = 0.8
-[node name="SfxLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 177.0
-offset_right = 250.0
-offset_bottom = 212.0
-text = "SFX Volume"
-[node name="SfxVolume" type="HSlider" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 179.0
-offset_right = 530.0
-offset_bottom = 209.0
-min_value = 0.0
-max_value = 1.0
-step = 0.05
-value = 0.8
-[node name="Fullscreen" type="CheckButton" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 218.0
-offset_right = 530.0
-offset_bottom = 258.0
-text = "Fullscreen"
-[node name="TouchLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 263.0
-offset_right = 250.0
-offset_bottom = 298.0
-text = "Touch Size"
-[node name="TouchSensitivity" type="HSlider" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 265.0
-offset_right = 530.0
-offset_bottom = 295.0
-min_value = 0.75
-max_value = 1.25
-step = 0.05
-value = 1.0
-[node name="BlockoutTestingMode" type="CheckButton" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 303.0
-offset_right = 530.0
-offset_bottom = 343.0
-text = "Block-Out Test Mode"
-tooltip_text = "Replaces character and environment art with collision-sized colored shapes for testing."
-[node name="ReducedFlash" type="CheckButton" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 345.0
-offset_right = 530.0
-offset_bottom = 385.0
-text = "Reduced Flash"
-tooltip_text = "Reduces rapid visual flashes and intense hit feedback."
-[node name="ScreenShake" type="CheckButton" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 385.0
-offset_right = 530.0
-offset_bottom = 425.0
-text = "Screen Shake"
-tooltip_text = "Turn off camera shake during impacts and boss attacks."
-[node name="AssistMode" type="CheckButton" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 425.0
-offset_right = 530.0
-offset_bottom = 465.0
-text = "Assist Mode"
-tooltip_text = "Reduces enemy health and extends damage invulnerability."
-[node name="DifficultyLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 470.0
-offset_right = 250.0
-offset_bottom = 505.0
-text = "Difficulty"
-[node name="Difficulty" type="OptionButton" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 470.0
-offset_right = 530.0
-offset_bottom = 505.0
-[node name="ColorblindLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 510.0
-offset_right = 250.0
-offset_bottom = 545.0
-text = "Color Filter"
-[node name="ColorblindMode" type="OptionButton" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 510.0
-offset_right = 530.0
-offset_bottom = 545.0
-tooltip_text = "Applies a palette filter for Protanopia, Deuteranopia, or Tritanopia."
-[node name="DialogueSizeLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 550.0
-offset_right = 250.0
-offset_bottom = 585.0
-text = "Dialogue Text Size"
-[node name="DialogueSize" type="HSlider" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 552.0
-offset_right = 530.0
-offset_bottom = 582.0
-min_value = 0.8
-max_value = 1.4
-step = 0.1
-value = 1.0
-[node name="DialogueSpeedLabel" type="Label" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 590.0
-offset_right = 250.0
-offset_bottom = 625.0
-text = "Dialogue Text Speed"
-[node name="DialogueSpeed" type="HSlider" parent="SettingsPanel"]
-offset_left = 270.0
-offset_top = 592.0
-offset_right = 530.0
-offset_bottom = 622.0
-min_value = 0.5
-max_value = 2.0
-step = 0.1
-value = 1.0
-[node name="Close" type="Button" parent="SettingsPanel"]
-offset_left = 205.0
-offset_top = 630.0
-offset_right = 395.0
-offset_bottom = 670.0
-text = "Back"
+
 [node name="LevelSelectPanel" type="Panel" parent="."]
 visible = false
 anchors_preset = 8
@@ -373,4 +204,55 @@ offset_left = 295.0
 offset_top = 550.0
 offset_right = 485.0
 offset_bottom = 600.0
+text = "Back"
+[node name="DifficultyPicker" type="Panel" parent="."]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -260.0
+offset_top = -210.0
+offset_right = 260.0
+offset_bottom = 210.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_picker")
+[node name="Title" type="Label" parent="DifficultyPicker"]
+offset_left = 30.0
+offset_top = 22.0
+offset_right = 490.0
+offset_bottom = 64.0
+theme_override_font_sizes/font_size = 30
+text = "Choose Your Difficulty"
+horizontal_alignment = 1
+[node name="Hint" type="Label" parent="DifficultyPicker"]
+offset_left = 40.0
+offset_top = 66.0
+offset_right = 480.0
+offset_bottom = 102.0
+theme_override_font_sizes/font_size = 16
+text = "Story is gentler and Challenge is tougher. Your choice is saved with the adventure."
+autowrap_mode = 2
+horizontal_alignment = 1
+[node name="Options" type="VBoxContainer" parent="DifficultyPicker"]
+offset_left = 60.0
+offset_top = 110.0
+offset_right = 460.0
+offset_bottom = 338.0
+theme_override_constants/separation = 12
+[node name="Story" type="Button" parent="DifficultyPicker/Options"]
+custom_minimum_size = Vector2(400, 48)
+layout_mode = 2
+text = "Story"
+[node name="Adventure" type="Button" parent="DifficultyPicker/Options"]
+custom_minimum_size = Vector2(400, 48)
+layout_mode = 2
+text = "Adventure"
+[node name="Challenge" type="Button" parent="DifficultyPicker/Options"]
+custom_minimum_size = Vector2(400, 48)
+layout_mode = 2
+text = "Challenge"
+[node name="Back" type="Button" parent="DifficultyPicker/Options"]
+custom_minimum_size = Vector2(400, 48)
+layout_mode = 2
 text = "Back"
