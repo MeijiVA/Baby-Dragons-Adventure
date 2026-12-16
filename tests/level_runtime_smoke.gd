@@ -6,6 +6,20 @@ func _ready() -> void:
 
 
 func _assert_shop_tier_ui(gameplay_scene: Node2D, stage: int) -> void:
+	var previous_level := GameState.level
+	var previous_coins := GameState.coins
+	var previous_max_hearts := GameState.max_hearts
+	var previous_boots_purchased := GameState.boots_purchased
+	var previous_wing_boost_purchased := GameState.wing_boost_purchased
+	var previous_wall_grips_purchased := GameState.wall_grips_purchased
+	var previous_combat_upgrades := GameState.combat_upgrades.duplicate(true)
+	GameState.level = stage
+	GameState.coins = 0
+	GameState.max_hearts = 3
+	GameState.boots_purchased = false
+	GameState.wing_boost_purchased = false
+	GameState.wall_grips_purchased = false
+	GameState.combat_upgrades.clear()
 	gameplay_scene.call("_open_shop")
 	var shop_path := "HUD/ShopPanel/"
 	var boots := gameplay_scene.get_node(shop_path + "BuyBoots") as Button
@@ -34,6 +48,15 @@ func _assert_shop_tier_ui(gameplay_scene: Node2D, stage: int) -> void:
 		assert(wall_grips.text.contains("Need 12 more"))
 		assert(charged_melee.text.contains("Need 10 more"))
 	gameplay_scene.call("_close_shop")
+	GameState.level = previous_level
+	GameState.coins = previous_coins
+	GameState.max_hearts = previous_max_hearts
+	GameState.boots_purchased = previous_boots_purchased
+	GameState.wing_boost_purchased = previous_wing_boost_purchased
+	GameState.wall_grips_purchased = previous_wall_grips_purchased
+	GameState.combat_upgrades.clear()
+	for upgrade_id in previous_combat_upgrades:
+		GameState.combat_upgrades[upgrade_id] = previous_combat_upgrades[upgrade_id]
 
 
 func _start() -> void:
@@ -450,7 +473,8 @@ func _start() -> void:
 			ambusher._update_ambush(0.01)
 			assert(ambusher.ambush_state == ambusher.AmbushState.HIDDEN_WAIT)
 			assert(not ambusher.get_node("Sprite2D").visible)
-			assert(ambusher.ambush_timer >= 2.0)
+			assert(ambusher.ambush_timer >= 0.9)
+			assert(ambusher.ambush_timer <= 1.3)
 			assert(ambusher.global_position == ambusher.ambush_hidden_position)
 			assert(is_equal_approx(ambusher.global_position.x, ambush_teleport_target.x))
 			assert(is_equal_approx(ambusher.ambush_drop_position.x, ambush_teleport_target.x))
@@ -459,6 +483,7 @@ func _start() -> void:
 			ambusher.ambush_timer = 0.0
 			ambusher._update_ambush(0.01)
 			assert(ambusher.ambush_state == ambusher.AmbushState.DROP)
+			assert(is_equal_approx(ambusher.velocity.y, ambusher.AMBUSH_DROP_SPEED))
 			assert(ambusher._blockout_body_visual.visible)
 
 			var charger: CharacterBody2D

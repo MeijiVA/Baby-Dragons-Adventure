@@ -41,9 +41,10 @@ const LUNGE_RECOVERY_TIME := 0.55
 const AMBUSH_RECOVER_TIME := 0.55
 const AMBUSH_FLEE_TIME := 1.25
 const AMBUSH_LEAP_TIME := 0.72
-const AMBUSH_HIDDEN_WAIT := 2.2
+const AMBUSH_HIDDEN_WAIT := 1.15
 const AMBUSH_HIDDEN_HEIGHT := 800.0
 const AMBUSH_LEAP_VELOCITY := -1450.0
+const AMBUSH_DROP_SPEED := 1800.0
 const AMBUSH_DAMAGE_RADIUS := 68.0
 const CONTACT_DAMAGE_RADIUS := 68.0
 const ARMOR_REACTIVATION_COOLDOWN := 3.0
@@ -650,6 +651,7 @@ func _update_ambush(delta: float) -> void:
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.DROP
 				ambush_timer = 0.0
+				velocity.y = AMBUSH_DROP_SPEED
 				$CollisionShape2D.set_deferred("disabled", false)
 				_set_ambush_visible(true)
 				_reset_skill_pose()
