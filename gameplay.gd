@@ -23,6 +23,18 @@ const CAMERA_LOOK_AHEAD_DISTANCE := 92.0
 const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
 const DIALOGUE_BASE_CHARS_PER_SECOND := 42.0
 const DIALOGUE_BASE_FONT_SIZE := 20
+# Shop, pickup and bonus notices run one shared countdown in the bottom strip.
+const PURCHASE_NOTICE_DURATION := 3.0
+# Achievement popups slide in bottom right, hold, then fade. They never pause
+# the game and need no button press.
+const TOAST_SLIDE_TIME := 0.30
+const TOAST_HOLD_TIME := 4.0
+const TOAST_FADE_TIME := 0.45
+const TOAST_EDGE_MARGIN := 24.0
+const TOAST_SIDE_WIDTH := 332.0
+const TOAST_HEIGHT := 140.0
+const TOAST_NOTICE_CLEARANCE := 136.0
+const TOAST_TOUCH_BUTTON := 96.0
 # Shops and checkpoints are safe zones: nothing dangerous spawns inside them and
 # enemies neither chase into them nor step inside.
 const SHOP_SAFE_HALF := 420.0
@@ -44,7 +56,14 @@ const INTERACT_BUBBLE_RANGE := 260.0
 @onready var actors: Node2D = $Actors
 @onready var hud: Label = $HUD/Info/Stats
 @onready var notice: Label = $HUD/Notice
+@onready var toast: Panel = $HUD/Toast
+@onready var toast_title: Label = $HUD/Toast/Title
+@onready var toast_text: Label = $HUD/Toast/Text
+@onready var touch_controls: CanvasLayer = $TouchControls
 @onready var boss_bar: ProgressBar = $HUD/BossHealth
+## Both come from their own scripts, so they stay untyped for their methods.
+@onready var ability_icons = $HUD/AbilityIcons
+@onready var pause_settings = $HUD/SettingsPanel
 @onready var shop_panel: Panel = $HUD/ShopPanel
 @onready var shop_balance: Label = $HUD/ShopPanel/Balance
 @onready var shop_upgrade_title: Label = $HUD/ShopPanel/UpgradeTitle
@@ -103,14 +122,19 @@ var optional_objective_progress: Dictionary = {}
 var _dialogue_queue: Array[DialogueResource] = []
 var _active_dialogue: DialogueResource
 var _dialogue_reveal_progress := 0.0
+var _toast_tween: Tween
 var _hit_stop_active := false
 var _camera_shake_time := 0.0
 var _camera_shake_strength := 0.0
+var _notice_left := 0.0
+var _notice_owner := ""
 
 func _ready() -> void:
 	GameState.paused = false
 	$HUD/PausePanel/Resume.pressed.connect(_on_resume_pressed)
+	$HUD/PausePanel/Settings.pressed.connect(_on_pause_settings_pressed)
 	$HUD/PausePanel/Menu.pressed.connect(_on_menu_pressed)
+	pause_settings.closed.connect(_on_pause_settings_closed)
 	$HUD/GameOver/Retry.pressed.connect(_on_retry_pressed)
 	$HUD/GameOver/Menu.pressed.connect(_on_menu_pressed)
 	rescue_finish.pressed.connect(_on_finish_pressed)
@@ -137,6 +161,7 @@ func _ready() -> void:
 	if DisplayServer.is_touchscreen_available():
 		_last_input_device = "touch"
 	player.add_to_group("player")
+	ability_icons.setup(player)
 	player.changed.connect(update_hud)
 	player.defeated.connect(game_over)
 	$Floor/CollisionShape2D.set_deferred("disabled", true)
@@ -335,8 +360,15 @@ func _spawn_hidden_coin_cache() -> void:
 func route_surface_y(world_x: float) -> float:
 	return level_builder.route_surface_y(world_x)
 
-func add_platform(center_x: float, top_y: float, width: float, height: float, tint: Color) -> StaticBody2D:
-	return level_builder.add_platform(center_x, top_y, width, height, tint)
+func add_platform(
+	center_x: float,
+	top_y: float,
+	width: float,
+	height: float,
+	tint: Color,
+	is_platform: bool = false
+) -> StaticBody2D:
+	return level_builder.add_platform(center_x, top_y, width, height, tint, is_platform)
 
 func add_moving_platform(
 	center_x: float,
@@ -591,7 +623,7 @@ func _on_secret_collectible_body(
 		return
 	GameState.coins += 4
 	_update_optional_objectives("collect_secret", 1)
-	notice.text = "Secret Dragon Scale found! (+4 coins)"
+	_show_purchase_notice("Secret Dragon Scale found! (+4 coins)")
 	AudioManager.play_sfx("coin")
 	GameState.save_progress()
 	collectible.queue_free()
@@ -726,8 +758,10 @@ func _on_coin_body(body: Node2D, coin: Area2D) -> void:
 
 func _on_shop_body(body: Node2D) -> void:
 	if body.is_in_group("player"):
-		notice.text = "Ate MJ: press %s / Interact to browse upgrades and milk refills." % (
-			InputSettings.binding_label("interact")
+		_show_purchase_notice(
+			"Ate MJ: press %s / Interact to browse upgrades and milk refills." % (
+				InputSettings.binding_label("interact")
+			)
 		)
 
 func _open_shop() -> void:
@@ -894,14 +928,36 @@ func _shop_item_owned(item_id: StringName) -> bool:
 		_:
 			return false
 
+## Shows a one-off message in the bottom strip and starts (or restarts) the
+## shared countdown that clears it again.
+func _show_purchase_notice(message: String) -> void:
+	notice.text = message
+	_notice_owner = message
+	_notice_left = PURCHASE_NOTICE_DURATION
+
+
+## Ticks the notice countdown once per unpaused frame. It only clears the strip
+## while the message still belongs to this countdown, so a notice that replaced
+## it survives.
+func _tick_notice(delta: float) -> void:
+	if _notice_left <= 0.0:
+		return
+	_notice_left = maxf(0.0, _notice_left - delta)
+	if _notice_left > 0.0:
+		return
+	if notice.text == _notice_owner:
+		notice.text = ""
+	_notice_owner = ""
+
+
 func _purchase_shop_refill() -> void:
 	if GameState.refill():
-		notice.text = "Ate MJ refilled the bottle. Milk: 50."
+		_show_purchase_notice("Ate MJ refilled the bottle. Milk: 50.")
 		AudioManager.play_sfx("shop")
 		_close_shop()
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Ate MJ: the bottle is already full."
 			if GameState.milk >= 50
 			else "Ate MJ's refill costs 2 dragon coins."
@@ -911,11 +967,13 @@ func _purchase_shop_refill() -> void:
 
 func _purchase_boots() -> void:
 	if GameState.buy_boots():
-		notice.text = "Ate MJ gave Baby Dragon Wind Boots. Sprint and jump height increased."
+		_show_purchase_notice(
+			"Ate MJ gave Baby Dragon Wind Boots. Sprint and jump height increased."
+		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Wind Boots are already owned."
 			if GameState.boots_purchased
 			else (
@@ -930,11 +988,11 @@ func _purchase_boots() -> void:
 
 func _purchase_wing_boost() -> void:
 	if GameState.buy_wing_boost():
-		notice.text = "Wing Boost unlocked. Hold Jump while falling to glide."
+		_show_purchase_notice("Wing Boost unlocked. Hold Jump while falling to glide.")
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Wing Boost is already owned."
 			if GameState.wing_boost_purchased
 			else (
@@ -949,11 +1007,13 @@ func _purchase_wing_boost() -> void:
 
 func _purchase_wall_grips() -> void:
 	if GameState.buy_wall_grips():
-		notice.text = "Wall Grips unlocked. Hold toward a wall to cling and press Jump to kick off."
+		_show_purchase_notice(
+			"Wall Grips unlocked. Hold toward a wall to cling and press Jump to kick off."
+		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Wall Grips are already owned."
 			if GameState.wall_grips_purchased
 			else (
@@ -968,11 +1028,13 @@ func _purchase_wall_grips() -> void:
 
 func _purchase_heart_container() -> void:
 	if GameState.buy_heart_container():
-		notice.text = "Heart Container purchased. Maximum health: %d hearts." % GameState.max_hearts
+		_show_purchase_notice(
+			"Heart Container purchased. Maximum health: %d hearts." % GameState.max_hearts
+		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"Maximum health is already 5 hearts."
 			if GameState.max_hearts >= 5
 			else (
@@ -990,11 +1052,11 @@ func _purchase_heart_container() -> void:
 func _purchase_combat_upgrade(upgrade: CombatUpgrade) -> void:
 	if GameState.buy_combat_upgrade(upgrade):
 		player.apply_combat_upgrade(upgrade)
-		notice.text = "%s unlocked." % upgrade.display_name
+		_show_purchase_notice("%s unlocked." % upgrade.display_name)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
-		notice.text = (
+		_show_purchase_notice(
 			"%s is already owned." % upgrade.display_name
 			if GameState.has_combat_upgrade(upgrade.id)
 			else (
@@ -1033,6 +1095,40 @@ func _show_level_intro() -> void:
 
 func show_story_card(title: String, message: String) -> void:
 	queue_dialogue(DIALOGUE_RESOURCE.create(title, message))
+
+
+## A non-blocking achievement popup. It slides in at the bottom right, holds,
+## then fades; the game keeps running and nothing has to be dismissed.
+func show_achievement_toast(title: String, message: String) -> void:
+	toast_title.text = title
+	toast_text.text = message
+	var rest := _toast_rest_position()
+	toast.visible = true
+	toast.modulate.a = 1.0
+	toast.position = Vector2(rest.x + TOAST_SIDE_WIDTH + TOAST_EDGE_MARGIN, rest.y)
+	if _toast_tween and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = toast.create_tween()
+	_toast_tween.tween_property(
+		toast, "position:x", rest.x, TOAST_SLIDE_TIME
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_toast_tween.tween_interval(TOAST_HOLD_TIME)
+	_toast_tween.tween_property(toast, "modulate:a", 0.0, TOAST_FADE_TIME)
+	_toast_tween.tween_callback(func() -> void: toast.visible = false)
+
+
+## Bottom right, above the notice line, and lifted clear of the Android touch
+## pad whenever it is on screen.
+func _toast_rest_position() -> Vector2:
+	var view := get_viewport().get_visible_rect().size
+	var rest := Vector2(
+		view.x - TOAST_SIDE_WIDTH - TOAST_EDGE_MARGIN,
+		view.y - TOAST_HEIGHT - TOAST_EDGE_MARGIN - TOAST_NOTICE_CLEARANCE
+	)
+	if is_instance_valid(touch_controls) and touch_controls.visible:
+		var pad_height := 4.0 * TOAST_TOUCH_BUTTON * GameSettings.touch_sensitivity + 60.0
+		rest.y = minf(rest.y, view.y - pad_height - 12.0 - TOAST_HEIGHT)
+	return rest
 
 
 func queue_dialogue(dialogue: DialogueResource) -> void:
@@ -1170,9 +1266,10 @@ func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 			return
 		_complete_level()
 	elif cleared >= required:
-		notice.text = level_data.encounter_clear_notice
+		# The old blocking dialogue is now a popup, but every side effect it
+		# carried (story flag, quest, save, NPC escape) still fires at once.
 		if not level_data.encounter_clear_speaker.is_empty():
-			queue_dialogue(DIALOGUE_RESOURCE.create(
+			_apply_dialogue_state(DIALOGUE_RESOURCE.create(
 				level_data.encounter_clear_speaker,
 				level_data.encounter_clear_text,
 				StringName("%s_encounter_cleared" % level_data.level_id),
@@ -1180,6 +1277,10 @@ func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 				true,
 				level_data.encounter_clear_reaction
 			))
+		show_achievement_toast(
+			"Enemies cleared",
+			"%s\nYou can proceed." % level_data.encounter_clear_notice
+		)
 	update_hud()
 
 
@@ -1228,6 +1329,7 @@ func _process(_delta: float) -> void:
 	_update_interact_bubble()
 	if GameState.paused:
 		return
+	_tick_notice(_delta)
 	GameState.advance_play_time(_delta)
 	_update_camera_lookahead(_delta)
 	_update_camera_shake(_delta)
@@ -1277,7 +1379,7 @@ func _process(_delta: float) -> void:
 				true
 			))
 		elif level_data.has_daddy and not daddy_rescued:
-			notice.text = "Follow the castle passage to find Daddy Dragon."
+			_show_purchase_notice("Follow the castle passage to find Daddy Dragon.")
 		update_hud()
 	if level_data.has_daddy and player.global_position.x >= level_length - 320:
 		if not daddy_rescued:
@@ -1387,6 +1489,7 @@ func _start_boss_arena_arrival() -> void:
 		or GameState.has_story_flag(level_data.boss_intro_flag)
 	)
 	_teleport_player_into_arena()
+	_set_boss_arena_walls_active(true)
 	_apply_boss_camera_limits()
 	if skip_cutscene:
 		_start_boss_fight()
@@ -1415,6 +1518,31 @@ func _apply_boss_camera_limits() -> void:
 	player_camera.limit_top = -1000
 	player_camera.limit_bottom = 900
 	player_camera.limit_smoothed = false
+
+
+## The arena walls are built hidden and without collision (level_builder.gd), so
+## they only appear once Baby Dragon has been teleported in and the fight is
+## about to start. They then stay visible and solid for the whole fight.
+func _set_boss_arena_walls_active(active: bool) -> void:
+	for wall in get_tree().get_nodes_in_group("boss_arena_walls"):
+		if not is_instance_valid(wall):
+			continue
+		(wall as CanvasItem).visible = active
+		# Deferred because enabling physics bodies is unsafe mid-flush.
+		var wall_shape := wall.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if wall_shape:
+			wall_shape.set_deferred("disabled", not active)
+		wall.set_meta("boss_arena_wall_active", active)
+
+
+func _boss_arena_walls_active() -> bool:
+	var walls := get_tree().get_nodes_in_group("boss_arena_walls")
+	if walls.is_empty():
+		return false
+	for wall in walls:
+		if not bool(wall.get_meta("boss_arena_wall_active", false)):
+			return false
+	return true
 
 
 func _start_boss_fight() -> void:
@@ -1508,12 +1636,14 @@ func _update_optional_objectives(objective_type: String, amount: int) -> void:
 			var reward := int(optional.get("reward_coins", 0))
 			if reward > 0:
 				GameState.coins += reward
-				notice.text = "Bonus complete: %s (+%d coins)" % [
+				_show_purchase_notice("Bonus complete: %s (+%d coins)" % [
 					str(optional.get("text", "Optional objective")),
 					reward
-				]
+				])
 			else:
-				notice.text = "Bonus complete: %s" % str(optional.get("text", "Optional objective"))
+				_show_purchase_notice(
+					"Bonus complete: %s" % str(optional.get("text", "Optional objective"))
+				)
 	update_hud()
 
 func update_hud() -> void:
@@ -1640,6 +1770,23 @@ func _exit_tree() -> void:
 func toggle_pause() -> void:
 	GameState.paused = not GameState.paused
 	$HUD/PausePanel.visible = GameState.paused
+	if not GameState.paused:
+		# Leaving the pause menu also leaves Settings, which is drawn over it.
+		pause_settings.visible = false
+
+## Settings from the pause menu is the same scene the main menu shows. The game
+## stays paused and the pause panel stays behind it, so Back returns to pausing.
+func _on_pause_settings_pressed() -> void:
+	pause_settings.open()
+
+func _on_pause_settings_closed() -> void:
+	if GameState.paused:
+		$HUD/PausePanel/Settings.grab_focus()
+
+## Backs out of the pause-menu Settings without resuming the game.
+func _close_pause_settings() -> void:
+	pause_settings.close()
+	get_viewport().set_input_as_handled()
 
 func _on_touch_pause() -> void:
 	if shop_panel.visible:
@@ -1667,6 +1814,9 @@ func game_over() -> void:
 	GameState.record_death()
 	var can_retry := GameState.consume_life()
 	GameState.paused = false
+	# Any burning ring goes out with Baby Dragon.
+	if is_instance_valid(boss_actor) and boss_actor.has_method("stop_boss_ring"):
+		boss_actor.call("stop_boss_ring")
 	await player.play_life_loss_animation()
 	GameState.save_progress()
 	if can_retry:
@@ -1701,6 +1851,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("pause"):
+		if pause_settings.visible:
+			_close_pause_settings()
+			return
 		if boss_arena_state == BOSS_ARENA_CUTSCENE and story_card.visible:
 			_skip_boss_cutscene()
 			get_viewport().set_input_as_handled()

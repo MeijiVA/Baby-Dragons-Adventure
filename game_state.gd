@@ -39,6 +39,10 @@ var tutorial_seen := false
 var checkpoint := 1
 var checkpoint_position := 110.0
 var paused := false
+## Difficulty chosen for this run (0 Story, 1 Adventure, 2 Challenge). It is
+## applied through GameSettings so the existing effects are reused, and saved
+## with the run so Continue can restore it.
+var difficulty := 1
 var story_flags: Dictionary = {}
 var quest_state: Dictionary = {}
 var objective_progress: Dictionary = {}
@@ -81,6 +85,8 @@ func reset_game() -> void:
 	checkpoint = 1
 	checkpoint_position = 110.0
 	paused = false
+	# A fresh adventure starts on the difficulty currently in effect.
+	difficulty = current_difficulty()
 	story_flags.clear()
 	quest_state.clear()
 	objective_progress.clear()
@@ -101,6 +107,18 @@ func reset_game() -> void:
 	last_level_results.clear()
 	best_level_results.clear()
 	last_save_recovered = false
+
+
+## The difficulty currently in effect, read from the settings autoload. The
+## autoload is found by node path so this script still compiles and loads saves
+## in tests that run without autoloads, where the run keeps its own value.
+func current_difficulty() -> int:
+	var tree := Engine.get_main_loop() as SceneTree
+	var settings := tree.root.get_node_or_null("GameSettings") if tree != null else null
+	if settings == null:
+		return clampi(difficulty, 0, 2)
+	return clampi(int(settings.get("difficulty")), 0, 2)
+
 
 func refill() -> bool:
 	if coins < 2 or milk >= 50:
@@ -452,6 +470,7 @@ func save_progress(
 ) -> bool:
 	var config := ConfigFile.new()
 	config.set_value(SAVE_SECTION, "save_version", SAVE_VERSION)
+	config.set_value(SAVE_SECTION, "difficulty", difficulty)
 	config.set_value(SAVE_SECTION, "level", level)
 	config.set_value(SAVE_SECTION, "checkpoint", checkpoint)
 	config.set_value(SAVE_SECTION, "checkpoint_position", checkpoint_position)
@@ -524,6 +543,12 @@ func _load_progress_from_paths(
 	if config == null:
 		return false
 	level = clampi(int(config.get_value(SAVE_SECTION, "level")), 1, 6)
+	# Saves written before the key existed keep the difficulty already in effect.
+	difficulty = clampi(
+		int(config.get_value(SAVE_SECTION, "difficulty", current_difficulty())),
+		0,
+		2
+	)
 	checkpoint = clampi(int(config.get_value(SAVE_SECTION, "checkpoint", level)), 1, 6)
 	checkpoint_position = maxf(float(config.get_value(SAVE_SECTION, "checkpoint_position", 110.0)), 110.0)
 	max_hearts = clampi(int(config.get_value(SAVE_SECTION, "max_hearts", 3)), 3, 5)

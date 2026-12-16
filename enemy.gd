@@ -47,6 +47,11 @@ const AMBUSH_HIDDEN_HEIGHT := 800.0
 const AMBUSH_LEAP_VELOCITY := -1450.0
 const AMBUSH_DROP_SPEED := 1800.0
 const AMBUSH_DAMAGE_RADIUS := 68.0
+# The ambusher tracks Baby Dragon's x while it is still above the screen, then
+# hangs on the locked line so there is time to step out of the lane before the
+# drop starts. The hang is the dodge window; the drop speed never changes.
+const AMBUSH_HANG_TIME := 0.6
+const AMBUSH_BODY_RADIUS := 48.0
 const CONTACT_DAMAGE_RADIUS := 68.0
 const ARMOR_REACTIVATION_COOLDOWN := 3.0
 const ATTACK_WARNING_HALF_CIRCLE_STEPS := 12
@@ -62,6 +67,7 @@ const BOSS_STEP_SETTLE := 5
 const BOSS_ATTACK_CLUB := 0
 const BOSS_ATTACK_SWEEP := 1
 const BOSS_ATTACK_CHARGE := 2
+const BOSS_ATTACK_RING := 3
 const BOSS_CLUB_RADIUS := 230.0
 const BOSS_CLUB_TELEGRAPH := 0.95
 const BOSS_CLUB_STRIKE := 0.30
@@ -82,6 +88,17 @@ const BOSS_SETTLE_TIME := 0.35
 const BOSS_REPOSITION_SPEED := 120.0
 const BOSS_REPOSITION_TIMEOUT := 1.2
 const BOSS_ARENA_HALF_WIDTH_DEFAULT := 700.0
+# Ring of Fire: a burning hoop around her with one gap. The hoop stands taller
+# than a normal jump can clear, and the gap is sized from Baby Dragon's own
+# capsule, so the opening is the only way in and never needs an upgrade.
+const BOSS_RING_RADIUS := 320.0
+const BOSS_RING_THICKNESS := 30.0
+const BOSS_RING_GAP_MARGIN := 24.0
+const BOSS_RING_TELEGRAPH := 1.30
+const BOSS_RING_DURATION := 3.00
+const BOSS_RING_STAGGER_TIME := 2.00
+const BOSS_RING_STAGGER_HITS := 3
+const BOSS_RING_ARC_STEPS := 40
 const WALK_FRAME_COUNT := 6
 const BOSS_ANIMATION_FRAME_SIZE := Vector2(256.0, 320.0)
 const BOSS_DEFEAT_ANIMATION_TIME := 0.9
@@ -102,6 +119,13 @@ var boss_arena_ground_y := 0.0
 var boss_sweep_warning: Node2D
 var boss_club_warning: Node2D
 var boss_charge_warning: Node2D
+var boss_ring_warning: Node2D
+var boss_ring_gap_direction := 1.0
+var boss_ring_center := Vector2.ZERO
+var boss_ring_active := false
+var boss_ring_entered := false
+var boss_ring_player_outside := false
+var boss_ring_stagger_hits := 0
 var boss_fight_active := true
 var boss_attack_kind := BOSS_ATTACK_CLUB
 var boss_plan_index := 0
@@ -137,6 +161,8 @@ var charger_warning: Node2D
 var ambush_start_position := Vector2.ZERO
 var ambush_drop_position := Vector2.ZERO
 var ambush_hidden_position := Vector2.ZERO
+var ambush_locked := false
+var ambush_hang_timer := 0.0
 var web_shot_cooldown := 0.65
 var web_attack_timer := 0.0
 var contact_knockback_time := 0.0
@@ -596,21 +622,96 @@ func _ambush_surface_y(world_x: float) -> float:
 func _teleport_ambusher_above_player() -> void:
 	if not is_instance_valid(_player):
 		return
-	var target_x := _player.global_position.x
-	ambush_drop_position = Vector2(target_x, _ambush_surface_y(target_x) - 48.0)
-	ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
-	var target_direction := signf(target_x - global_position.x)
+	var target_direction := signf(_player.global_position.x - global_position.x)
 	if target_direction != 0.0:
 		direction = target_direction
 	$Sprite2D.flip_h = direction < 0.0
-	global_position = ambush_hidden_position
-	velocity = Vector2.ZERO
-	ambush_warning.global_position = ambush_hidden_position
-	_set_attack_warning_hitbox(
-		ambush_warning,
-		ambush_drop_position - ambush_hidden_position,
-		AMBUSH_DAMAGE_RADIUS
+	_retarget_ambush_to_player(true)
+
+
+## Point the whole ambush at Baby Dragon's current x: the body, the collision
+## shape it carries, the damage check, the drop point and the warning lane all
+## move together, and the ground is measured again so a drop onto raised
+## terrain, a platform or a bridge still lands on that surface.
+func _retarget_ambush_to_player(snap_to_hidden: bool) -> void:
+	if is_instance_valid(_player):
+		var target_x := _player.global_position.x
+		ambush_drop_position = Vector2(target_x, _ambush_surface_y(target_x) - 48.0)
+		ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
+	if snap_to_hidden:
+		global_position = ambush_hidden_position
+		velocity = Vector2.ZERO
+	else:
+		global_position.x = ambush_drop_position.x
+	if is_instance_valid(ambush_warning):
+		ambush_warning.global_position = global_position
+		_set_attack_warning_hitbox(
+			ambush_warning,
+			ambush_drop_position - global_position,
+			AMBUSH_DAMAGE_RADIUS
+		)
+
+
+## The slice of the world the player can see right now, taken from the live
+## camera so its zoom, limits and smoothing all count.
+func _ambush_camera_rect() -> Rect2:
+	var viewport := get_viewport()
+	if not is_instance_valid(viewport):
+		return Rect2()
+	var view_size := get_viewport_rect().size
+	var camera := viewport.get_camera_2d()
+	if is_instance_valid(camera):
+		var center := camera.get_screen_center_position()
+		var world_size := view_size / camera.zoom.abs()
+		return Rect2(center - world_size * 0.5, world_size)
+	var canvas_inverse := viewport.get_canvas_transform().affine_inverse()
+	var top_left := canvas_inverse * Vector2.ZERO
+	var bottom_right := canvas_inverse * view_size
+	return Rect2(top_left, bottom_right - top_left).abs()
+
+
+## Any part of the body reaching the view is what locks the drop, so the spider
+## hangs on the line the player just saw rather than on a guessed height.
+func _ambush_body_in_camera_view() -> bool:
+	var half := Vector2(AMBUSH_BODY_RADIUS, AMBUSH_BODY_RADIUS)
+	return _ambush_camera_rect().intersects(Rect2(global_position - half, half * 2.0))
+
+
+## The last x this drop will ever use: the lane is fixed there, the spider
+## hangs on it for the dodge window, then falls straight down it.
+func _lock_ambush() -> void:
+	ambush_locked = true
+	ambush_drop_position = Vector2(
+		global_position.x,
+		_ambush_surface_y(global_position.x) - 48.0
 	)
+	ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
+	ambush_hang_timer = AMBUSH_HANG_TIME
+	velocity = Vector2.ZERO
+	if is_instance_valid(ambush_warning):
+		ambush_warning.global_position = global_position
+		_set_attack_warning_hitbox(
+			ambush_warning,
+			ambush_drop_position - global_position,
+			AMBUSH_DAMAGE_RADIUS
+		)
+
+
+## A stagger cancels the ambush outright: the lane goes away and the spider
+## comes back as a body the player can see, touch and hit.
+func _cancel_ambush_for_stagger() -> void:
+	if _role != SpiderRole.AMBUSHER:
+		return
+	ambush_locked = false
+	ambush_hang_timer = 0.0
+	ambush_flee_timer = 0.0
+	ambush_state = AmbushState.NONE
+	_set_ambush_visible(true)
+	$CollisionShape2D.set_deferred("disabled", false)
+	$ContactDamage.set_deferred("monitoring", true)
+	_reset_skill_pose()
+	if is_instance_valid(ambush_warning):
+		ambush_warning.visible = false
 
 
 func _set_attack_warning_hitbox(warning: Node2D, path: Vector2, radius: float) -> void:
@@ -644,6 +745,8 @@ func _start_ambush() -> void:
 	ambush_timer = special_telegraph_time
 	_reserve_squad_attack()
 	ambush_hit_player = false
+	ambush_locked = false
+	ambush_hang_timer = 0.0
 	ambush_start_position = global_position
 	ambush_drop_position = Vector2(
 		global_position.x,
@@ -692,8 +795,7 @@ func _update_ambush(delta: float) -> void:
 				_set_ambush_visible(false)
 				_update_spider_name("Waiting above!")
 		AmbushState.HIDDEN_WAIT:
-			global_position = ambush_hidden_position
-			velocity = Vector2.ZERO
+			_retarget_ambush_to_player(true)
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.DROP
 				ambush_timer = 0.0
@@ -703,6 +805,16 @@ func _update_ambush(delta: float) -> void:
 				_reset_skill_pose()
 				_update_spider_name("Dropping!")
 		AmbushState.DROP:
+			if not ambush_locked:
+				_retarget_ambush_to_player(false)
+				if _ambush_body_in_camera_view():
+					_lock_ambush()
+			if ambush_hang_timer > 0.0:
+				ambush_hang_timer = maxf(0.0, ambush_hang_timer - delta)
+				velocity = Vector2.ZERO
+			else:
+				velocity.x = 0.0
+				velocity.y = AMBUSH_DROP_SPEED
 			$Sprite2D.rotation = _sprite_rest_rotation + direction * 0.16
 			$Sprite2D.scale = _base_spider_scale * Vector2(1.12, 0.92)
 			if (
@@ -715,7 +827,10 @@ func _update_ambush(delta: float) -> void:
 			if is_on_floor():
 				ambush_state = AmbushState.RECOVER
 				ambush_timer = tired_time
+				ambush_hang_timer = 0.0
 				velocity = Vector2.ZERO
+				if is_instance_valid(ambush_warning):
+					ambush_warning.visible = false
 				$Sprite2D.rotation = _sprite_rest_rotation
 				$Sprite2D.scale = _base_spider_scale * Vector2(1.16, 0.72)
 				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 9.0)
@@ -752,12 +867,16 @@ func _remove_attack_warnings() -> void:
 		boss_sweep_warning.queue_free()
 	if is_instance_valid(boss_charge_warning):
 		boss_charge_warning.queue_free()
+	if is_instance_valid(boss_ring_warning):
+		boss_ring_warning.queue_free()
 
 func _finish_ambush() -> void:
 	ambush_state = AmbushState.NONE
 	ambush_cooldown = special_cooldown
 	squad_attack_active = false
 	ambush_flee_timer = AMBUSH_FLEE_TIME
+	ambush_locked = false
+	ambush_hang_timer = 0.0
 	$ContactDamage.monitoring = false
 	$CollisionShape2D.set_deferred("disabled", false)
 	_set_ambush_visible(true)
@@ -1133,6 +1252,7 @@ func _process(delta: float) -> void:
 func _create_boss_attack_warnings() -> void:
 	boss_club_warning = _create_attack_path_warning("BossClubWarning")
 	boss_charge_warning = _create_attack_path_warning("BossChargeWarning")
+	boss_ring_warning = _create_attack_path_warning("BossRingWarning")
 	boss_sweep_warning = _create_attack_path_warning("BossSweepWarning")
 	var edge := Polygon2D.new()
 	edge.name = "HitboxEdge"
@@ -1145,9 +1265,12 @@ func _create_boss_attack_warnings() -> void:
 
 
 func _hide_boss_warnings() -> void:
-	for warning in [boss_club_warning, boss_sweep_warning, boss_charge_warning]:
+	for warning in [
+		boss_club_warning, boss_sweep_warning, boss_charge_warning, boss_ring_warning
+	]:
 		if is_instance_valid(warning):
 			warning.visible = false
+	boss_ring_active = false
 
 
 func _arena_half_width() -> float:
@@ -1165,6 +1288,160 @@ func _show_boss_club_warning() -> void:
 	boss_club_warning.global_position = global_position
 	_set_attack_warning_hitbox(boss_club_warning, Vector2.ZERO, BOSS_CLUB_RADIUS)
 	boss_club_warning.visible = true
+
+## Baby Dragon's own capsule read from its collision shape: half of x is the
+## body width, y is the full height. The ring gap is sized from these numbers,
+## so it always fits without Wind Boots or Wing Boost.
+func _player_body_size() -> Vector2:
+	if is_instance_valid(_player):
+		var shape_node := _player.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if is_instance_valid(shape_node) and shape_node.shape is CapsuleShape2D:
+			var capsule := shape_node.shape as CapsuleShape2D
+			var body_scale := shape_node.global_scale.abs()
+			return Vector2(
+				capsule.radius * 2.0 * body_scale.x,
+				capsule.height * body_scale.y
+			)
+	return Vector2(72.0, 124.0)
+
+
+func _boss_ring_center() -> Vector2:
+	return boss_ring_center
+
+
+## Half of the opening, in radians, measured up from the ground on Baby
+## Dragon's side. It is sized from her capsule, so it always fits with no
+## upgrades, and the rest of the hoop stands above any normal jump.
+func _boss_ring_gap_half_angle() -> float:
+	var body := _player_body_size()
+	var vertical := asin(
+		clampf((body.y + BOSS_RING_GAP_MARGIN) / BOSS_RING_RADIUS, 0.0, 0.9)
+	)
+	var across := body.x * 0.5 + BOSS_RING_THICKNESS * 0.5 + BOSS_RING_GAP_MARGIN
+	var horizontal := acos(clampf(1.0 - across / BOSS_RING_RADIUS, -1.0, 1.0))
+	return maxf(vertical, horizontal)
+
+
+## One polygon for the whole burning band: the outer arc out, then the inner
+## arc back. The warning and the live fire use this exact shape.
+func _boss_ring_polygon() -> PackedVector2Array:
+	var gap := _boss_ring_gap_half_angle()
+	var start := gap if boss_ring_gap_direction > 0.0 else 0.0
+	var end := PI if boss_ring_gap_direction > 0.0 else PI - gap
+	var outer := BOSS_RING_RADIUS + BOSS_RING_THICKNESS * 0.5
+	var inner := BOSS_RING_RADIUS - BOSS_RING_THICKNESS * 0.5
+	var points := PackedVector2Array()
+	for index in range(BOSS_RING_ARC_STEPS + 1):
+		var step := float(index) / float(BOSS_RING_ARC_STEPS)
+		var angle := lerpf(start, end, step)
+		points.append(Vector2(cos(angle), -sin(angle)) * outer)
+	for index in range(BOSS_RING_ARC_STEPS + 1):
+		var back_step := float(index) / float(BOSS_RING_ARC_STEPS)
+		var back_angle := lerpf(end, start, back_step)
+		points.append(Vector2(cos(back_angle), -sin(back_angle)) * inner)
+	return points
+
+
+## Telegraph: the hoop appears with its gap on Baby Dragon's side.
+func _start_boss_ring() -> void:
+	# She plants herself where she stopped, so the hoop is always centred on her.
+	boss_ring_center = Vector2(global_position.x, boss_arena_ground_y)
+	boss_ring_gap_direction = 1.0
+	if is_instance_valid(_player):
+		var side := signf(_player.global_position.x - global_position.x)
+		if side != 0.0:
+			boss_ring_gap_direction = side
+	boss_ring_entered = false
+	boss_ring_active = false
+	boss_ring_player_outside = not _boss_ring_player_inside()
+	if not is_instance_valid(boss_ring_warning):
+		return
+	boss_ring_warning.global_position = _boss_ring_center()
+	boss_ring_warning.scale = Vector2.ONE
+	var hitbox := boss_ring_warning.get_node("Hitbox") as Polygon2D
+	hitbox.polygon = _boss_ring_polygon()
+	hitbox.color = Color(1.0, 0.06, 0.02, 0.32)
+	boss_ring_warning.visible = true
+
+
+## The same band turns bright when it starts to burn.
+func _set_boss_ring_live() -> void:
+	if not is_instance_valid(boss_ring_warning):
+		return
+	var hitbox := boss_ring_warning.get_node("Hitbox") as Polygon2D
+	hitbox.polygon = _boss_ring_polygon()
+	hitbox.color = Color(1.0, 0.42, 0.06, 0.62)
+	boss_ring_warning.visible = true
+
+
+## The point on Baby Dragon's body nearest the middle of the hoop.
+func _boss_ring_player_closest_point() -> Vector2:
+	var body := _player_body_size()
+	var feet := _player.global_position.y - 2.0
+	var center := _boss_ring_center()
+	return Vector2(
+		_player.global_position.x,
+		clampf(center.y, feet - body.y, feet)
+	)
+
+
+## Fully inside the hoop means every part of the capsule is past the fire.
+func _boss_ring_player_inside() -> bool:
+	if not is_instance_valid(_player):
+		return false
+	var body := _player_body_size()
+	var center := _boss_ring_center()
+	var feet := Vector2(_player.global_position.x, _player.global_position.y - 2.0)
+	var head := feet - Vector2(0.0, body.y)
+	var limit := BOSS_RING_RADIUS - BOSS_RING_THICKNESS * 0.5 - body.x * 0.5
+	return maxf(feet.distance_to(center), head.distance_to(center)) <= limit
+
+
+## Touching the band burns, except through the gap the ring leaves open.
+func _boss_ring_touches_player() -> bool:
+	if not is_instance_valid(_player):
+		return false
+	var body := _player_body_size()
+	var offset := _boss_ring_player_closest_point() - _boss_ring_center()
+	var reach := BOSS_RING_THICKNESS * 0.5 + body.x * 0.5
+	if absf(offset.length() - BOSS_RING_RADIUS) > reach:
+		return false
+	var gap_center := 0.0 if boss_ring_gap_direction > 0.0 else PI
+	var ring_angle := atan2(-offset.y, offset.x)
+	if absf(angle_difference(gap_center, ring_angle)) <= _boss_ring_gap_half_angle():
+		return false
+	return true
+
+
+func _update_boss_ring() -> void:
+	if not boss_ring_active:
+		return
+	var inside := _boss_ring_player_inside()
+	if not inside:
+		boss_ring_player_outside = true
+	elif boss_ring_player_outside:
+		_boss_ring_break_through()
+		return
+	if _boss_ring_touches_player():
+		_player.hurt(global_position)
+
+
+## Breaking through snuffs the fire and leaves her staggered and open.
+func _boss_ring_break_through() -> void:
+	boss_ring_entered = true
+	boss_ring_active = false
+	_hide_boss_warnings()
+	AudioManager.play_sfx("boss_hit")
+	_begin_boss_recover()
+
+
+## Cleared on defeat, on player death and on retry.
+func stop_boss_ring() -> void:
+	boss_ring_active = false
+	boss_ring_entered = false
+	if is_instance_valid(boss_ring_warning):
+		boss_ring_warning.visible = false
+
 
 func _get_player_layer() -> int:
 	if not is_instance_valid(_player):
@@ -1316,7 +1593,7 @@ func _begin_boss_reposition() -> void:
 func _boss_attack_plan() -> Array:
 	if boss_phase == 1:
 		return [BOSS_ATTACK_CLUB]
-	return [BOSS_ATTACK_SWEEP, BOSS_ATTACK_CHARGE]
+	return [BOSS_ATTACK_SWEEP, BOSS_ATTACK_RING, BOSS_ATTACK_CHARGE]
 
 
 func _boss_attack_anchor(kind: int) -> float:
@@ -1375,6 +1652,11 @@ func _begin_boss_telegraph() -> void:
 			$Name.text = "Dragon Lady: Charge!"
 			$Sprite2D.modulate = Color(1.0, 0.42, 0.42)
 			_start_boss_charge_warning()
+		BOSS_ATTACK_RING:
+			attack_clock = BOSS_RING_TELEGRAPH
+			$Name.text = "Dragon Lady: Ring of Fire!"
+			$Sprite2D.modulate = Color(1.0, 0.34, 0.34)
+			_start_boss_ring()
 
 
 func _begin_boss_strike() -> void:
@@ -1407,6 +1689,14 @@ func _begin_boss_strike() -> void:
 			direction = boss_charge_direction
 			$Name.text = "Dragon Lady: Charging!"
 			$Sprite2D.modulate = Color(1.0, 0.24, 0.24)
+		BOSS_ATTACK_RING:
+			attack_clock = BOSS_RING_DURATION
+			boss_ring_active = true
+			boss_ring_entered = false
+			boss_ring_player_outside = not _boss_ring_player_inside()
+			_set_boss_ring_live()
+			$Name.text = "Dragon Lady: Burning!"
+			$Sprite2D.modulate = Color(1.0, 0.16, 0.10)
 
 
 ## The charge warns along the exact lane it will travel, so the direction and
@@ -1451,6 +1741,8 @@ func _update_boss_strike(delta: float) -> void:
 			_update_boss_sweep(delta)
 		BOSS_ATTACK_CHARGE:
 			boss_charge_travelled += absf(velocity.x) * delta
+		BOSS_ATTACK_RING:
+			_update_boss_ring()
 
 
 func _boss_strike_finished() -> bool:
@@ -1461,13 +1753,30 @@ func _boss_strike_finished() -> bool:
 
 
 func _begin_boss_recover() -> void:
+	if boss_attack_kind == BOSS_ATTACK_RING and not boss_ring_entered:
+		# The fire burned out before Baby Dragon broke through: no stagger and
+		# no opening this time.
+		_hide_boss_warnings()
+		_begin_boss_settle()
+		return
 	attack_state = BOSS_STEP_RECOVER
-	attack_clock = BOSS_TIRED_TIME
+	attack_clock = (
+		BOSS_RING_STAGGER_TIME
+		if boss_attack_kind == BOSS_ATTACK_RING
+		else BOSS_TIRED_TIME
+	)
+	boss_ring_stagger_hits = (
+		BOSS_RING_STAGGER_HITS if boss_attack_kind == BOSS_ATTACK_RING else 0
+	)
 	vulnerable = true
 	boss_tired = true
 	velocity.x = 0.0
 	_hide_boss_warnings()
-	$Name.text = "Dragon Lady: Tired!"
+	$Name.text = (
+		"Dragon Lady: Staggered!"
+		if boss_attack_kind == BOSS_ATTACK_RING
+		else "Dragon Lady: Tired!"
+	)
 	$Sprite2D.modulate = Color(0.62, 1.0, 0.62)
 
 
@@ -1583,6 +1892,7 @@ func take_hit(damage: int = 1) -> void:
 			charger_state = ChargerState.NONE
 			ambush_state = AmbushState.NONE
 			large_attack_state = LargeAttackState.NONE
+			_cancel_ambush_for_stagger()
 			if is_instance_valid(ambush_warning):
 				ambush_warning.visible = false
 			if is_instance_valid(charger_warning):
@@ -1632,6 +1942,18 @@ func take_hit(damage: int = 1) -> void:
 	)
 	hit_flash_time = 0.12
 	health_changed.emit(hp)
+	# Breaking through the ring opens her for three hits at most; the fourth
+	# lands on a boss who is already guarding again.
+	if (
+		boss
+		and boss_ring_stagger_hits > 0
+		and hp > 0
+		and attack_state == BOSS_STEP_RECOVER
+	):
+		boss_ring_stagger_hits -= 1
+		if boss_ring_stagger_hits <= 0:
+			_begin_boss_settle()
+			$Name.text = "Dragon Lady: Guarding!"
 	if hp <= 0:
 		_remove_attack_warnings()
 		if boss:

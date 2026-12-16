@@ -46,6 +46,9 @@ const DASH_BOOST_UPGRADE: CombatUpgrade = preload("res://combat_upgrades/dash_bo
 const BOOT_SPEED := 220.0
 const BOOT_JUMP_VELOCITY := -715.0
 const NORMAL_COLLISION_MASK := 13
+## Down ignores only the PLATFORM body under Baby Dragon, and only until he is
+## fully below it. The timeout is a safety net so a body can never stay ignored.
+const DROP_THROUGH_TIMEOUT := 1.0
 const MILK_BURST_CHARGE_TIME := 0.65
 const ATTACK_COOLDOWN := 0.55
 const MELEE_ACTIVE_DURATION := 0.24
@@ -111,12 +114,13 @@ var _ledge_low_probe: RayCast2D
 var jump_was_down := false
 var dash_was_down := false
 var drop_down_was_down := false
+var drop_through_body: Node = null
+var drop_through_clock := 0.0
 var shoot_was_down := false
 var melee_was_down := false
 var jump_buffer_time := 0.0
 var coyote_time := 0.0
 var knockback_time := 0.0
-var drop_down_time := 0.0
 var melee_charge := 0.0
 var melee_area: Area2D
 var melee_indicator: Line2D
@@ -485,6 +489,66 @@ func _can_glide(jump_held: bool) -> bool:
 	)
 
 
+## Down drops only when the floor under Baby Dragon is a one-way PLATFORM.
+## Only that single body is ignored, so solid WALL terrain and the main ground
+## stay solid even while dropping.
+func _begin_drop_through() -> void:
+	var platform := _floor_body()
+	if not is_instance_valid(platform) or not platform.is_in_group("drop_through"):
+		return
+	if is_instance_valid(drop_through_body):
+		remove_collision_exception_with(drop_through_body)
+	drop_through_body = platform
+	drop_through_clock = DROP_THROUGH_TIMEOUT
+	add_collision_exception_with(platform)
+	velocity.y = 180.0
+	is_ledge_grabbing = false
+	is_wall_grabbing = false
+
+
+func _floor_body() -> Node:
+	for index in range(get_slide_collision_count()):
+		var slide := get_slide_collision(index)
+		if slide.get_normal().y <= -0.7:
+			return slide.get_collider()
+	return null
+
+
+## Restores collision with the platform once Baby Dragon is fully below it, so
+## he is never pushed back out while overlapping it.
+func _update_drop_through(delta: float) -> void:
+	if not is_instance_valid(drop_through_body):
+		return
+	drop_through_clock -= delta
+	if drop_through_clock <= 0.0 or _is_fully_below(drop_through_body):
+		remove_collision_exception_with(drop_through_body)
+		drop_through_body = null
+		drop_through_clock = 0.0
+
+
+func _is_fully_below(body: Node) -> bool:
+	var platform_bottom := NAN
+	for child in body.get_children():
+		var shape_node := child as CollisionShape2D
+		if not is_instance_valid(shape_node):
+			continue
+		var half_height := 0.0
+		if shape_node.shape is RectangleShape2D:
+			half_height = (
+				(shape_node.shape as RectangleShape2D).size.y
+				* 0.5
+				* absf(shape_node.scale.y)
+			)
+		platform_bottom = shape_node.global_position.y + half_height
+		break
+	if is_nan(platform_bottom):
+		return true
+	var bounds := _collision_shape.shape.get_rect()
+	var player_half_height := bounds.size.y * 0.5 * absf(_collision_shape.scale.y)
+	var player_top := global_position.y + _collision_shape.position.y - player_half_height
+	return player_top > platform_bottom + 8.0
+
+
 func get_attack_direction() -> Vector2:
 	var aim_up := Input.is_action_pressed("aim_up")
 	var aim_down := Input.is_action_pressed("drop_down")
@@ -507,10 +571,8 @@ func _physics_process(delta: float) -> void:
 	wall_grab_lockout = maxf(0.0, wall_grab_lockout - delta)
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	knockback_time = maxf(0.0, knockback_time - delta)
-	drop_down_time = maxf(0.0, drop_down_time - delta)
-	if drop_down_time > 0.0:
-		collision_mask = 8
-	elif not debug_flight:
+	_update_drop_through(delta)
+	if not debug_flight:
 		collision_mask = NORMAL_COLLISION_MASK
 	if shoot_animation_active:
 		shoot_animation_clock += delta
@@ -545,9 +607,7 @@ func _physics_process(delta: float) -> void:
 		and not Input.is_action_pressed("shoot")
 		and not Input.is_action_pressed("melee")
 	):
-		collision_mask = 8
-		drop_down_time = 0.45
-		velocity.y = 180.0
+		_begin_drop_through()
 	if debug_flight:
 		_update_debug_flight(delta)
 		return
@@ -919,7 +979,10 @@ func reset_for_arena_entry() -> void:
 	_ledge_wall_normal = Vector2.ZERO
 	jump_buffer_time = 0.0
 	knockback_time = 0.0
-	drop_down_time = 0.0
+	if is_instance_valid(drop_through_body):
+		remove_collision_exception_with(drop_through_body)
+		drop_through_body = null
+	drop_through_clock = 0.0
 	charging_shot = false
 	charging_melee = false
 	if is_instance_valid(charge_particles):
