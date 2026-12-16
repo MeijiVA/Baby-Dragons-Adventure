@@ -3,8 +3,11 @@ extends Node2D
 const MOVING_PLATFORM_SCRIPT := preload("res://moving_platform.gd")
 const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
 const ROUTE_HAZARD_SCRIPT := preload("res://route_hazard.gd")
-const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
+const FLAT := preload("res://flat_visuals.gd")
 const FLAT_GROUND_Y := 650.0
+const BOSS_ARENA_WALL_HEIGHT := 2400.0
+const BOSS_ARENA_WALL_WIDTH := 48.0
+const BOSS_ARENA_WALL_SINK := 400.0
 const AMBUSH_ROLE_VARIANTS := {
 	"charger": 1,
 	"ambusher": 2,
@@ -64,6 +67,7 @@ func add_terrain_block(
 	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
 	body.add_to_group("wall_grabbable")
+	body.add_to_group("terrain_blocks")
 	var collision := CollisionShape2D.new()
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, height)
@@ -72,7 +76,7 @@ func add_terrain_block(
 	var visual := ColorRect.new()
 	visual.position = Vector2(-width * 0.5, -height * 0.5)
 	visual.size = Vector2(width, height)
-	visual.color = Color(0.30, 0.25, 0.20, 1.0)
+	visual.color = FLAT.TERRAIN
 	body.add_child(visual)
 	add_child(body)
 	return body
@@ -237,7 +241,8 @@ func add_platform(
 func build_boss_arena(
 	center_x: float,
 	ground_y: float,
-	platforms: Array[Dictionary]
+	platforms: Array[Dictionary],
+	half_width: float = 700.0
 ) -> void:
 	var tint := Color(0.78, 0.76, 0.88, 1.0)
 	for platform in platforms:
@@ -248,6 +253,39 @@ func build_boss_arena(
 			float(platform.get("height", 32.0)),
 			tint
 		)
+	# Solid arena walls replace the old locked camera. Each is far taller than
+	# any jump, wall-jump or glide chain can reach, so it cannot be climbed.
+	_add_boss_arena_wall(center_x - half_width, "BossArenaWallLeft")
+	_add_boss_arena_wall(center_x + half_width, "BossArenaWallRight")
+
+
+func _add_boss_arena_wall(wall_x: float, wall_name: String) -> StaticBody2D:
+	var surface_y := route_surface_y(wall_x)
+	var body := StaticBody2D.new()
+	body.name = wall_name
+	body.add_to_group("boss_arena_walls")
+	body.collision_layer = 4
+	body.collision_mask = 0
+	body.position = Vector2(
+		wall_x,
+		surface_y + BOSS_ARENA_WALL_SINK - BOSS_ARENA_WALL_HEIGHT * 0.5
+	)
+	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(BOSS_ARENA_WALL_WIDTH, BOSS_ARENA_WALL_HEIGHT)
+	collision.shape = shape
+	body.add_child(collision)
+	var visual := Polygon2D.new()
+	visual.name = "BlockoutWall"
+	visual.polygon = FLAT.rect_points(
+		Vector2(BOSS_ARENA_WALL_WIDTH, BOSS_ARENA_WALL_HEIGHT),
+		Vector2(-BOSS_ARENA_WALL_WIDTH * 0.5, -BOSS_ARENA_WALL_HEIGHT * 0.5)
+	)
+	visual.color = FLAT.OBSTACLE
+	body.add_child(visual)
+	add_child(body)
+	return body
 
 
 func add_one_way_platform(
@@ -307,29 +345,27 @@ func add_moving_platform(
 	return platform
 
 
-func _make_platform_visual(width: float, height: float, tint: Color) -> Node:
-	if blockout_test_mode:
-		var block := Polygon2D.new()
-		block.name = "BlockoutPlatform"
-		block.polygon = PackedVector2Array([
-			Vector2(-width * 0.5, -height * 0.5),
-			Vector2(width * 0.5, -height * 0.5),
-			Vector2(width * 0.5, height * 0.5),
-			Vector2(-width * 0.5, height * 0.5)
-		])
-		block.color = tint
-		block.z_index = -1
-		return block
-	var platform_art := load(level_data.platform_art_path) as Texture2D
-	var visual := Sprite2D.new()
-	visual.texture = platform_art
-	visual.region_enabled = true
-	visual.region_rect = Rect2(0, 235, platform_art.get_width(), 360)
-	visual.scale = Vector2(width / platform_art.get_width(), height / 360.0)
-	visual.modulate = tint
-	visual.position.y = -14.0
-	visual.z_index = -1
-	return visual
+func _make_platform_visual(width: float, height: float, _tint: Color) -> Node:
+	# Terrain is a flat slab sized from the collision box; a lighter strip along
+	# the top edge marks the walkable surface.
+	var block := Polygon2D.new()
+	block.name = "BlockoutPlatform"
+	block.polygon = FLAT.rect_points(
+		Vector2(width, height),
+		Vector2(-width * 0.5, -height * 0.5)
+	)
+	block.color = FLAT.TERRAIN
+	block.z_index = -1
+	var surface := Polygon2D.new()
+	surface.name = "BlockoutSurface"
+	surface.polygon = FLAT.rect_points(
+		Vector2(width, minf(10.0, height)),
+		Vector2(-width * 0.5, -height * 0.5)
+	)
+	surface.color = FLAT.TERRAIN_EDGE
+	surface.z_index = -1
+	block.add_child(surface)
+	return block
 
 
 func add_route_obstacle(x: float, y: float) -> StaticBody2D:
@@ -349,7 +385,7 @@ func add_route_obstacle(x: float, y: float) -> StaticBody2D:
 	var visual := ColorRect.new()
 	visual.position = Vector2(-42, -68)
 	visual.size = Vector2(84, 136)
-	visual.color = Color(0.34, 0.29, 0.25)
+	visual.color = FLAT.OBSTACLE
 	block.add_child(visual)
 	add_child(block)
 	return block
@@ -416,36 +452,23 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	warning_glow.position = Vector2(0, -4)
 	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
 	warning_glow.z_index = 0
-	warning_glow.visible = not blockout_test_mode
 	hazard.add_child(warning_glow)
-	var visual := Sprite2D.new()
-	visual.texture = THORN_ART
-	visual.name = "HazardVisual"
-	visual.visible = not blockout_test_mode
-	visual.region_enabled = true
-	visual.region_rect = Rect2(460, 45, 620, 840)
-	visual.scale = Vector2(0.12, 0.12)
-	visual.position.y = -35.5
-	visual.z_index = 1
-	hazard.add_child(visual)
 	var hazard_width := float(definition.get("width", 64.0))
-	if blockout_test_mode:
-		var hazard_block := Polygon2D.new()
-		hazard_block.name = "BlockoutHazardHitbox"
-		hazard_block.position = Vector2(0.0, -25.0)
-		hazard_block.polygon = PackedVector2Array([
-			Vector2(-hazard_width * 0.5, -25.0),
-			Vector2(hazard_width * 0.5, -25.0),
-			Vector2(hazard_width * 0.5, 25.0),
-			Vector2(-hazard_width * 0.5, 25.0)
-		])
-		hazard_block.color = Color(1.0, 0.16, 0.12, 0.82)
-		hazard_block.z_index = 1
-		hazard.add_child(hazard_block)
+	# Timed hazards recolour this node through route_hazard.gd, so the shape
+	# doubles as the active/inactive indicator.
+	var hazard_block := Polygon2D.new()
+	hazard_block.name = "HazardVisual"
+	hazard_block.position = Vector2(0.0, -25.0)
+	hazard_block.polygon = FLAT.rect_points(
+		Vector2(hazard_width, 50.0),
+		Vector2(-hazard_width * 0.5, -25.0)
+	)
+	hazard_block.color = FLAT.HAZARD
+	hazard_block.z_index = 1
+	hazard.add_child(hazard_block)
 	var warning_sign := Node2D.new()
 	warning_sign.position = Vector2(0, -126)
 	warning_sign.z_index = 2
-	warning_sign.visible = not blockout_test_mode
 	var sign_border := Polygon2D.new()
 	sign_border.polygon = PackedVector2Array([Vector2(0, -22), Vector2(25, 18), Vector2(-25, 18)])
 	sign_border.color = Color(0.47, 0.07, 0.04, 1.0)

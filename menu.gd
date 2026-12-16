@@ -1,9 +1,9 @@
 extends Control
 
 const LEVEL_CATALOG := preload("res://level_catalog.gd")
-const MOMMY_DRAGON_SHEET: Texture2D = preload(
-	"res://assets/characters/mommy_dragon_animation_strip.svg"
-)
+const FLAT := preload("res://flat_visuals.gd")
+const NPC_CALM := FLAT.NPC
+const NPC_ALARMED := Color(1.0, 0.62, 0.28, 1.0)
 
 const ACTION_LABELS := [
 	["move_left", "Move Left"],
@@ -36,24 +36,18 @@ const ACTION_LABELS := [
 @onready var settings_assist_mode: CheckButton = $SettingsPanel/AssistMode
 @onready var settings_difficulty: OptionButton = $SettingsPanel/Difficulty
 @onready var settings_colorblind: OptionButton = $SettingsPanel/ColorblindMode
-@onready var settings_blockout: CheckButton = $SettingsPanel/BlockoutTestingMode
 @onready var level_select_panel: Panel = $LevelSelectPanel
 @onready var level_select_rows: VBoxContainer = $LevelSelectPanel/Rows
-@onready var story_car: TextureRect = $Story/KidnappingVehicle
-@onready var mommy_reaction: TextureRect = $Story/MommyReaction
+@onready var story_car: ColorRect = $Story/KidnappingVehicle
+@onready var mommy_reaction: ColorRect = $Story/MommyReaction
 var _binding_buttons: Dictionary = {}
 var _rebinding_action := ""
 var _rebinding_device := ""
 var _story_animation_time := 0.0
-var _mommy_intro_frames: Array[Texture2D] = []
 
 func _ready() -> void:
 	AudioManager.play_menu_music()
-	for frame_index in [0, 2]:
-		_mommy_intro_frames.append(
-			_make_atlas_frame(MOMMY_DRAGON_SHEET, Rect2(float(frame_index) * 256.0, 0.0, 256.0, 320.0))
-		)
-	mommy_reaction.texture = _mommy_intro_frames[0]
+	mommy_reaction.color = NPC_CALM
 	$VBox/Start.pressed.connect(start_story)
 	$VBox/Continue.pressed.connect(continue_adventure)
 	$VBox/Controls.pressed.connect(open_controls)
@@ -84,7 +78,6 @@ func _ready() -> void:
 	settings_assist_mode.toggled.connect(GameSettings.set_assist_mode)
 	settings_difficulty.item_selected.connect(GameSettings.set_difficulty)
 	settings_colorblind.item_selected.connect(GameSettings.set_colorblind_mode)
-	settings_blockout.toggled.connect(GameSettings.set_blockout_testing_mode)
 	settings_difficulty.clear()
 	settings_difficulty.add_item("Story")
 	settings_difficulty.add_item("Adventure")
@@ -101,8 +94,10 @@ func _process(delta: float) -> void:
 	if not $Story.visible:
 		return
 	_story_animation_time += delta
-	var frame_index := 1 if _story_animation_time > 0.65 else 0
-	mommy_reaction.texture = _mommy_intro_frames[frame_index]
+	# Flat stand-in for the old two-frame reaction: Mommy's block warms up as
+	# the kidnappers drive off.
+	var reaction := clampf(_story_animation_time / 0.65, 0.0, 1.0)
+	mommy_reaction.color = NPC_CALM.lerp(NPC_ALARMED, reaction)
 	story_car.position.x = 430.0 + clampf((_story_animation_time - 0.8) * 120.0, 0.0, 400.0)
 	story_car.visible = story_car.position.x < 820.0
 
@@ -111,16 +106,10 @@ func start_story() -> void:
 	controls_panel.visible = false
 	settings_panel.visible = false
 	_story_animation_time = 0.0
+	mommy_reaction.color = NPC_CALM
 	story_car.position.x = 430.0
 	story_car.visible = true
 	$Story.visible = true
-
-func _make_atlas_frame(texture: Texture2D, region: Rect2) -> AtlasTexture:
-	var frame := AtlasTexture.new()
-	frame.atlas = texture
-	frame.region = region
-	frame.filter_clip = true
-	return frame
 
 func open_controls() -> void:
 	_rebinding_action = ""
@@ -158,7 +147,6 @@ func _update_settings_values() -> void:
 	settings_assist_mode.button_pressed = GameSettings.assist_mode
 	settings_difficulty.select(GameSettings.difficulty)
 	settings_colorblind.select(GameSettings.colorblind_mode)
-	settings_blockout.button_pressed = GameSettings.blockout_testing_mode
 
 func close_controls() -> void:
 	_rebinding_action = ""
