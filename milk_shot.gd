@@ -4,11 +4,15 @@ extends Area2D
 @export_range(0.5, 10.0, 0.1) var max_lifetime := 0.75
 @export var burst := false
 @export var damage := 1
+const FLIGHT_FRAME_COUNT := 4
+const FLIGHT_FPS := 14.0
 var direction := Vector2.RIGHT
 var age := 0.0
 var hit_count := 0
 var hit_limit := 1
 var hit_targets: Dictionary = {}
+var _flight_clock := 0.0
+var _flight_frame := -1
 
 func _ready() -> void:
 	hit_limit = 999 if burst else 1
@@ -59,12 +63,30 @@ func _physics_process(delta: float) -> void:
 	if GameState.paused:
 		return
 	age += delta
+	_animate_flight(delta)
 	if age >= max_lifetime:
 		queue_free()
 		return
 	position += direction * speed * delta
 	if _is_outside_camera_view():
 		queue_free()
+
+
+func _animate_flight(delta: float) -> void:
+	if burst:
+		return
+	var sprite := get_node_or_null("Sprite2D") as Sprite2D
+	if sprite == null or sprite.texture == null or not sprite.region_enabled:
+		return
+	_flight_clock += delta
+	var frame := int(_flight_clock * FLIGHT_FPS) % FLIGHT_FRAME_COUNT
+	if frame == _flight_frame:
+		return
+	_flight_frame = frame
+	var cell_width := sprite.texture.get_width() / float(FLIGHT_FRAME_COUNT)
+	sprite.region_rect = Rect2(
+		float(frame) * cell_width, 0.0, cell_width, float(sprite.texture.get_height())
+	)
 
 func _is_outside_camera_view() -> bool:
 	var screen_position := get_global_transform_with_canvas().origin

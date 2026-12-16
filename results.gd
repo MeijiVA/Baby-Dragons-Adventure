@@ -7,7 +7,7 @@ const BABY_DRAGON_SHEET: Texture2D = preload(
 	"res://assets/characters/baby_dragon_all_animations.png"
 )
 const DADDY_DRAGON_RESCUED: Texture2D = preload(
-	"res://assets/characters/Daddy_Dragon_Rescued_SpriteStrip.png"
+	"res://assets/sprites/characters/daddy_dragon_rescued.png"
 )
 
 @onready var title: Label = $Panel/Title

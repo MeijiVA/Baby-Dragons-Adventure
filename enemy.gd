@@ -1,10 +1,8 @@
 extends CharacterBody2D
 
-const DRAGON_LADY_SHEET: Texture2D = preload(
-	"res://assets/characters/dragon_lady_animation_strip.svg"
-)
-const SPIDER_WALK_SHEET := preload("res://assets/characters/spider_variations_walk.png")
-const LARGE_SPIDER_LUNGE_SHEET := preload("res://assets/characters/spider_lunge_large.png")
+const DRAGON_LADY_SHEET: Texture2D = preload("res://assets/sprites/characters/dragon_lady.png")
+const SPIDER_WALK_SHEET := preload("res://assets/sprites/enemies/spider_walk.png")
+const LARGE_SPIDER_LUNGE_SHEET := preload("res://assets/sprites/enemies/spider_lunge.png")
 const WEB_SHOT := preload("res://web_shot.tscn")
 const ENEMY_ARCHETYPES: Array[Resource] = [
 	preload("res://archetypes/charger.tres"),

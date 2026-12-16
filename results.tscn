@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://results.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/characters/mommy_dragon_animation_strip.svg" id="2"]
 [ext_resource type="Texture2D" path="res://assets/characters/baby_dragon_all_animations.png" id="3"]
-[ext_resource type="Texture2D" path="res://assets/characters/Daddy_Dragon_Rescued_SpriteStrip.png" id="4"]
+[ext_resource type="Texture2D" path="res://assets/sprites/characters/daddy_dragon_rescued.png" id="4"]
 
 [node name="Results" type="Control"]
 layout_mode = 3

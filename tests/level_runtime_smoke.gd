@@ -6,6 +6,16 @@ func _ready() -> void:
 
 
 func _assert_shop_tier_ui(gameplay_scene: Node2D, stage: int) -> void:
+	# Earlier movement checks leave upgrades purchased, which would make the shop
+	# show "Owned" instead of the tier guidance this helper verifies.
+	var saved_boots := GameState.boots_purchased
+	var saved_wing_boost := GameState.wing_boost_purchased
+	var saved_wall_grips := GameState.wall_grips_purchased
+	var saved_coins := GameState.coins
+	GameState.boots_purchased = false
+	GameState.wing_boost_purchased = false
+	GameState.wall_grips_purchased = false
+	GameState.coins = 0
 	gameplay_scene.call("_open_shop")
 	var shop_path := "HUD/ShopPanel/"
 	var boots := gameplay_scene.get_node(shop_path + "BuyBoots") as Button
@@ -34,6 +44,10 @@ func _assert_shop_tier_ui(gameplay_scene: Node2D, stage: int) -> void:
 		assert(wall_grips.text.contains("Need 12 more"))
 		assert(charged_melee.text.contains("Need 10 more"))
 	gameplay_scene.call("_close_shop")
+	GameState.boots_purchased = saved_boots
+	GameState.wing_boost_purchased = saved_wing_boost
+	GameState.wall_grips_purchased = saved_wall_grips
+	GameState.coins = saved_coins
 
 
 func _start() -> void:
@@ -498,7 +512,7 @@ func _start() -> void:
 				)
 				assert(
 					dragon_lady.get_node("Sprite2D").texture.resource_path
-					== "res://assets/characters/dragon_lady_animation_strip.svg"
+					== "res://assets/sprites/characters/dragon_lady.png"
 				)
 				dragon_lady.attack_state = 1
 				dragon_lady._update_boss_visual(0.0)
