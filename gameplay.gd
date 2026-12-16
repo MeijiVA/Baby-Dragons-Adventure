@@ -23,6 +23,16 @@ const CAMERA_LOOK_AHEAD_DISTANCE := 92.0
 const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
 const DIALOGUE_BASE_CHARS_PER_SECOND := 42.0
 const DIALOGUE_BASE_FONT_SIZE := 20
+# Achievement popups slide in bottom right, hold, then fade. They never pause
+# the game and need no button press.
+const TOAST_SLIDE_TIME := 0.30
+const TOAST_HOLD_TIME := 4.0
+const TOAST_FADE_TIME := 0.45
+const TOAST_EDGE_MARGIN := 24.0
+const TOAST_SIDE_WIDTH := 332.0
+const TOAST_HEIGHT := 140.0
+const TOAST_NOTICE_CLEARANCE := 136.0
+const TOAST_TOUCH_BUTTON := 96.0
 # Shops and checkpoints are safe zones: nothing dangerous spawns inside them and
 # enemies neither chase into them nor step inside.
 const SHOP_SAFE_HALF := 420.0
@@ -44,6 +54,10 @@ const INTERACT_BUBBLE_RANGE := 260.0
 @onready var actors: Node2D = $Actors
 @onready var hud: Label = $HUD/Info/Stats
 @onready var notice: Label = $HUD/Notice
+@onready var toast: Panel = $HUD/Toast
+@onready var toast_title: Label = $HUD/Toast/Title
+@onready var toast_text: Label = $HUD/Toast/Text
+@onready var touch_controls: CanvasLayer = $TouchControls
 @onready var boss_bar: ProgressBar = $HUD/BossHealth
 @onready var shop_panel: Panel = $HUD/ShopPanel
 @onready var shop_balance: Label = $HUD/ShopPanel/Balance
@@ -103,6 +117,7 @@ var optional_objective_progress: Dictionary = {}
 var _dialogue_queue: Array[DialogueResource] = []
 var _active_dialogue: DialogueResource
 var _dialogue_reveal_progress := 0.0
+var _toast_tween: Tween
 var _hit_stop_active := false
 var _camera_shake_time := 0.0
 var _camera_shake_strength := 0.0
@@ -335,8 +350,15 @@ func _spawn_hidden_coin_cache() -> void:
 func route_surface_y(world_x: float) -> float:
 	return level_builder.route_surface_y(world_x)
 
-func add_platform(center_x: float, top_y: float, width: float, height: float, tint: Color) -> StaticBody2D:
-	return level_builder.add_platform(center_x, top_y, width, height, tint)
+func add_platform(
+	center_x: float,
+	top_y: float,
+	width: float,
+	height: float,
+	tint: Color,
+	is_platform: bool = false
+) -> StaticBody2D:
+	return level_builder.add_platform(center_x, top_y, width, height, tint, is_platform)
 
 func add_moving_platform(
 	center_x: float,
@@ -1035,6 +1057,40 @@ func show_story_card(title: String, message: String) -> void:
 	queue_dialogue(DIALOGUE_RESOURCE.create(title, message))
 
 
+## A non-blocking achievement popup. It slides in at the bottom right, holds,
+## then fades; the game keeps running and nothing has to be dismissed.
+func show_achievement_toast(title: String, message: String) -> void:
+	toast_title.text = title
+	toast_text.text = message
+	var rest := _toast_rest_position()
+	toast.visible = true
+	toast.modulate.a = 1.0
+	toast.position = Vector2(rest.x + TOAST_SIDE_WIDTH + TOAST_EDGE_MARGIN, rest.y)
+	if _toast_tween and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = toast.create_tween()
+	_toast_tween.tween_property(
+		toast, "position:x", rest.x, TOAST_SLIDE_TIME
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_toast_tween.tween_interval(TOAST_HOLD_TIME)
+	_toast_tween.tween_property(toast, "modulate:a", 0.0, TOAST_FADE_TIME)
+	_toast_tween.tween_callback(func() -> void: toast.visible = false)
+
+
+## Bottom right, above the notice line, and lifted clear of the Android touch
+## pad whenever it is on screen.
+func _toast_rest_position() -> Vector2:
+	var view := get_viewport().get_visible_rect().size
+	var rest := Vector2(
+		view.x - TOAST_SIDE_WIDTH - TOAST_EDGE_MARGIN,
+		view.y - TOAST_HEIGHT - TOAST_EDGE_MARGIN - TOAST_NOTICE_CLEARANCE
+	)
+	if is_instance_valid(touch_controls) and touch_controls.visible:
+		var pad_height := 4.0 * TOAST_TOUCH_BUTTON * GameSettings.touch_sensitivity + 60.0
+		rest.y = minf(rest.y, view.y - pad_height - 12.0 - TOAST_HEIGHT)
+	return rest
+
+
 func queue_dialogue(dialogue: DialogueResource) -> void:
 	_dialogue_queue.append(dialogue)
 	if not story_card.visible:
@@ -1170,9 +1226,10 @@ func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 			return
 		_complete_level()
 	elif cleared >= required:
-		notice.text = level_data.encounter_clear_notice
+		# The old blocking dialogue is now a popup, but every side effect it
+		# carried (story flag, quest, save, NPC escape) still fires at once.
 		if not level_data.encounter_clear_speaker.is_empty():
-			queue_dialogue(DIALOGUE_RESOURCE.create(
+			_apply_dialogue_state(DIALOGUE_RESOURCE.create(
 				level_data.encounter_clear_speaker,
 				level_data.encounter_clear_text,
 				StringName("%s_encounter_cleared" % level_data.level_id),
@@ -1180,6 +1237,10 @@ func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 				true,
 				level_data.encounter_clear_reaction
 			))
+		show_achievement_toast(
+			"Enemies cleared",
+			"%s\nYou can proceed." % level_data.encounter_clear_notice
+		)
 	update_hud()
 
 
@@ -1667,6 +1728,9 @@ func game_over() -> void:
 	GameState.record_death()
 	var can_retry := GameState.consume_life()
 	GameState.paused = false
+	# Any burning ring goes out with Baby Dragon.
+	if is_instance_valid(boss_actor) and boss_actor.has_method("stop_boss_ring"):
+		boss_actor.call("stop_boss_ring")
 	await player.play_life_loss_animation()
 	GameState.save_progress()
 	if can_retry:

@@ -111,6 +111,31 @@ offset_bottom = -100.0
 theme_override_font_sizes/font_size = 20
 horizontal_alignment = 1
 autowrap_mode = 2
+[node name="Toast" type="Panel" parent="HUD"]
+visible = false
+process_mode = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -356.0
+offset_top = -300.0
+offset_right = -24.0
+offset_bottom = -160.0
+[node name="Title" type="Label" parent="HUD/Toast"]
+offset_left = 16.0
+offset_top = 8.0
+offset_right = 316.0
+offset_bottom = 34.0
+theme_override_font_sizes/font_size = 20
+text = "Enemies cleared"
+[node name="Text" type="Label" parent="HUD/Toast"]
+offset_left = 16.0
+offset_top = 38.0
+offset_right = 316.0
+offset_bottom = 132.0
+theme_override_font_sizes/font_size = 16
+autowrap_mode = 2
 [node name="StoryCard" type="Panel" parent="HUD"]
 visible = false
 anchors_preset = 8

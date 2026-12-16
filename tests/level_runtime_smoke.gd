@@ -221,6 +221,42 @@ func _start() -> void:
 			assert(not gameplay_scene.interact_bubble.visible)
 			gameplay_scene.player.global_position = bubble_origin
 			gameplay_scene.player.velocity = Vector2.ZERO
+		# Clearing the encounter shows a popup instead of a blocking dialogue,
+		# and every state change that dialogue carried still happens at once.
+		if not gameplay_scene.level_data.encounter_clear_speaker.is_empty():
+			GameState.paused = false
+			gameplay_scene.cleared = gameplay_scene.required - 1
+			gameplay_scene.on_enemy_defeated()
+			assert(gameplay_scene.cleared >= gameplay_scene.required)
+			assert(gameplay_scene.toast.visible)
+			assert(not GameState.paused)
+			assert(not gameplay_scene.story_card.visible)
+			assert(gameplay_scene.toast_text.text.contains("You can proceed"))
+			assert(
+				GameState.has_story_flag(
+					StringName("%s_encounter_cleared" % gameplay_scene.level_data.level_id)
+				)
+			)
+			var toast_rest: Vector2 = gameplay_scene._toast_rest_position()
+			assert(is_equal_approx(gameplay_scene.toast.position.y, toast_rest.y))
+			var toast_view := gameplay_scene.get_viewport().get_visible_rect().size
+			assert(
+				toast_rest.x + gameplay_scene.TOAST_SIDE_WIDTH <= toast_view.x
+			)
+			assert(
+				toast_rest.y + gameplay_scene.TOAST_HEIGHT
+				<= toast_view.y - gameplay_scene.TOAST_NOTICE_CLEARANCE
+			)
+			# With the Android pad showing, the popup lifts above the buttons.
+			gameplay_scene.touch_controls.visible = true
+			var touch_rest: Vector2 = gameplay_scene._toast_rest_position()
+			assert(touch_rest.y < toast_rest.y)
+			assert(
+				touch_rest.y + gameplay_scene.TOAST_HEIGHT
+				<= toast_view.y - 4.0 * gameplay_scene.TOAST_TOUCH_BUTTON - 60.0
+			)
+			gameplay_scene.touch_controls.visible = false
+			gameplay_scene.toast.visible = false
 		var expected_hazard_count: int = (
 			gameplay_scene.level_data.hazards.size()
 			if not gameplay_scene.level_data.hazards.is_empty()
@@ -627,6 +663,20 @@ func _start() -> void:
 			assert(is_equal_approx(wall_xs[0], 16200.0 - arena_half))
 			assert(is_equal_approx(wall_xs[1], 16200.0 + arena_half))
 			assert(arena_half > 1280.0 * 0.5 / 1.15)
+			# The arena floor is one flat height, so her charge can never be
+			# stopped by a terrain step.
+			var floor_y: float = gameplay_scene.route_surface_y(wall_xs[0])
+			for sample_x in [wall_xs[0], wall_xs[0] + 200.0, 16000.0, 16200.0, 16600.0, wall_xs[1]]:
+				assert(is_equal_approx(gameplay_scene.route_surface_y(sample_x), floor_y))
+			# Nothing dangerous or solid sits in the lane she charges along.
+			for lane_hazard_x in gameplay_scene.level_data.hazard_positions:
+				assert(lane_hazard_x < wall_xs[0] or lane_hazard_x > wall_xs[1])
+			for lane_hazard in gameplay_scene.level_data.hazards:
+				var lane_hazard_at := float(lane_hazard.get("x", 0.0))
+				assert(lane_hazard_at < wall_xs[0] or lane_hazard_at > wall_xs[1])
+			for lane_block in gameplay_scene.level_data.terrain_blocks:
+				var lane_block_at := float(lane_block.get("x", 0.0))
+				assert(lane_block_at < wall_xs[0] or lane_block_at > wall_xs[1])
 			# She waits for the cutscene before attacking.
 			assert(not bool(dragon_lady.boss_fight_active))
 			# Ten-hit rule: every hit removes exactly one point.
@@ -670,6 +720,108 @@ func _start() -> void:
 			)
 			dragon_lady._hide_boss_warnings()
 			assert(not dragon_lady.boss_sweep_warning.visible)
+			# Ring of Fire: a hoop with one gap, sized from Baby Dragon's own
+			# jump and capsule, that snuffs out when she is reached through it.
+			var ring_radius: float = dragon_lady.BOSS_RING_RADIUS
+			var ring_thickness: float = dragon_lady.BOSS_RING_THICKNESS
+			var ring_body: Vector2 = dragon_lady._player_body_size()
+			var jump_height: float = (
+				gameplay_scene.player.JUMP_VELOCITY * gameplay_scene.player.JUMP_VELOCITY
+				/ (2.0 * gameplay_scene.player.GRAVITY)
+			)
+			var ring_gap: float = dragon_lady._boss_ring_gap_half_angle()
+			# The hoop stands above her jump, so the gap is the only way in.
+			assert(ring_radius > jump_height + ring_body.y)
+			# ...and the gap fits the capsule without Wind Boots or Wing Boost.
+			assert(
+				ring_gap
+				>= asin(
+					(ring_body.y + dragon_lady.BOSS_RING_GAP_MARGIN) / ring_radius
+				)
+			)
+			assert(jump_height + ring_body.y > ring_radius * sin(ring_gap))
+			dragon_lady.boss_phase = 2
+			assert(dragon_lady._boss_attack_plan().has(dragon_lady.BOSS_ATTACK_RING))
+			dragon_lady.boss_phase = 1
+			assert(not dragon_lady._boss_attack_plan().has(dragon_lady.BOSS_ATTACK_RING))
+			var ring_ground: float = dragon_lady.boss_arena_ground_y
+			dragon_lady.global_position = Vector2(16200.0, ring_ground - 48.0)
+			gameplay_scene.player.global_position = Vector2(16520.0, ring_ground + 2.0)
+			dragon_lady._start_boss_ring()
+			assert(dragon_lady.boss_ring_warning.visible)
+			var ring_bounds := _polygon_bounds(
+				(dragon_lady.boss_ring_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			# The drawn hoop is as tall as the radius plus its own thickness.
+			assert(ring_bounds.size.y >= ring_radius)
+			assert(ring_bounds.size.y <= ring_radius + ring_thickness * 0.5)
+			# The gap on her side is safe; the far side of the same hoop burns.
+			var ring_center: Vector2 = dragon_lady.boss_ring_center
+			assert(not dragon_lady._boss_ring_touches_player())
+			gameplay_scene.player.global_position = Vector2(
+				ring_center.x - ring_radius, ring_ground + 2.0
+			)
+			assert(dragon_lady._boss_ring_touches_player())
+			# Standing in the fire hurts, like every other attack of hers.
+			GameState.hearts = 3
+			gameplay_scene.player.debug_invulnerable = false
+			gameplay_scene.player.invulnerable = 0.0
+			dragon_lady.boss_ring_active = true
+			dragon_lady.boss_ring_entered = false
+			dragon_lady.boss_ring_player_outside = true
+			dragon_lady._update_boss_ring()
+			assert(GameState.hearts == 2)
+			assert(not dragon_lady.boss_ring_entered)
+			# Getting in through the gap puts the fire out and staggers her.
+			dragon_lady.hp = 30
+			dragon_lady.boss_max_hp = 30
+			dragon_lady.boss_phase = 1
+			dragon_lady.attack_clock = dragon_lady.BOSS_RING_DURATION
+			dragon_lady.attack_state = dragon_lady.BOSS_STEP_STRIKE
+			dragon_lady.boss_attack_kind = dragon_lady.BOSS_ATTACK_RING
+			dragon_lady.boss_ring_active = true
+			dragon_lady.boss_ring_entered = false
+			dragon_lady.boss_ring_player_outside = true
+			gameplay_scene.player.global_position = Vector2(
+				ring_center.x + 40.0, ring_ground + 2.0
+			)
+			dragon_lady._update_boss_ring()
+			assert(dragon_lady.boss_ring_entered)
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_RECOVER)
+			assert(dragon_lady.vulnerable)
+			assert(not dragon_lady.boss_ring_warning.visible)
+			assert(
+				dragon_lady.boss_ring_stagger_hits == dragon_lady.BOSS_RING_STAGGER_HITS
+			)
+			var ring_hp: int = dragon_lady.hp
+			dragon_lady.take_hit(1)
+			assert(dragon_lady.hp == ring_hp - 1)
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_RECOVER)
+			dragon_lady.take_hit(1)
+			dragon_lady.take_hit(1)
+			assert(dragon_lady.hp == ring_hp - 3)
+			assert(not dragon_lady.vulnerable)
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_SETTLE)
+			# The fourth hit during the stagger lands on a guarded boss.
+			dragon_lady.take_hit(1)
+			assert(dragon_lady.hp == ring_hp - 3)
+			# Timing out without breaking through leaves her no opening at all.
+			dragon_lady._start_boss_ring()
+			dragon_lady.boss_ring_active = true
+			dragon_lady.boss_ring_entered = false
+			dragon_lady.attack_clock = 0.0
+			dragon_lady._begin_boss_recover()
+			assert(dragon_lady.attack_state == dragon_lady.BOSS_STEP_SETTLE)
+			assert(not dragon_lady.vulnerable)
+			assert(not dragon_lady.boss_ring_warning.visible)
+			dragon_lady.stop_boss_ring()
+			assert(not dragon_lady.boss_ring_active)
+			assert(not dragon_lady.boss_ring_warning.visible)
+			dragon_lady.hp = 10
+			dragon_lady.boss_max_hp = 10
+			dragon_lady.boss_phase = 1
+			dragon_lady.vulnerable = false
+			dragon_lady.attack_state = dragon_lady.BOSS_STEP_IDLE
 			# Arena gate: teleport, walls, skippable cutscene, no replay.
 			GameState.story_flags.erase("dragon_lady_intro_seen")
 			GameState.paused = false
@@ -724,6 +876,16 @@ func _start() -> void:
 			await get_tree().process_frame
 			if not bridge_ambush_was_set:
 				GameState.story_flags.erase(str(bridge_ambush_flag))
+	# Terrain types: a PLATFORM drops through with Down, a WALL does not.
+	GameState.level = 1
+	GameState.story_flags["level_1_intro_seen"] = true
+	var terrain_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(terrain_scene)
+	await get_tree().process_frame
+	await _test_terrain_types(terrain_scene)
+	terrain_scene.free()
+	await get_tree().process_frame
+
 	GameState.level = 1
 	GameState.checkpoint = 1
 	GameState.checkpoint_position = 880.0
@@ -970,3 +1132,101 @@ func _polygon_bounds(points: PackedVector2Array) -> Rect2:
 		minimum = minimum.min(point)
 		maximum = maximum.max(point)
 	return Rect2(minimum, maximum - minimum)
+
+
+func _terrain_top(body: Node2D) -> float:
+	for child in body.get_children():
+		var shape_node := child as CollisionShape2D
+		if not is_instance_valid(shape_node):
+			continue
+		var half_height := 0.0
+		if shape_node.shape is RectangleShape2D:
+			half_height = (shape_node.shape as RectangleShape2D).size.y * 0.5
+		return shape_node.global_position.y - half_height
+	return body.global_position.y
+
+
+func _wait_physics(frames: int) -> void:
+	for _frame in range(frames):
+		await get_tree().physics_frame
+
+
+func _test_terrain_types(gameplay_scene: Node2D) -> void:
+	var player = gameplay_scene.player
+	var platforms := get_tree().get_nodes_in_group("drop_through")
+	assert(not platforms.is_empty())
+	var static_platform: Node2D
+	var moving_platform: Node2D
+	for candidate in platforms:
+		if candidate is AnimatableBody2D:
+			if moving_platform == null:
+				moving_platform = candidate
+		elif static_platform == null:
+			static_platform = candidate
+	assert(is_instance_valid(static_platform))
+
+	# PLATFORM: Down drops cleanly through it, with no pushing.
+	player.global_position = Vector2(
+		static_platform.global_position.x,
+		_terrain_top(static_platform) - 120.0
+	)
+	player.velocity = Vector2.ZERO
+	await _wait_physics(60)
+	assert(player.is_on_floor())
+	var platform_stand_y: float = player.global_position.y
+	Input.action_press("drop_down")
+	await get_tree().physics_frame
+	Input.action_release("drop_down")
+	await _wait_physics(70)
+	assert(player.global_position.y > platform_stand_y + 60.0)
+	assert(player.drop_through_body == null)
+
+	# WALL: Down does nothing at all.
+	var wall_block: Node2D
+	for candidate in get_tree().get_nodes_in_group("terrain_blocks"):
+		if candidate.is_in_group("drop_through"):
+			continue
+		wall_block = candidate
+		break
+	assert(is_instance_valid(wall_block))
+	player.global_position = Vector2(
+		wall_block.global_position.x,
+		_terrain_top(wall_block) - 120.0
+	)
+	player.velocity = Vector2.ZERO
+	await _wait_physics(60)
+	assert(player.is_on_floor())
+	var wall_stand_y: float = player.global_position.y
+	Input.action_press("drop_down")
+	await get_tree().physics_frame
+	Input.action_release("drop_down")
+	await _wait_physics(40)
+	assert(absf(player.global_position.y - wall_stand_y) < 2.0)
+	assert(player.drop_through_body == null)
+
+	# Falling onto a WALL lands on top of it.
+	player.global_position = Vector2(
+		wall_block.global_position.x,
+		_terrain_top(wall_block) - 260.0
+	)
+	player.velocity = Vector2.ZERO
+	await _wait_physics(120)
+	assert(player.is_on_floor())
+	assert(absf(player.global_position.y - wall_stand_y) < 4.0)
+
+	# PLATFORM: moving platforms drop through too.
+	if is_instance_valid(moving_platform):
+		var moving_top := _terrain_top(moving_platform)
+		player.global_position = Vector2(
+			moving_platform.global_position.x,
+			moving_top - 120.0
+		)
+		player.velocity = Vector2.ZERO
+		await _wait_physics(40)
+		assert(player.is_on_floor())
+		Input.action_press("drop_down")
+		await get_tree().physics_frame
+		Input.action_release("drop_down")
+		await _wait_physics(90)
+		assert(player.global_position.y > moving_top + 30.0)
+		assert(player.drop_through_body == null)

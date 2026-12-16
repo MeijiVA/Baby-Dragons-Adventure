@@ -56,19 +56,40 @@ func build_platform_route() -> void:
 		_add_authored_set_piece(piece)
 
 
+## Terrain comes in exactly two types, decided by one_way_collision:
+##   WALL     - solid from every side; pressing Down does nothing.
+##   PLATFORM - stand on it, jump up through it from below, Down drops through.
+## Only PLATFORM bodies join "drop_through", which is what the player checks
+## before dropping, so WALL ground can never be dropped through.
+func _apply_terrain_type(
+	body: StaticBody2D,
+	collision: CollisionShape2D,
+	is_platform: bool
+) -> void:
+	collision.one_way_collision = is_platform
+	collision.one_way_collision_margin = 4.0 if is_platform else 0.0
+	if is_platform:
+		body.add_to_group("drop_through")
+		body.remove_from_group("wall_grabbable")
+	else:
+		body.add_to_group("wall_grabbable")
+		body.remove_from_group("drop_through")
+
+
 func add_terrain_block(
 	center_x: float,
 	top_y: float,
 	width: float,
-	height: float
+	height: float,
+	is_platform: bool = false
 ) -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.collision_layer = 4
 	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
-	body.add_to_group("wall_grabbable")
 	body.add_to_group("terrain_blocks")
 	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, height)
 	collision.shape = shape
@@ -76,8 +97,9 @@ func add_terrain_block(
 	var visual := ColorRect.new()
 	visual.position = Vector2(-width * 0.5, -height * 0.5)
 	visual.size = Vector2(width, height)
-	visual.color = FLAT.TERRAIN
+	visual.color = FLAT.PLATFORM if is_platform else FLAT.TERRAIN
 	body.add_child(visual)
+	_apply_terrain_type(body, collision, is_platform)
 	add_child(body)
 	return body
 
@@ -88,7 +110,7 @@ func add_bridge(
 	width: float,
 	ambush_archetypes: Array[String] = []
 ) -> StaticBody2D:
-	var bridge := add_terrain_block(center_x, top_y, width, 42.0)
+	var bridge := add_terrain_block(center_x, top_y, width, 42.0, true)
 	var trigger := Area2D.new()
 	trigger.position = Vector2(center_x, top_y - 90.0)
 	trigger.collision_layer = 0
@@ -101,6 +123,7 @@ func add_bridge(
 	trigger.set_meta("ambush_archetypes", ambush_archetypes)
 	trigger.monitoring = not GameState.has_story_flag(trigger_flag)
 	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width * 0.8, 120.0)
 	collision.shape = shape
@@ -182,7 +205,8 @@ func _add_authored_set_piece(piece: Dictionary) -> void:
 			surface_y + float(platform.get("y_offset", -100.0)),
 			float(platform.get("width", 220.0)),
 			float(platform.get("height", 64.0)),
-			_ground_tint()
+			_ground_tint(),
+			true
 		)
 		static_platform.add_to_group("authored_set_piece")
 	for platform in piece.get("moving_platforms", []):
@@ -221,19 +245,21 @@ func add_platform(
 	top_y: float,
 	width: float,
 	height: float,
-	tint: Color
+	_tint: Color,
+	is_platform: bool = false
 ) -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.collision_layer = 8
 	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
-	body.add_to_group("wall_grabbable")
 	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, height)
 	collision.shape = shape
 	body.add_child(collision)
-	body.add_child(_make_platform_visual(width, height, tint))
+	body.add_child(_make_platform_visual(width, height, is_platform))
+	_apply_terrain_type(body, collision, is_platform)
 	add_child(body)
 	return body
 
@@ -293,7 +319,7 @@ func add_one_way_platform(
 	top_y: float,
 	width: float,
 	height: float,
-	tint: Color
+	_tint: Color
 ) -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.add_to_group("boss_arena_platforms")
@@ -301,13 +327,13 @@ func add_one_way_platform(
 	body.collision_mask = 0
 	body.position = Vector2(center_x, top_y + height * 0.5)
 	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, height)
 	collision.shape = shape
-	collision.one_way_collision = true
-	collision.one_way_collision_margin = 4.0
 	body.add_child(collision)
-	body.add_child(_make_platform_visual(width, height, tint))
+	body.add_child(_make_platform_visual(width, height, true))
+	_apply_terrain_type(body, collision, true)
 	add_child(body)
 	return body
 
@@ -317,7 +343,7 @@ func add_moving_platform(
 	top_y: float,
 	width: float,
 	height: float,
-	tint: Color,
+	_tint: Color,
 	axis: Vector2,
 	amplitude: float,
 	period: float,
@@ -334,27 +360,27 @@ func add_moving_platform(
 	platform.set("period", period)
 	platform.set("phase", phase)
 	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, height)
 	collision.shape = shape
-	collision.one_way_collision = true
-	collision.one_way_collision_margin = 4.0
 	platform.add_child(collision)
-	platform.add_child(_make_platform_visual(width, height, tint))
+	platform.add_child(_make_platform_visual(width, height, true))
+	_apply_terrain_type(platform, collision, true)
 	add_child(platform)
 	return platform
 
 
-func _make_platform_visual(width: float, height: float, _tint: Color) -> Node:
-	# Terrain is a flat slab sized from the collision box; a lighter strip along
-	# the top edge marks the walkable surface.
+func _make_platform_visual(width: float, height: float, is_platform: bool) -> Node:
+	# WALL and PLATFORM share the shape but never the colour: platfoms are cool
+	# blue, solid terrain is earth brown.
 	var block := Polygon2D.new()
 	block.name = "BlockoutPlatform"
 	block.polygon = FLAT.rect_points(
 		Vector2(width, height),
 		Vector2(-width * 0.5, -height * 0.5)
 	)
-	block.color = FLAT.TERRAIN
+	block.color = FLAT.PLATFORM if is_platform else FLAT.TERRAIN
 	block.z_index = -1
 	var surface := Polygon2D.new()
 	surface.name = "BlockoutSurface"
@@ -362,7 +388,7 @@ func _make_platform_visual(width: float, height: float, _tint: Color) -> Node:
 		Vector2(width, minf(10.0, height)),
 		Vector2(-width * 0.5, -height * 0.5)
 	)
-	surface.color = FLAT.TERRAIN_EDGE
+	surface.color = FLAT.PLATFORM_EDGE if is_platform else FLAT.TERRAIN_EDGE
 	surface.z_index = -1
 	block.add_child(surface)
 	return block
@@ -378,6 +404,7 @@ func add_route_obstacle(x: float, y: float) -> StaticBody2D:
 	block.collision_layer = 3
 	block.collision_mask = 0
 	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(84, 136)
 	collision.shape = shape
