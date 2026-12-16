@@ -567,6 +567,7 @@ func _start() -> void:
 	GameState.level = 1
 	GameState.checkpoint = 1
 	GameState.checkpoint_position = 880.0
+	GameState.defeated_enemy_ids = {"level_1_enemy_0": true}
 	GameState.lives = 0
 	GameSettings.blockout_testing_mode = true
 	var game_over_scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
@@ -574,6 +575,7 @@ func _start() -> void:
 	await get_tree().process_frame
 	assert(game_over_scene.get_node("HUD/GameOver").visible)
 	assert(game_over_scene.player.global_position.x == 880.0)
+	assert(game_over_scene.cleared == 1)
 	assert(
 		game_over_scene.get_node("HUD/GameOver/Retry").pressed.is_connected(
 			Callable(game_over_scene, "_on_retry_pressed")
@@ -592,6 +594,7 @@ func _start() -> void:
 	game_over_scene.free()
 	GameState.paused = false
 	GameState.lives = 3
+	GameState.defeated_enemy_ids.clear()
 	GameState.story_completed = true
 	GameState.last_completed_level = 4
 	GameState.last_level_results = {"level": 4}

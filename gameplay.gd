@@ -161,14 +161,24 @@ func setup_level() -> void:
 		)
 		boss_bar.max_value = boss_hp
 		boss_bar.value = boss_hp
-	for spawn in level_data.enemy_spawns:
+	for enemy_index in range(level_data.enemy_spawns.size()):
+		var spawn: Dictionary = level_data.enemy_spawns[enemy_index]
+		var enemy_id := StringName(
+			"level_%d_enemy_%d" % [level_data.level_order, enemy_index]
+		)
+		if GameState.has_defeated_enemy(enemy_id):
+			cleared += 1
+			continue
 		var spawn_x := float(spawn.get("x", 0.0))
 		var spawn_hp := int(spawn.get("hp", 0))
 		spawn_enemy(
 			Vector2(spawn_x, route_surface_y(spawn_x) - 48.0),
 			spawn_hp,
 			false,
-			int(spawn.get("variant", 1))
+			int(spawn.get("variant", 1)),
+			true,
+			false,
+			enemy_id
 		)
 	for index in range(level_data.coin_count):
 		var progress := (
@@ -474,7 +484,15 @@ func _on_hazard_body(body: Node2D, hazard: Area2D) -> void:
 func find_nearest_safe_position(origin: Vector2) -> Vector2:
 	return level_builder.find_nearest_safe_position(origin)
 
-func spawn_enemy(at: Vector2, hp: int, is_boss: bool, spider_variant: int = 0, counts_for_clear: bool = true, is_test_spawn: bool = false) -> void:
+func spawn_enemy(
+	at: Vector2,
+	hp: int,
+	is_boss: bool,
+	spider_variant: int = 0,
+	counts_for_clear: bool = true,
+	is_test_spawn: bool = false,
+	persistent_id: StringName = &""
+) -> void:
 	var e = ENEMY.instantiate()
 	e.position = at
 	e.hp = maxi(1, roundi(float(hp) * GameSettings.enemy_health_multiplier()))
@@ -486,7 +504,7 @@ func spawn_enemy(at: Vector2, hp: int, is_boss: bool, spider_variant: int = 0, c
 	if is_test_spawn:
 		e.add_to_group("debug_spawned")
 	if counts_for_clear:
-		e.defeated.connect(on_enemy_defeated)
+		e.defeated.connect(on_enemy_defeated.bind(persistent_id))
 	if is_boss:
 		e.health_changed.connect(_on_boss_health)
 	actors.add_child(e)
@@ -1113,7 +1131,9 @@ func _show_near_story_npc_dialogue() -> bool:
 func _on_boss_health(value: int) -> void:
 	boss_bar.value = value
 
-func on_enemy_defeated() -> void:
+func on_enemy_defeated(enemy_id: StringName = &"") -> void:
+	if enemy_id != &"" and not GameState.record_enemy_defeat(enemy_id):
+		return
 	if level_data.has_boss and boss_defeat_transition_started:
 		return
 	if level_data.has_boss:

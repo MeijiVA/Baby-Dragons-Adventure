@@ -3,7 +3,7 @@ extends Node
 const SAVE_PATH := "user://save.cfg"
 const SAVE_BACKUP_PATH := "user://save.cfg.bak"
 const SAVE_SECTION := "progress"
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const BOOTS_COST := 6
 const WING_BOOST_COST := 10
 const WALL_GRIPS_COST := 12
@@ -28,6 +28,7 @@ var milk := 50
 var level_start_milk := 50
 var coins := 0
 var collected_coin_ids: Dictionary = {}
+var defeated_enemy_ids: Dictionary = {}
 var boots_purchased := false
 var boots_cost := BOOTS_COST
 var wing_boost_purchased := false
@@ -69,6 +70,7 @@ func reset_game() -> void:
 	level_start_milk = 50
 	coins = 0
 	collected_coin_ids.clear()
+	defeated_enemy_ids.clear()
 	boots_purchased = false
 	boots_cost = BOOTS_COST
 	wing_boost_purchased = false
@@ -226,6 +228,7 @@ func begin_level_stats(level_order: int, force_reset: bool = false) -> void:
 	purchase_area_level = level_order
 	if force_reset:
 		_clear_collected_coins_for_level(level_order)
+		defeated_enemy_ids.clear()
 	if not force_reset and active_stats_level == level_order:
 		return
 	active_stats_level = level_order
@@ -267,6 +270,18 @@ func claim_coin(coin_id: StringName) -> bool:
 	if key.is_empty() or bool(collected_coin_ids.get(key, false)):
 		return false
 	collected_coin_ids[key] = true
+	return true
+
+
+func has_defeated_enemy(enemy_id: StringName) -> bool:
+	return bool(defeated_enemy_ids.get(str(enemy_id), false))
+
+
+func record_enemy_defeat(enemy_id: StringName) -> bool:
+	var key := str(enemy_id)
+	if key.is_empty() or bool(defeated_enemy_ids.get(key, false)):
+		return false
+	defeated_enemy_ids[key] = true
 	return true
 
 
@@ -446,6 +461,7 @@ func save_progress(
 	config.set_value(SAVE_SECTION, "level_start_milk", level_start_milk)
 	config.set_value(SAVE_SECTION, "coins", coins)
 	config.set_value(SAVE_SECTION, "collected_coin_ids", collected_coin_ids)
+	config.set_value(SAVE_SECTION, "defeated_enemy_ids", defeated_enemy_ids)
 	config.set_value(SAVE_SECTION, "boots_purchased", boots_purchased)
 	config.set_value(SAVE_SECTION, "boots_cost", boots_cost)
 	config.set_value(SAVE_SECTION, "wing_boost_purchased", wing_boost_purchased)
@@ -522,6 +538,11 @@ func _load_progress_from_paths(
 	collected_coin_ids = config.get_value(
 		SAVE_SECTION,
 		"collected_coin_ids",
+		{}
+	) as Dictionary
+	defeated_enemy_ids = config.get_value(
+		SAVE_SECTION,
+		"defeated_enemy_ids",
 		{}
 	) as Dictionary
 	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))
