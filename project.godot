@@ -17,7 +17,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="Baby Dragon's Adventure"
 run/main_scene="res://menu.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://assets/generated/ui/baby_dragon_logo-20261216-234403-1012256949.png"
 
 [autoload]
 
