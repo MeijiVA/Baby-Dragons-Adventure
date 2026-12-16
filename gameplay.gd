@@ -14,6 +14,14 @@ const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
 # Flat shapes keep the size the artwork used to occupy (its visual bounds).
 const NPC_PORTRAIT_CELL := 724.0
 const NPC_PORTRAIT_SCALE := 0.32
+const MJ_IDLE_FRAME_SIZE := Vector2(528.0, 746.0)
+const MJ_IDLE_CYCLE_DURATION := 3.1
+const NATNAT_IDLE_FRAME_SIZE := Vector2(519.0, 758.0)
+const NATNAT_RUN_FRAME_SIZE := Vector2(520.0, 756.0)
+const NATNAT_INTRO_FLAG := &"natnat_intro_cutscene_seen"
+const NATNAT_INTRO_TALK_FRAME_TIME := 0.45
+const NATNAT_IDLE_ONCE_FRAME_TIME := 0.24
+const NATNAT_RUN_FRAME_TIME := 0.12
 const CAGE_FRAME_SIZE := Vector2(543.0, 724.0)
 const CAGE_SCALE := 0.46
 const SHOP_STALL_SIZE := Vector2(512.0, 384.0)
@@ -125,6 +133,12 @@ var daddy_pose_clock := 0.0
 var daddy_celebrate_time := 0.0
 var daddy_facing := 1.0
 var story_npc_actors: Dictionary = {}
+var mj_idle_clock := 0.0
+var natnat_idle_texture: Texture2D
+var natnat_runner_texture: Texture2D
+var natnat_home_position := Vector2.ZERO
+var natnat_animation_state := "idle"
+var natnat_animation_clock := 0.0
 var escaping_npc: Node2D
 var escaping_npc_name := ""
 var escaping_npc_clock := 0.0
@@ -193,10 +207,9 @@ func _ready() -> void:
 	if level_data == null:
 		push_error("No LevelData resource found for level order %d." % GameState.level)
 		return
-	# Flat rendering is permanent now: the legacy setting no longer selects a
-	# textured mode, so this always runs.
-	blockout_test_mode = true
-	_configure_blockout_test_mode()
+	# Block-out rendering is a debug view; normal play shows the sprite art.
+	if blockout_test_mode:
+		_configure_blockout_test_mode()
 	level_builder.setup(self, level_data)
 	level_builder.blockout_test_mode = blockout_test_mode
 	debug_controller.setup(self)
@@ -695,9 +708,40 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	npc.position = at
 	npc.z_index = 1
 	var portrait_size := Vector2(NPC_PORTRAIT_CELL, NPC_PORTRAIT_CELL)
-	var portrait := Polygon2D.new()
-	portrait.polygon = FLAT.rect_points(portrait_size * NPC_PORTRAIT_SCALE, -portrait_size * NPC_PORTRAIT_SCALE * 0.5)
-	portrait.color = FLAT.NPC
+	var portrait: Node2D
+	if character_name == "Ate MJ":
+		var mj_sprite := Sprite2D.new()
+		var mj_image := Image.load_from_file("res://assets/characters/ate_mj_shopkeeper_animation.png")
+		if mj_image != null and not mj_image.is_empty():
+			mj_sprite.texture = ImageTexture.create_from_image(mj_image)
+		mj_sprite.region_enabled = true
+		mj_sprite.region_rect = Rect2(Vector2.ZERO, MJ_IDLE_FRAME_SIZE)
+		mj_sprite.scale = Vector2.ONE * NPC_PORTRAIT_SCALE
+		# The NPC origin is already half a portrait-height above the floor.
+		mj_sprite.position = Vector2.ZERO
+		portrait = mj_sprite
+		mj_idle_clock = 0.0
+	elif character_name == "Kuya Natnat":
+		if natnat_idle_texture == null:
+			natnat_idle_texture = _load_npc_sheet_texture(
+				"res://assets/characters/kuya_natnat_idle.png"
+			)
+		var natnat_sprite := Sprite2D.new()
+		if natnat_idle_texture != null:
+			natnat_sprite.texture = natnat_idle_texture
+		natnat_sprite.region_enabled = true
+		natnat_sprite.region_rect = Rect2(Vector2.ZERO, NATNAT_IDLE_FRAME_SIZE)
+		natnat_sprite.scale = Vector2.ONE * NPC_PORTRAIT_SCALE
+		natnat_sprite.position = Vector2.ZERO
+		portrait = natnat_sprite
+		natnat_home_position = at
+		natnat_animation_state = "idle"
+		natnat_animation_clock = 0.0
+	else:
+		var flat_portrait := Polygon2D.new()
+		flat_portrait.polygon = FLAT.rect_points(portrait_size * NPC_PORTRAIT_SCALE, -portrait_size * NPC_PORTRAIT_SCALE * 0.5)
+		flat_portrait.color = FLAT.NPC
+		portrait = flat_portrait
 	portrait.name = "Portrait"
 	npc.add_child(portrait)
 	var name_label := Label.new()
@@ -711,6 +755,13 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	npc.add_child(name_label)
 	actors.add_child(npc)
 	story_npc_actors[character_name] = npc
+
+func _load_npc_sheet_texture(path: String) -> Texture2D:
+	var image := Image.load_from_file(path)
+	if image == null or image.is_empty():
+		push_warning("Unable to load NPC sprite sheet: %s" % path)
+		return null
+	return ImageTexture.create_from_image(image)
 
 func spawn_daddy_prison() -> void:
 	var cage_size := CAGE_FRAME_SIZE * CAGE_SCALE
@@ -1137,13 +1188,38 @@ func _close_tutorial() -> void:
 
 func _show_level_intro() -> void:
 	var intro_flag := level_data.intro_flag
-	if GameState.has_story_flag(intro_flag):
+	var show_level_intro := not GameState.has_story_flag(intro_flag)
+	var show_natnat_intro := (
+		level_data.level_id == &"natnat"
+		and not GameState.has_story_flag(NATNAT_INTRO_FLAG)
+	)
+	if not show_level_intro and not show_natnat_intro:
 		return
-	queue_dialogue(DIALOGUE_RESOURCE.create(
-		level_data.intro_title,
-		level_data.intro_message,
-		intro_flag
-	))
+	if show_natnat_intro:
+		var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+		if is_instance_valid(natnat):
+			var natnat_x := player.global_position.x + 260.0
+			natnat.global_position = Vector2(
+				natnat_x,
+				route_surface_y(natnat_x) - NPC_PORTRAIT_CELL * NPC_PORTRAIT_SCALE * 0.5
+			)
+			natnat_animation_state = "intro_talk"
+			natnat_animation_clock = 0.0
+	if show_level_intro:
+		queue_dialogue(DIALOGUE_RESOURCE.create(
+			level_data.intro_title,
+			level_data.intro_message,
+			intro_flag
+		))
+	if show_natnat_intro:
+		queue_dialogue(DIALOGUE_RESOURCE.create(
+			"Kuya Natnat",
+			"Baby Dragon! The spiders ahead have trapped my way home. Please clear them so I can get back to my family!",
+			NATNAT_INTRO_FLAG,
+			&"",
+			false,
+			&"natnat_intro_complete"
+		))
 
 
 func show_story_card(title: String, message: String) -> void:
@@ -1295,8 +1371,18 @@ func _apply_dialogue_state(dialogue: DialogueResource) -> void:
 
 func _apply_dialogue_reaction(reaction: StringName) -> void:
 	match reaction:
+		&"natnat_intro_complete":
+			var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+			if is_instance_valid(natnat):
+				natnat.position = natnat_home_position
+			natnat_animation_state = "idle"
+			natnat_animation_clock = 0.0
 		&"natnat_escape":
 			_start_story_npc_escape("Kuya Natnat")
+			show_achievement_toast(
+				"Enemies cleared",
+				"%s\nYou can proceed." % level_data.encounter_clear_notice
+			)
 		&"dion_escape":
 			_start_story_npc_escape("Kuya Dion")
 
@@ -1375,21 +1461,27 @@ func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 			return
 		_complete_level()
 	elif cleared >= required:
-		# The old blocking dialogue is now a popup, but every side effect it
-		# carried (story flag, quest, save, NPC escape) still fires at once.
+		var natnat_clear_cutscene := level_data.level_id == &"natnat"
 		if not level_data.encounter_clear_speaker.is_empty():
-			_apply_dialogue_state(DIALOGUE_RESOURCE.create(
+			var clear_dialogue := DIALOGUE_RESOURCE.create(
 				level_data.encounter_clear_speaker,
 				level_data.encounter_clear_text,
 				StringName("%s_encounter_cleared" % level_data.level_id),
 				level_data.encounter_clear_quest,
 				true,
 				level_data.encounter_clear_reaction
-			))
-		show_achievement_toast(
-			"Enemies cleared",
-			"%s\nYou can proceed." % level_data.encounter_clear_notice
-		)
+			)
+			if natnat_clear_cutscene:
+				natnat_animation_state = "idle_once"
+				natnat_animation_clock = 0.0
+				queue_dialogue(clear_dialogue)
+			else:
+				_apply_dialogue_state(clear_dialogue)
+		if not natnat_clear_cutscene:
+			show_achievement_toast(
+				"Enemies cleared",
+				"%s\nYou can proceed." % level_data.encounter_clear_notice
+			)
 	update_hud()
 
 
@@ -1436,6 +1528,8 @@ func kill_all_entities() -> void:
 func _process(_delta: float) -> void:
 	_update_dialogue_reveal(_delta)
 	_update_interact_bubble()
+	_update_mj_idle_animation(_delta)
+	_update_natnat_animation(_delta)
 	if GameState.paused:
 		return
 	_tick_notice(_delta)
@@ -1713,6 +1807,17 @@ func _start_story_npc_escape(character_name: String) -> void:
 	escaping_npc_name = character_name
 	escaping_npc_clock = 0.0
 	escaping_npc_base_y = npc.position.y
+	if character_name == "Kuya Natnat":
+		if natnat_runner_texture == null:
+			natnat_runner_texture = _load_npc_sheet_texture(
+				"res://assets/characters/kuya_natnat_runner.png"
+			)
+		var portrait := npc.get_node_or_null("Portrait") as Sprite2D
+		if is_instance_valid(portrait) and natnat_runner_texture != null:
+			portrait.texture = natnat_runner_texture
+			portrait.region_rect = Rect2(Vector2.ZERO, NATNAT_RUN_FRAME_SIZE)
+		natnat_animation_state = "runner"
+		natnat_animation_clock = 0.0
 
 func _update_story_npc_escape(delta: float) -> void:
 	if not is_instance_valid(escaping_npc):
@@ -1724,12 +1829,56 @@ func _update_story_npc_escape(delta: float) -> void:
 	var portrait := escaping_npc.get_node_or_null("Portrait") as Node2D
 	if is_instance_valid(portrait):
 		portrait.rotation = sin(escaping_npc_clock * 18.0) * 0.035
-		portrait.scale = Vector2(1.0 + bounce * 0.025, 1.0 - bounce * 0.025)
+		var portrait_base_scale := NPC_PORTRAIT_SCALE if portrait is Sprite2D else 1.0
+		portrait.scale = Vector2.ONE * portrait_base_scale * Vector2(1.0 + bounce * 0.025, 1.0 - bounce * 0.025)
 	if escaping_npc_clock >= 2.8:
 		story_npc_actors.erase(escaping_npc_name)
 		escaping_npc.queue_free()
 		escaping_npc = null
 		escaping_npc_name = ""
+
+func _update_mj_idle_animation(delta: float) -> void:
+	var mj := story_npc_actors.get("Ate MJ") as Node2D
+	if not is_instance_valid(mj):
+		return
+	var portrait := mj.get_node_or_null("Portrait") as Sprite2D
+	if not is_instance_valid(portrait):
+		return
+	mj_idle_clock = fposmod(mj_idle_clock + delta, MJ_IDLE_CYCLE_DURATION)
+	var frame := 0
+	if mj_idle_clock >= 2.2:
+		frame = 1
+	if mj_idle_clock >= 2.36:
+		frame = 2
+	if mj_idle_clock >= 2.66:
+		frame = 3
+	portrait.region_rect = Rect2(Vector2(frame * MJ_IDLE_FRAME_SIZE.x, 0.0), MJ_IDLE_FRAME_SIZE)
+
+func _update_natnat_animation(delta: float) -> void:
+	var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+	if not is_instance_valid(natnat):
+		return
+	var portrait := natnat.get_node_or_null("Portrait") as Sprite2D
+	if not is_instance_valid(portrait):
+		return
+	var frame_size := NATNAT_IDLE_FRAME_SIZE
+	var frame := 0
+	match natnat_animation_state:
+		"intro_talk":
+			natnat_animation_clock += delta
+			frame = int(natnat_animation_clock / NATNAT_INTRO_TALK_FRAME_TIME) % 2
+		"idle_once":
+			natnat_animation_clock += delta
+			frame = mini(floori(natnat_animation_clock / NATNAT_IDLE_ONCE_FRAME_TIME), 3)
+			if natnat_animation_clock >= NATNAT_IDLE_ONCE_FRAME_TIME * 4.0:
+				natnat_animation_state = "idle"
+				natnat_animation_clock = 0.0
+				frame = 0
+		"runner":
+			natnat_animation_clock += delta
+			frame_size = NATNAT_RUN_FRAME_SIZE
+			frame = int(natnat_animation_clock / NATNAT_RUN_FRAME_TIME) % 4
+	portrait.region_rect = Rect2(Vector2(frame * frame_size.x, 0.0), frame_size)
 
 func _update_optional_objectives(objective_type: String, amount: int) -> void:
 	if level_data == null:
@@ -1789,39 +1938,39 @@ func update_hud() -> void:
 
 
 func combat_feedback(
-	position: Vector2,
+	world_position: Vector2,
 	intensity: float,
 	color: Color,
 	particle_count: int
 ) -> void:
-	_spawn_combat_particles(position, color, particle_count)
+	_spawn_combat_particles(world_position, color, particle_count)
 	_trigger_camera_shake(intensity)
 	_trigger_hit_stop(intensity)
 
 
-func spawn_dust(position: Vector2) -> void:
-	_spawn_combat_particles(position, Color(0.72, 0.62, 0.48, 1.0), 7, 70.0, 0.26)
+func spawn_dust(world_position: Vector2) -> void:
+	_spawn_combat_particles(world_position, Color(0.72, 0.62, 0.48, 1.0), 7, 70.0, 0.26)
 
 
 func spawn_player_effect(
-	position: Vector2,
+	world_position: Vector2,
 	color: Color,
 	particle_count: int,
 	velocity: float,
 	lifetime: float
 ) -> void:
-	_spawn_combat_particles(position, color, particle_count, velocity, lifetime)
+	_spawn_combat_particles(world_position, color, particle_count, velocity, lifetime)
 
 
 func _spawn_combat_particles(
-	position: Vector2,
+	world_position: Vector2,
 	color: Color,
 	particle_count: int,
 	velocity: float = 260.0,
 	lifetime: float = 0.42
 ) -> void:
 	var particles := CPUParticles2D.new()
-	particles.position = position
+	particles.position = world_position
 	particles.amount = particle_count
 	particles.lifetime = lifetime
 	particles.one_shot = true
