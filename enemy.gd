@@ -109,6 +109,19 @@ const PUNISH_FIRE_COOLDOWN := 2.5
 const PUNISH_FIRE_RADIUS := BOSS_RING_RADIUS
 const PUNISH_HEAL_FLASH_TIME := 0.18
 const PUNISH_HINT := "She's guarding. Wait until she's tired."
+# Spawnling waves. She is untouchable while any spawnling from her waves is
+# alive. Each wave fires once, in order, the first time her health reaches its
+# fraction. Spawnlings keep WAVE_SPAWNLING_HP whatever the level or difficulty
+# and never count toward the level's clear requirement.
+const WAVE_THRESHOLD_FRACTIONS := [0.75, 0.50, 0.25]
+const WAVE_SIZES := [2, 2, 3]
+const WAVE_VARIANTS := [[1, 1], [2, 2], [1, 1, 4]]
+const WAVE_SPAWNLING_HP := 3
+const WAVE_ARRIVAL_TIME := 0.6
+const WAVE_SPAWN_INSET := 140.0
+const WAVE_SPAWN_STAGGER := 0.15
+const WAVE_SHIELD_RADIUS := 128.0
+const WAVE_HINT := "Defeat her spawnlings first!"
 const WALK_FRAME_COUNT := 6
 const BOSS_ANIMATION_FRAME_SIZE := Vector2(256.0, 320.0)
 const BOSS_DEFEAT_ANIMATION_TIME := 0.9
@@ -152,6 +165,15 @@ var punish_fire_center := Vector2.ZERO
 var punish_fire_gap_direction := 1.0
 var punish_fire_warning: Node2D
 var punish_hint_shown := false
+# Wave bookkeeping: one latch per wave so healing back over a threshold can
+# never re-fire it, plus the spawnlings that still stand between the player
+# and her health.
+var wave_latched := [false, false, false]
+var wave_spawnlings: Array[Node] = []
+var wave_pending_spawns := 0
+var wave_hint_shown := false
+var boss_shield: Node2D
+var boss_bar_locked := false
 var boss_fight_active := true
 var boss_attack_kind := BOSS_ATTACK_CLUB
 var boss_plan_index := 0
@@ -165,7 +187,6 @@ var boss_sweep_y := 0.0
 var boss_sweep_direction := 1.0
 var boss_sweep_hit := false
 var boss_charge_direction := 1.0
-var boss_spawned_phase3 := false
 var spider_state := SpiderState.PATROL
 var walk_distance := 0.0
 var large_attack_state := LargeAttackState.NONE
@@ -248,6 +269,7 @@ func _ready() -> void:
 		if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
 			boss_arena_ground_y = current_scene.route_surface_y(global_position.x)
 		_create_boss_attack_warnings()
+		_create_boss_shield()
 		punish_rng.randomize()
 		$Name.text = "Dragon Lady"
 		$Sprite2D.texture = DRAGON_LADY_SHEET
@@ -1273,6 +1295,7 @@ func _process(delta: float) -> void:
 	if boss:
 		_update_boss_attack(delta)
 		_update_punish_fire(delta)
+		_check_boss_waves()
 		_update_boss_visual(delta)
 
 ## Dragon Lady reuses the spider warning system: translucent polygons built by
@@ -1490,6 +1513,7 @@ func stop_boss_ring() -> void:
 		boss_ring_warning.visible = false
 	if punish_fire_active:
 		_end_punish_fire()
+	reset_boss_waves()
 
 
 ## A hit that lands while she is guarding. Exactly one roll per action: the
@@ -1698,31 +1722,180 @@ func _update_boss_sweep(delta: float) -> void:
 		_player.hurt(global_position)
 		boss_sweep_hit = true
 
-func _spawn_phase3_spiders() -> void:
-	if boss_spawned_phase3:
+## The scene that owns spawning: the running level, or the gameplay node this
+## enemy was added under.
+func _wave_scene() -> Node:
+	var scene := get_tree().current_scene
+	if is_instance_valid(scene) and scene.has_method("spawn_enemy"):
+		return scene
+	var node := get_parent()
+	while is_instance_valid(node):
+		if node.has_method("spawn_enemy"):
+			return node
+		node = node.get_parent()
+	return null
+
+
+## Wave index that is due right now, or -1. Waves are checked in order and only
+## one can be in flight, so a drop that crosses two thresholds queues them.
+func _due_wave_index() -> int:
+	for index in range(WAVE_THRESHOLD_FRACTIONS.size()):
+		if wave_latched[index]:
+			continue
+		var threshold := roundi(float(boss_max_hp) * float(WAVE_THRESHOLD_FRACTIONS[index]))
+		if hp <= maxi(1, threshold):
+			return index
+		return -1
+	return -1
+
+
+func _live_wave_spawnlings() -> int:
+	var kept: Array[Node] = []
+	for spider in wave_spawnlings:
+		if is_instance_valid(spider) and not spider.is_queued_for_deletion():
+			kept.append(spider)
+	wave_spawnlings = kept
+	return kept.size()
+
+
+## True while her own spawnlings, or the rings announcing them, are still out.
+func boss_waves_blocking() -> bool:
+	return boss and (_live_wave_spawnlings() > 0 or wave_pending_spawns > 0)
+
+
+func _check_boss_waves() -> void:
+	if not boss or _dead or not boss_fight_active:
 		return
-	boss_spawned_phase3 = true
+	if boss_waves_blocking():
+		_update_wave_state()
+		return
+	var due := _due_wave_index()
+	if due >= 0:
+		_spawn_wave(due)
+	_update_wave_state()
+
+
+## A ring announces each landing spot first; the spider drops in when it fades.
+func _spawn_wave(wave_index: int) -> void:
+	var scene := _wave_scene()
+	if not is_instance_valid(scene):
+		return
+	wave_latched[wave_index] = true
+	var variants: Array = WAVE_VARIANTS[wave_index]
+	wave_pending_spawns += variants.size()
+	for slot in range(variants.size()):
+		var at := _wave_spawn_position(slot, variants.size())
+		_flash_summon_warning(at + Vector2(0.0, -48.0))
+		var timer := get_tree().create_timer(WAVE_ARRIVAL_TIME + WAVE_SPAWN_STAGGER * float(slot))
+		timer.timeout.connect(_spawn_wave_spider.bind(at, int(variants[slot])))
+	$Name.text = "Dragon Lady: Spawnlings!"
+
+
+func _wave_spawn_position(slot: int, total: int) -> Vector2:
+	var scene := _wave_scene()
+	var half := BOSS_ARENA_HALF_WIDTH_DEFAULT - WAVE_SPAWN_INSET
+	var offset := float(slot) - float(total - 1) * 0.5
+	var x := boss_home_x + offset * (half * 0.8)
+	var surface := boss_arena_ground_y
+	if is_instance_valid(scene) and scene.has_method("route_surface_y"):
+		surface = scene.route_surface_y(x)
+	if is_instance_valid(scene) and scene.has_method("find_nearest_safe_position"):
+		var safe: Vector2 = scene.find_nearest_safe_position(Vector2(x, surface))
+		x = safe.x
+		surface = safe.y
+	return Vector2(x, surface - 60.0)
+
+
+func _spawn_wave_spider(at: Vector2, variant: int) -> void:
+	if not is_inside_tree() or _dead:
+		return
+	var scene := _wave_scene()
+	if not is_instance_valid(scene):
+		return
+	wave_pending_spawns = maxi(0, wave_pending_spawns - 1)
+	var spider = scene.spawn_enemy(
+		at, WAVE_SPAWNLING_HP, false, variant, false, false, &"", true
+	)
+	if is_instance_valid(spider):
+		wave_spawnlings.append(spider)
+
+
+## Shield up, spawnling count in her name, and a locked bar: the player can see
+## why she is not taking damage.
+func _update_wave_state() -> void:
+	if not boss:
+		return
+	var blocking := boss_waves_blocking()
+	if is_instance_valid(boss_shield):
+		boss_shield.visible = blocking
+	if blocking and not boss_bar_locked:
+		boss_bar_locked = true
+		var scene := _wave_scene()
+		if is_instance_valid(scene) and scene.has_method("set_boss_bar_locked"):
+			scene.set_boss_bar_locked(true)
+	elif not blocking and boss_bar_locked:
+		boss_bar_locked = false
+		var scene := _wave_scene()
+		if is_instance_valid(scene) and scene.has_method("set_boss_bar_locked"):
+			scene.set_boss_bar_locked(false)
+
+
+## A hit that lands while a spawnling stands is refused outright: no damage, no
+## punishment roll, no heal, and no change to the tired window.
+func _block_boss_hit() -> void:
+	$Name.text = "Dragon Lady: Shielded!"
+	if not wave_hint_shown:
+		wave_hint_shown = true
+		var scene := get_tree().current_scene
+		if is_instance_valid(scene) and scene.has_method("show_hint"):
+			scene.show_hint(WAVE_HINT)
+	AudioManager.play_sfx("boss_hit")
 	var current_scene := get_tree().current_scene
-	if not is_instance_valid(current_scene) or not current_scene.has_method("spawn_enemy"):
-		return
-	_flash_summon_warning(Vector2(boss_home_x - 180.0, boss_arena_ground_y - 312.0))
-	_flash_summon_warning(Vector2(boss_home_x + 180.0, boss_arena_ground_y - 312.0))
-	current_scene.spawn_enemy(
-		Vector2(boss_home_x - 180.0, boss_arena_ground_y - 360.0),
-		7,
-		false,
-		1,
-		false,
-		false
-	)
-	current_scene.spawn_enemy(
-		Vector2(boss_home_x + 180.0, boss_arena_ground_y - 360.0),
-		7,
-		false,
-		2,
-		false,
-		false
-	)
+	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
+		current_scene.combat_feedback(
+			global_position, 0.18, Color(0.94, 0.71, 0.16, 1.0), 12
+		)
+
+
+func _create_boss_shield() -> void:
+	var shield := Node2D.new()
+	shield.name = "BossShield"
+	shield.z_index = -1
+	shield.visible = false
+	var disc := Polygon2D.new()
+	var points := PackedVector2Array()
+	for step in range(29):
+		var angle := TAU * float(step) / 28.0
+		points.append(Vector2(cos(angle), sin(angle)) * WAVE_SHIELD_RADIUS)
+	disc.polygon = points
+	disc.color = Color(0.941, 0.706, 0.161, 0.16)
+	shield.add_child(disc)
+	var rim := Line2D.new()
+	var rim_points := PackedVector2Array()
+	for step in range(29):
+		var angle := TAU * float(step) / 28.0
+		rim_points.append(Vector2(cos(angle), sin(angle)) * WAVE_SHIELD_RADIUS)
+	rim.points = rim_points
+	rim.width = 5.0
+	rim.default_color = Color(0.941, 0.706, 0.161, 0.75)
+	shield.add_child(rim)
+	shield.position = Vector2(0.0, -60.0)
+	add_child(shield)
+	boss_shield = shield
+
+
+## Cleared on defeat, on player death and on retry.
+func reset_boss_waves() -> void:
+	wave_latched = [false, false, false]
+	wave_pending_spawns = 0
+	wave_hint_shown = false
+	for spider in wave_spawnlings:
+		if is_instance_valid(spider):
+			spider.queue_free()
+	wave_spawnlings.clear()
+	if is_instance_valid(boss_shield):
+		boss_shield.visible = false
+	boss_bar_locked = false
 
 
 ## A short-lived ring marks where a summoned spider will land.
@@ -1731,7 +1904,7 @@ func _flash_summon_warning(at: Vector2) -> void:
 	warning.global_position = at
 	_set_attack_warning_hitbox(warning, Vector2.ZERO, BOSS_CHARGE_RADIUS)
 	warning.visible = true
-	var timer := get_tree().create_timer(0.6)
+	var timer := get_tree().create_timer(WAVE_ARRIVAL_TIME)
 	timer.timeout.connect(warning.queue_free)
 
 func _update_boss_attack(delta: float) -> void:
@@ -1869,8 +2042,6 @@ func _begin_boss_strike() -> void:
 			boss_sweep_hit = false
 			$Name.text = "Dragon Lady: Sweeping!"
 			$Sprite2D.modulate = Color(1.0, 0.18, 0.18)
-			if boss_phase == 3:
-				_spawn_phase3_spiders()
 		BOSS_ATTACK_CHARGE:
 			boss_charge_travelled = 0.0
 			attack_clock = maxf(boss_charge_distance / _boss_charge_speed(), 0.1)
@@ -2061,6 +2232,9 @@ func _update_boss_visual(delta: float) -> void:
 func take_hit(damage: int = 1) -> void:
 	if _dead:
 		return
+	if boss and boss_waves_blocking():
+		_block_boss_hit()
+		return
 	if boss and not vulnerable:
 		_punish_hit()
 		return
@@ -2121,7 +2295,6 @@ func take_hit(damage: int = 1) -> void:
 			boss_plan_index = 0
 			vulnerable = false
 			boss_tired = false
-			boss_spawned_phase3 = false
 			_hide_boss_warnings()
 			$Name.text = "Dragon Lady: Phase!"
 	_update_health_pips()

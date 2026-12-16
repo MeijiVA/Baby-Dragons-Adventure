@@ -218,7 +218,8 @@ func _start() -> void:
 	# Menu art is replaced by flat colour blocks, never textures.
 	assert(menu_scene.get_node("Story/MommyReaction") is ColorRect)
 	assert(menu_scene.get_node("Story/KidnappingVehicle") is ColorRect)
-	assert(menu_scene.get_node("VBox/Portrait") is ColorRect)
+	# The menu logo sits where the flat portrait block used to be.
+	assert(menu_scene.get_node("VBox/Portrait") is TextureRect)
 	menu_scene.get_node("VBox/Controls").emit_signal("pressed")
 	assert(menu_scene.get_node("ControlsPanel").visible)
 	assert(not menu_scene.get_node("VBox").visible)
@@ -1278,6 +1279,7 @@ func _start() -> void:
 	await _test_rescue_flow()
 	await _test_spider_health_scaling()
 	await _test_punishment_system()
+	await _test_wave_immunity()
 	# The picker wrote the real settings file, so put the player's value back.
 	GameSettings.set_difficulty(original_difficulty)
 	print("All six level and player movement smoke tests passed.")
@@ -2043,11 +2045,11 @@ func _test_punishment_system() -> void:
 	dragon.punish_roll_debounce = 0.0
 	dragon.hp = 3
 	dragon.boss_phase = 3
-	dragon.boss_spawned_phase3 = true
+	dragon.wave_latched[0] = true
 	dragon.take_hit(1)
 	assert(dragon.hp == 4)
 	assert(dragon.boss_phase == 3)
-	assert(dragon.boss_spawned_phase3)
+	assert(dragon.wave_latched[0])
 
 	# Fire telegraphs first, and the telegraph changes neither her attack cycle
 	# nor the tired window.
@@ -2122,6 +2124,103 @@ func _test_punishment_system() -> void:
 	dragon.punish_fire_active = false
 	if is_instance_valid(dragon.punish_fire_warning):
 		dragon.punish_fire_warning.queue_free()
+	dragon.free()
+	scene.level_data = original_level_data
+	GameSettings.difficulty = previous_difficulty
+	GameSettings.assist_mode = previous_assist
+	GameState.paused = previous_paused
+	scene.free()
+	await get_tree().process_frame
+
+
+## Waves: she is untouchable while her own spawnlings stand, each wave fires
+## exactly once, and none of them touch the level's clear tally.
+func _test_wave_immunity() -> void:
+	var previous_difficulty: int = GameSettings.difficulty
+	var previous_assist: bool = GameSettings.assist_mode
+	var previous_paused := GameState.paused
+	GameSettings.difficulty = 1
+	GameSettings.assist_mode = false
+	GameSettings.blockout_testing_mode = true
+	GameState.paused = false
+	var scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(scene)
+	await get_tree().process_frame
+	var original_level_data: LevelData = scene.level_data
+	scene.level_data = LEVEL_CATALOG.get_level(3)
+	var player = scene.player
+	player.global_position = Vector2(-6000.0, 200.0)
+	player.invulnerable = 0.0
+	var required_before: int = scene.required
+
+	var enemy_scene := load("res://enemy.tscn") as PackedScene
+	var dragon = enemy_scene.instantiate()
+	dragon.boss = true
+	dragon.hp = 10
+	scene.add_child(dragon)
+	await get_tree().process_frame
+	dragon.boss_fight_active = true
+	dragon.boss_max_hp = 10
+	dragon.hp = 10
+
+	# Thresholds at 10 HP are 8 / 5 / 3.
+	assert(dragon._due_wave_index() == -1)
+	dragon.hp = 8
+	assert(dragon._due_wave_index() == 0)
+	dragon._check_boss_waves()
+	assert(dragon.wave_latched[0])
+	assert(dragon.wave_pending_spawns == 2)
+	# The rings are the warning: nothing has landed while they show.
+	assert(dragon._live_wave_spawnlings() == 0)
+	await get_tree().create_timer(dragon.WAVE_ARRIVAL_TIME + 0.5).timeout
+	assert(dragon._live_wave_spawnlings() == 2)
+	assert(dragon.boss_waves_blocking())
+	# Spawnlings never join the level's clear requirement.
+	assert(scene.required == required_before)
+
+	# While they stand she takes nothing, tired window included.
+	dragon.vulnerable = true
+	var shielded_hp: int = dragon.hp
+	dragon.take_hit(1)
+	dragon.take_hit(1)
+	assert(dragon.hp == shielded_hp)
+	dragon.vulnerable = false
+	# And a shielded hit rolls no punishment at all.
+	dragon.punish_roll_debounce = 0.0
+	var rolls_shielded: int = dragon.punish_rolls
+	dragon.take_hit(1)
+	assert(dragon.punish_rolls == rolls_shielded)
+	assert(dragon.hp == shielded_hp)
+
+	# Killing the last one opens her for exactly one point.
+	for spider in dragon.wave_spawnlings.duplicate():
+		if is_instance_valid(spider):
+			spider.take_hit(99)
+	await get_tree().process_frame
+	assert(dragon._live_wave_spawnlings() == 0)
+	assert(not dragon.boss_waves_blocking())
+	dragon.vulnerable = true
+	dragon.take_hit(1)
+	assert(dragon.hp == shielded_hp - 1)
+	dragon.vulnerable = false
+
+	# Healing back over the threshold and dropping again cannot re-fire it.
+	dragon.hp = 9
+	dragon._check_boss_waves()
+	assert(dragon.wave_latched[0])
+	assert(dragon.wave_pending_spawns == 0)
+	dragon.hp = 8
+	dragon._check_boss_waves()
+	assert(dragon.wave_pending_spawns == 0)
+	# The second wave is the one due now.
+	dragon.hp = 5
+	assert(dragon._due_wave_index() == 1)
+
+	# Death and retry wipe the wave state.
+	dragon.reset_boss_waves()
+	assert(not dragon.wave_latched[0])
+	assert(dragon._live_wave_spawnlings() == 0)
+
 	dragon.free()
 	scene.level_data = original_level_data
 	GameSettings.difficulty = previous_difficulty

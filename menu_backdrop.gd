@@ -12,6 +12,10 @@ const FADE_RATIO := 0.22
 const SCROLL_SPEED := 36.0
 const SHADE := 0.45
 const STRIP_Z_BASE := -3000
+## Strips are ordered left to right so the fade edges overlap correctly. The
+## ordering is mapped into this many z steps: adding the raw x offset would run
+## past Godot's -4096 floor and the assignment would be silently dropped.
+const STRIP_Z_SPAN := 900
 const BASE_Z := -4000
 const FADE_SHADER := """
 shader_type canvas_item;
@@ -85,6 +89,7 @@ func _process(delta: float) -> void:
 		strip.visible = x <= span and x + span >= 0.0
 		if not strip.visible:
 			continue
-		strip.z_index = STRIP_Z_BASE + int(x)
+		var order := (x + cycle) / (cycle + span)
+		strip.z_index = STRIP_Z_BASE + int(order * float(STRIP_Z_SPAN))
 		strip.position = Vector2(x, 0.0)
 		strip.size = view_size

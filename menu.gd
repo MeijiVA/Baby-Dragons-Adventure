@@ -1,6 +1,8 @@
 extends Control
 
 const LEVEL_CATALOG := preload("res://level_catalog.gd")
+## The emblem and palette the menu identity is built on.
+const LOGO_PATH := "res://assets/generated/ui/baby_dragon_logo-20261216-234403-1012256949.png"
 const FLAT := preload("res://flat_visuals.gd")
 const NPC_CALM := FLAT.NPC
 const NPC_ALARMED := Color(1.0, 0.62, 0.28, 1.0)
@@ -34,6 +36,8 @@ signal navigation_requested(scene_path: String)
 ## Tests set this to false so a menu press cannot unload their own scene.
 var change_scene_on_navigation := true
 
+@onready var title_label: Label = $VBox/Title
+@onready var portrait: TextureRect = $VBox/Portrait
 @onready var controls_panel: Panel = $ControlsPanel
 @onready var binding_rows: GridContainer = $ControlsPanel/Rows
 @onready var controls_status: Label = $ControlsPanel/Status
@@ -54,6 +58,7 @@ var _pending_level_order := 0
 var _chosen_difficulty := -1
 
 func _ready() -> void:
+	_apply_menu_identity()
 	AudioManager.play_menu_music()
 	mommy_reaction.color = NPC_CALM
 	$VBox/Start.pressed.connect(start_story)
@@ -419,3 +424,86 @@ func continue_adventure() -> void:
 	_apply_run_difficulty(GameState.difficulty)
 	GameState.save_progress()
 	_leave_menu("res://gameplay.tscn")
+
+
+# --- Menu identity -----------------------------------------------------------
+# The visual layer only: palette, fonts, rounded panels, bordered buttons and
+# the painted forest. None of it changes what the menu does.
+
+var _compact_styles: Dictionary = {}
+
+
+func _apply_menu_identity() -> void:
+	theme = UiTheme.menu_theme()
+	var logo := load(LOGO_PATH) as Texture2D
+	if logo != null and is_instance_valid(portrait):
+		portrait.texture = logo
+	var menu_column := $VBox as VBoxContainer
+	menu_column.add_theme_constant_override("separation", 15)
+	for label in [title_label, $VBox/Tagline as Label]:
+		label.add_theme_color_override("font_outline_color", UiTheme.NIGHT)
+		label.add_theme_constant_override("outline_size", 6)
+	$VBox/Tagline.add_theme_color_override(
+		"font_color", Color(UiTheme.CREAM.r, UiTheme.CREAM.g, UiTheme.CREAM.b, 0.82)
+	)
+	# The painted forest replaces the flat block behind everything.
+	var flat_backdrop := get_node_or_null("Backdrop") as ColorRect
+	if is_instance_valid(flat_backdrop):
+		flat_backdrop.visible = false
+	for panel in [controls_panel, level_select_panel, picker_panel]:
+		if is_instance_valid(panel):
+			panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
+	for panel in [$Story as Panel, settings_panel as Panel]:
+		if is_instance_valid(panel):
+			panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
+	_style_heading(title_label, 44)
+	for path in ["Story/Title", "ControlsPanel/Title", "LevelSelectPanel/Title", "DifficultyPicker/Title"]:
+		var heading := get_node_or_null(path) as Label
+		if is_instance_valid(heading):
+			_style_heading(heading, 28 if path.begins_with("Level") or path.begins_with("Difficulty") else 30)
+	for button_name in ["Start", "Continue", "LevelSelect", "Controls", "Settings"]:
+		_style_button($VBox.get_node_or_null(button_name) as Button)
+	for button_path in [
+		"Story/Begin",
+		"ControlsPanel/Reset",
+		"ControlsPanel/Close",
+		"LevelSelectPanel/Close",
+		"DifficultyPicker/Options/Story",
+		"DifficultyPicker/Options/Adventure",
+		"DifficultyPicker/Options/Challenge",
+		"DifficultyPicker/Options/Back",
+	]:
+		_style_button(get_node_or_null(button_path) as Button)
+	var settings_close := settings_panel.get_node_or_null("Close") as Button
+	if is_instance_valid(settings_close):
+		_style_button(settings_close)
+
+
+func _style_heading(label: Label, font_size: int) -> void:
+	if not is_instance_valid(label):
+		return
+	label.add_theme_font_override("font", UiTheme.title_font())
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", UiTheme.GOLD)
+
+
+func _style_button(button: Button, compact: bool = false) -> void:
+	if not is_instance_valid(button):
+		return
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var style := _compact_style(state) if compact else UiTheme.button_style(state)
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", UiTheme.CREAM)
+	button.add_theme_color_override("font_hover_color", UiTheme.GOLD)
+	button.add_theme_color_override("font_pressed_color", UiTheme.GOLD)
+	button.add_theme_color_override("font_disabled_color", UiTheme.LOCKED)
+
+
+func _compact_style(state: String) -> StyleBoxFlat:
+	if _compact_styles.has(state):
+		return _compact_styles[state] as StyleBoxFlat
+	var style := UiTheme.button_style(state).duplicate() as StyleBoxFlat
+	style.content_margin_top = 2.0
+	style.content_margin_bottom = 2.0
+	_compact_styles[state] = style
+	return style

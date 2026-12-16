@@ -552,9 +552,11 @@ func find_nearest_safe_position(origin: Vector2) -> Vector2:
 ## later level multiplies base health by HEALTH_PER_LEVEL, composed with the
 ## difficulty multiplier inside a single roundi. Bosses (is_boss) and debug/test
 ## spawns (is_test_spawn) are never scaled by the level.
-func scaled_enemy_health(base_hp: int, is_boss: bool, is_test_spawn: bool) -> int:
+func scaled_enemy_health(
+	base_hp: int, is_boss: bool, is_test_spawn: bool, is_summon: bool = false
+) -> int:
 	var level_scale := 1.0
-	if not is_boss and not is_test_spawn and level_data != null:
+	if not is_boss and not is_test_spawn and not is_summon and level_data != null:
 		level_scale += HEALTH_PER_LEVEL * float(level_data.level_order - 1)
 	return maxi(1, roundi(float(base_hp) * level_scale * GameSettings.enemy_health_multiplier()))
 
@@ -566,11 +568,12 @@ func spawn_enemy(
 	spider_variant: int = 0,
 	counts_for_clear: bool = true,
 	is_test_spawn: bool = false,
-	persistent_id: StringName = &""
+	persistent_id: StringName = &"",
+	is_summon: bool = false
 ) -> Node:
 	var e = ENEMY.instantiate()
 	e.position = at
-	e.hp = scaled_enemy_health(hp, is_boss, is_test_spawn)
+	e.hp = scaled_enemy_health(hp, is_boss, is_test_spawn, is_summon)
 	e.boss = is_boss
 	e.spider_variant = spider_variant
 	e.debug_test_spawn = is_test_spawn
@@ -1318,6 +1321,12 @@ func _show_near_story_npc_dialogue() -> bool:
 
 func _on_boss_health(value: int) -> void:
 	boss_bar.value = value
+
+
+## While her spawnlings are alive the bar must read as locked rather than as
+## damage the player is failing to deal.
+func set_boss_bar_locked(locked: bool) -> void:
+	boss_bar.modulate = Color(0.62, 0.58, 0.45) if locked else Color.WHITE
 
 func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 	if enemy_id != &"" and not GameState.record_enemy_defeat(enemy_id):
