@@ -138,6 +138,33 @@ offset_right = 316.0
 offset_bottom = 132.0
 theme_override_font_sizes/font_size = 16
 autowrap_mode = 2
+[node name="Rescue" type="Panel" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -340.0
+offset_top = -200.0
+offset_right = 340.0
+offset_bottom = 200.0
+[node name="Message" type="Label" parent="HUD/Rescue"]
+offset_left = 45.0
+offset_top = 75.0
+offset_right = 635.0
+offset_bottom = 205.0
+theme_override_font_sizes/font_size = 26
+horizontal_alignment = 1
+autowrap_mode = 2
+vertical_alignment = 1
+[node name="Finish" type="Button" parent="HUD/Rescue"]
+visible = false
+offset_left = 195.0
+offset_top = 260.0
+offset_right = 485.0
+offset_bottom = 320.0
+text = "Continue"
 [node name="StoryCard" type="Panel" parent="HUD"]
 visible = false
 anchors_preset = 8
@@ -431,29 +458,3 @@ script = ExtResource("7")
 script = ExtResource("8")
 [node name="LevelBuilder" type="Node2D" parent="."]
 script = ExtResource("9")
-[node name="Rescue" type="Panel" parent="HUD"]
-visible = false
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -340.0
-offset_top = -200.0
-offset_right = 340.0
-offset_bottom = 200.0
-[node name="Message" type="Label" parent="HUD/Rescue"]
-offset_left = 45.0
-offset_top = 75.0
-offset_right = 635.0
-offset_bottom = 205.0
-theme_override_font_sizes/font_size = 26
-horizontal_alignment = 1
-vertical_alignment = 1
-[node name="Finish" type="Button" parent="HUD/Rescue"]
-visible = false
-offset_left = 195.0
-offset_top = 260.0
-offset_right = 485.0
-offset_bottom = 320.0
-text = "Play Again"

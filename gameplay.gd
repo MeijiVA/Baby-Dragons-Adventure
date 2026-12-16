@@ -13,6 +13,11 @@ const SHOP_STALL_SCALE := 0.34
 const DADDY_FRAME_SIZE := Vector2(131.0, 251.0)
 const DADDY_SCALE := 1.1
 const DADDY_CELEBRATE_TIME := 0.8
+# The rescue panel owns the end of Daddy's Rescue. It opens near the cage, hides
+# under the story card that the rescue itself queues, then shows the reunion
+# line once that card is gone.
+const RESCUE_TRIGGER_DISTANCE := 320.0
+const RESCUE_REUNION_MESSAGE := "Happy Family Reunion!"
 const COMBAT_UPGRADE_RESOURCES: Array[Resource] = [
 	preload("res://combat_upgrades/charged_melee.tres"),
 	preload("res://combat_upgrades/multi_shot.tres"),
@@ -293,8 +298,7 @@ func setup_level() -> void:
 		)
 		boss_arena_state = BOSS_ARENA_IDLE
 	if level_data.has_daddy:
-		rescue_panel.visible = false
-		rescue_message.text = level_data.rescue_message
+		_refresh_rescue_panel()
 		spawn_daddy_prison()
 	for marker in level_data.markers:
 		add_level_marker(float(marker.get("x", 0.0)), str(marker.get("text", "")))
@@ -1153,6 +1157,14 @@ func _show_next_dialogue() -> void:
 	story_card.visible = true
 	story_card_skip.visible = boss_arena_state == BOSS_ARENA_CUTSCENE
 	GameState.paused = true
+	_refresh_rescue_panel()
+	# A card needs a focused button: without one, keyboard and gamepad players
+	# have no way to dismiss it and the game stays paused forever.
+	var focus_button: Button = (
+		story_card_skip if story_card_skip.visible else story_card_close
+	)
+	if is_instance_valid(focus_button):
+		focus_button.grab_focus()
 
 
 func _close_story_card() -> void:
@@ -1170,10 +1182,42 @@ func _close_story_card() -> void:
 		story_card.visible = false
 		story_card_skip.visible = false
 		GameState.paused = false
+		_refresh_rescue_panel()
+		# The reunion panel only appears once the card is gone, so the focus
+		# moves to the button that finishes the level.
+		if (
+			rescue_panel.visible
+			and is_instance_valid(rescue_finish)
+			and rescue_finish.visible
+		):
+			rescue_finish.grab_focus()
 		if boss_arena_state == BOSS_ARENA_CUTSCENE:
 			_start_boss_fight()
 	else:
 		_show_next_dialogue()
+
+
+## The one place that decides what the rescue panel shows. It is only up near
+## the cage, and never while a story card is up: the panel is wider than the
+## card and its default mouse filter would eat clicks meant for the card, and
+## its Finish button must not be reachable before the reunion is announced.
+func _refresh_rescue_panel() -> void:
+	if not is_instance_valid(rescue_panel) or level_data == null:
+		return
+	var at_rescue_point := (
+		level_data.has_daddy
+		and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
+	)
+	var show_panel := at_rescue_point and not story_card.visible
+	rescue_panel.visible = show_panel
+	if not show_panel:
+		return
+	if daddy_rescued:
+		rescue_message.text = RESCUE_REUNION_MESSAGE
+		rescue_finish.visible = true
+	else:
+		rescue_message.text = level_data.rescue_message
+		rescue_finish.visible = false
 
 
 func _apply_dialogue_state(dialogue: DialogueResource) -> void:
@@ -1363,14 +1407,12 @@ func _process(_delta: float) -> void:
 		elif (
 			level_data.has_daddy
 			and not daddy_rescued
-			and player.global_position.x >= level_length - 320
+			and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
 		):
 			daddy_rescued = true
 			AudioManager.play_sfx("cage_release")
 			show_rescued_daddy()
-			rescue_panel.visible = true
-			rescue_message.text = "Daddy Dragon is rescued. Baby Dragon and Daddy return to reunite with their family."
-			rescue_finish.visible = true
+			_refresh_rescue_panel()
 			queue_dialogue(DIALOGUE_RESOURCE.create(
 				"Daddy Dragon",
 				"Baby Dragon, you found me! Let's return to Mommy and the family.",
@@ -1381,13 +1423,8 @@ func _process(_delta: float) -> void:
 		elif level_data.has_daddy and not daddy_rescued:
 			_show_purchase_notice("Follow the castle passage to find Daddy Dragon.")
 		update_hud()
-	if level_data.has_daddy and player.global_position.x >= level_length - 320:
-		if not daddy_rescued:
-			rescue_panel.visible = true
-			rescue_message.text = level_data.rescue_message
-	if level_data.has_daddy and daddy_rescued and Input.is_action_just_pressed("ui_accept"):
-		rescue_message.text = "Happy Family Reunion!"
-		rescue_finish.visible = true
+	if level_data.has_daddy:
+		_refresh_rescue_panel()
 	if player.position.x >= $Goal.position.x:
 		if level_data.has_daddy:
 			return

@@ -1259,6 +1259,7 @@ func _start() -> void:
 	assert(armored.has_active_armor())
 	armored.free()
 	GameState.paused = false
+	await _test_rescue_flow()
 	# The picker wrote the real settings file, so put the player's value back.
 	GameSettings.set_difficulty(original_difficulty)
 	print("All six level and player movement smoke tests passed.")
@@ -1780,3 +1781,68 @@ func _test_terrain_types(gameplay_scene: Node2D) -> void:
 		assert(player.global_position.y > moving_top + 30.0)
 		assert(player.drop_through_body == null)
 	player.debug_invulnerable = was_debug_invulnerable
+
+
+## The end of Daddy's Rescue used to deadlock: the rescue panel opened on top of
+## the story card the rescue itself queued, so the card's Continue button could
+## not be clicked and nothing ever unpaused. This drives the real Interact press
+## and the two-step card close, then puts every changed field back.
+func _test_rescue_flow() -> void:
+	var previous_level := GameState.level
+	var previous_paused := GameState.paused
+	var previous_story_flags := GameState.story_flags.duplicate(true)
+	var previous_quests := GameState.quest_state.duplicate(true)
+	GameState.tutorial_seen = true
+	GameState.level = 4
+	GameState.set_story_flag(&"level_4_intro_seen")
+	GameState.paused = false
+	GameSettings.blockout_testing_mode = true
+	var scene := (load("res://gameplay.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child(scene)
+	await get_tree().process_frame
+	assert(scene.level_data.has_daddy)
+	var hud := scene.get_node("HUD")
+	var rescue := scene.get_node("HUD/Rescue") as Panel
+	var message := scene.get_node("HUD/Rescue/Message") as Label
+	var finish := scene.get_node("HUD/Rescue/Finish") as Button
+	# Both the hint and the reunion line wrap inside the panel.
+	assert(message.autowrap_mode == TextServer.AUTOWRAP_WORD)
+	# The card is drawn over the panel, so the panel can never eat its clicks.
+	assert(hud.get_children().find(rescue) < hud.get_children().find(scene.story_card))
+	assert(finish.text == "Continue")
+	# At the cage the hint is up before the rescue happens, with no Finish button.
+	scene.player.global_position.x = scene.level_length - 300.0
+	scene._process(0.0)
+	assert(rescue.visible)
+	assert(not finish.visible)
+	assert(message.text == scene.level_data.rescue_message)
+	# Interact queues the rescue dialogue and the panel steps out of its way.
+	Input.action_press("interact")
+	scene._process(0.0)
+	Input.action_release("interact")
+	assert(scene.daddy_rescued)
+	assert(scene.story_card.visible)
+	assert(not rescue.visible)
+	assert(GameState.paused)
+	assert(scene.story_card_close.has_focus())
+	# One press finishes the typewriter, the next empties the queue: the card
+	# goes away and the reunion panel takes over with focus, no third press.
+	scene._close_story_card()
+	assert(scene.story_card.visible)
+	scene._close_story_card()
+	assert(not scene.story_card.visible)
+	assert(not GameState.paused)
+	assert(rescue.visible)
+	assert(finish.visible)
+	assert(finish.has_focus())
+	assert(message.text == "Happy Family Reunion!")
+	scene.free()
+	await get_tree().process_frame
+	GameState.level = previous_level
+	GameState.paused = previous_paused
+	GameState.story_flags.clear()
+	for flag in previous_story_flags:
+		GameState.story_flags[flag] = previous_story_flags[flag]
+	GameState.quest_state.clear()
+	for quest in previous_quests:
+		GameState.quest_state[quest] = previous_quests[quest]
