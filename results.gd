@@ -1,27 +1,21 @@
 extends Control
 
-const MOMMY_DRAGON_SHEET: Texture2D = preload(
-	"res://assets/characters/mommy_dragon_animation_strip.svg"
-)
-const BABY_DRAGON_SHEET: Texture2D = preload(
-	"res://assets/characters/baby_dragon_all_animations.png"
-)
-const DADDY_DRAGON_RESCUED: Texture2D = preload(
-	"res://assets/characters/Daddy_Dragon_Rescued_SpriteStrip.png"
-)
+const FLAT := preload("res://flat_visuals.gd")
+const MOMMY_CALM := FLAT.NPC
+const MOMMY_HAPPY := Color(0.52, 0.94, 0.55, 1.0)
+const BABY_CALM := FLAT.PLAYER
+const BABY_BLINK := Color(0.86, 0.97, 1.0, 1.0)
 
 @onready var title: Label = $Panel/Title
 @onready var summary: Label = $Panel/Summary
 @onready var continue_button: Button = $Panel/Continue
 @onready var credits_button: Button = $Panel/Credits
 @onready var reunion: HBoxContainer = $Panel/Reunion
-@onready var mommy: TextureRect = $Panel/Reunion/Mommy
-@onready var baby: TextureRect = $Panel/Reunion/Baby
-@onready var daddy: TextureRect = $Panel/Reunion/Daddy
+@onready var mommy: ColorRect = $Panel/Reunion/Mommy
+@onready var baby: ColorRect = $Panel/Reunion/Baby
+@onready var daddy: ColorRect = $Panel/Reunion/Daddy
 @onready var reunion_caption: Label = $Panel/ReunionCaption
 var _reunion_clock := 0.0
-var _mommy_frames: Array[Texture2D] = []
-var _baby_frames: Array[Texture2D] = []
 
 
 func _ready() -> void:
@@ -29,23 +23,8 @@ func _ready() -> void:
 	continue_button.pressed.connect(_continue)
 	credits_button.pressed.connect(_show_credits)
 	$Panel/Menu.pressed.connect(_return_to_menu)
-	for frame_index in range(4):
-		_mommy_frames.append(
-			_make_atlas_frame(
-				MOMMY_DRAGON_SHEET,
-				Rect2(float(frame_index) * 256.0, 0.0, 256.0, 320.0)
-			)
-		)
-	for frame_index in range(2):
-		_baby_frames.append(
-			_make_atlas_frame(
-				BABY_DRAGON_SHEET,
-				Rect2(float(frame_index) * 256.0, 0.0, 256.0, 224.0)
-			)
-		)
-	mommy.texture = _mommy_frames[3]
-	baby.texture = _baby_frames[0]
-	daddy.texture = _make_atlas_frame(DADDY_DRAGON_RESCUED, Rect2(0.0, 0.0, 163.0, 221.0))
+	mommy.color = MOMMY_CALM
+	baby.color = BABY_CALM
 	var completed_level := int(GameState.last_level_results.get("level", GameState.last_completed_level))
 	var level_data := LevelCatalog.get_level(completed_level)
 	var best_result: Dictionary = GameState.best_level_results.get(str(completed_level), {})
@@ -106,18 +85,9 @@ func _process(delta: float) -> void:
 	if not reunion.visible:
 		return
 	_reunion_clock += delta
-	var mommy_frame := 3 if int(_reunion_clock / 1.2) % 2 == 0 else 1
-	mommy.texture = _mommy_frames[mommy_frame]
-	var baby_frame := 1 if fposmod(_reunion_clock, 3.8) >= 3.66 else 0
-	baby.texture = _baby_frames[baby_frame]
-
-
-func _make_atlas_frame(texture: Texture2D, region: Rect2) -> AtlasTexture:
-	var frame := AtlasTexture.new()
-	frame.atlas = texture
-	frame.region = region
-	frame.filter_clip = true
-	return frame
+	# Flat stand-ins for the old reaction frames: gentle colour pulses.
+	mommy.color = MOMMY_CALM if int(_reunion_clock / 1.2) % 2 == 0 else MOMMY_HAPPY
+	baby.color = BABY_BLINK if fposmod(_reunion_clock, 3.8) >= 3.66 else BABY_CALM
 
 
 func _continue() -> void:

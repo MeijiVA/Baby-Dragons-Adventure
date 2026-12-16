@@ -82,17 +82,22 @@ func _start() -> void:
 	await get_tree().process_frame
 	assert(not menu_scene.get_node("Story").visible)
 	assert(menu_scene.get_node("VBox").visible)
-	assert(menu_scene.get_node("Story/MommyReaction").texture is AtlasTexture)
+	# Menu art is replaced by flat colour blocks, never textures.
+	assert(menu_scene.get_node("Story/MommyReaction") is ColorRect)
+	assert(menu_scene.get_node("Story/KidnappingVehicle") is ColorRect)
+	assert(menu_scene.get_node("VBox/Portrait") is ColorRect)
 	menu_scene.get_node("VBox/Controls").emit_signal("pressed")
 	assert(menu_scene.get_node("ControlsPanel").visible)
 	assert(not menu_scene.get_node("VBox").visible)
 	menu_scene.get_node("ControlsPanel/Close").emit_signal("pressed")
 	menu_scene.open_settings()
-	var blockout_toggle := menu_scene.get_node("SettingsPanel/BlockoutTestingMode") as CheckButton
-	assert(blockout_toggle is CheckButton)
+	# Block-out rendering is permanent, so the old test-mode toggle is gone.
+	assert(menu_scene.get_node_or_null("SettingsPanel/BlockoutTestingMode") == null)
+	var reduced_flash_toggle := menu_scene.get_node("SettingsPanel/ReducedFlash") as CheckButton
+	assert(reduced_flash_toggle is CheckButton)
 	assert(
-		blockout_toggle.toggled.is_connected(
-			Callable(GameSettings, "set_blockout_testing_mode")
+		reduced_flash_toggle.toggled.is_connected(
+			Callable(GameSettings, "set_reduced_flash")
 		)
 	)
 	menu_scene.close_settings()
@@ -131,18 +136,24 @@ func _start() -> void:
 	get_tree().root.add_child(art_scene)
 	await get_tree().process_frame
 	_assert_responsive_layout(art_scene)
-	assert(not art_scene.blockout_test_mode)
-	assert(art_scene.player.get_node("Sprite2D").visible)
+	# The legacy toggle no longer selects a textured mode: rendering stays flat
+	# even with the setting turned off.
+	assert(art_scene.blockout_test_mode)
+	assert(not art_scene.player.get_node("Sprite2D").visible)
 	assert(art_scene.player.get_node("Sprite2D").texture != null)
-	assert(not art_scene.get_node("Backdrop").visible)
-	var visible_enemy_found := false
+	assert(is_instance_valid(art_scene.player.blockout_body_visual))
+	assert(art_scene.player.blockout_body_visual.visible)
+	assert(art_scene.get_node("Backdrop").visible)
+	assert(not art_scene.get_node("OriginalForest").visible)
+	var flat_enemy_found := false
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if not bool(enemy.get("boss")):
-			assert(enemy.get_node("Sprite2D").visible)
+			assert(not enemy.get_node("Sprite2D").visible)
 			assert(enemy.get_node("Sprite2D").texture != null)
-			visible_enemy_found = true
+			assert(is_instance_valid(enemy.get_node_or_null("BlockoutEnemyBody")))
+			flat_enemy_found = true
 			break
-	assert(visible_enemy_found)
+	assert(flat_enemy_found)
 	art_scene.free()
 	await get_tree().process_frame
 	GameSettings.blockout_testing_mode = true
@@ -186,6 +197,30 @@ func _start() -> void:
 			assert(gameplay_scene.story_card.visible)
 			gameplay_scene._close_story_card()
 			assert(not gameplay_scene.story_card.visible)
+		if gameplay_scene.level_data.has_shop:
+			var ate_mj := gameplay_scene.story_npc_actors.get("Ate MJ") as Node2D
+			assert(is_instance_valid(ate_mj))
+			GameState.paused = false
+			# Put Baby Dragon back afterwards: the movement tests below assume
+			# the level start, not the shop.
+			var bubble_origin: Vector2 = gameplay_scene.player.global_position
+			gameplay_scene.player.global_position = (
+				ate_mj.global_position + Vector2(120.0, 0.0)
+			)
+			gameplay_scene._update_interact_bubble()
+			assert(gameplay_scene.interact_bubble.visible)
+			assert(
+				gameplay_scene.interact_bubble_text.text.contains(
+					InputSettings.binding_label("interact")
+				)
+			)
+			gameplay_scene.player.global_position = (
+				ate_mj.global_position + Vector2(900.0, 0.0)
+			)
+			gameplay_scene._update_interact_bubble()
+			assert(not gameplay_scene.interact_bubble.visible)
+			gameplay_scene.player.global_position = bubble_origin
+			gameplay_scene.player.velocity = Vector2.ZERO
 		var expected_hazard_count: int = (
 			gameplay_scene.level_data.hazards.size()
 			if not gameplay_scene.level_data.hazards.is_empty()
@@ -195,6 +230,44 @@ func _start() -> void:
 			get_tree().get_nodes_in_group("spike_hazards").size()
 			== expected_hazard_count
 		)
+		# Shops and checkpoints are safe zones: nothing dangerous inside.
+		for zone_hazard in get_tree().get_nodes_in_group("spike_hazards"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_hazard as Node2D).global_position.x
+				)
+			)
+		for zone_obstacle in get_tree().get_nodes_in_group("route_obstacles"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_obstacle as Node2D).global_position.x
+				)
+			)
+		for zone_enemy in get_tree().get_nodes_in_group("enemies"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_enemy as Node2D).global_position.x
+				)
+			)
+		for zone_block in get_tree().get_nodes_in_group("terrain_blocks"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(zone_block as Node2D).global_position.x
+				)
+			)
+		for piece_node in get_tree().get_nodes_in_group("authored_set_piece"):
+			assert(
+				not gameplay_scene.is_inside_safe_zone(
+					(piece_node as Node2D).global_position.x
+				)
+			)
+		if not gameplay_scene.level_data.has_shop:
+			var zone_center: float = gameplay_scene.level_data.checkpoint_x
+			assert(gameplay_scene.is_inside_safe_zone(zone_center))
+			assert(gameplay_scene.is_inside_safe_zone(zone_center + 300.0))
+			assert(not gameplay_scene.is_inside_safe_zone(zone_center + 400.0))
+			assert(gameplay_scene.safe_zone_blocks_enemy(zone_center + 390.0))
+			assert(not gameplay_scene.safe_zone_blocks_enemy(zone_center + 420.0))
 		var expected_set_piece_count := 0
 		for piece in gameplay_scene.level_data.set_pieces:
 			expected_set_piece_count += piece.get("platforms", []).size()
@@ -537,6 +610,93 @@ func _start() -> void:
 				dragon_lady._dead = false
 				dragon_lady.attack_state = 0
 				dragon_lady._update_boss_visual(0.0)
+			# Arena walls replace the old locked camera.
+			var walls := get_tree().get_nodes_in_group("boss_arena_walls")
+			assert(walls.size() == 2)
+			var arena_half: float = gameplay_scene.boss_arena_half_width
+			var wall_xs: Array[float] = []
+			for wall in walls:
+				wall_xs.append((wall as Node2D).global_position.x)
+				assert((wall as StaticBody2D).collision_layer == 4)
+				var wall_shape := (
+					(wall as StaticBody2D).get_node("CollisionShape2D")
+					as CollisionShape2D
+				)
+				assert((wall_shape.shape as RectangleShape2D).size.y >= 2000.0)
+			wall_xs.sort()
+			assert(is_equal_approx(wall_xs[0], 16200.0 - arena_half))
+			assert(is_equal_approx(wall_xs[1], 16200.0 + arena_half))
+			assert(arena_half > 1280.0 * 0.5 / 1.15)
+			# She waits for the cutscene before attacking.
+			assert(not bool(dragon_lady.boss_fight_active))
+			# Ten-hit rule: every hit removes exactly one point.
+			var boss_hp_before: int = dragon_lady.hp
+			dragon_lady.vulnerable = true
+			dragon_lady.take_hit(2)
+			assert(dragon_lady.hp == boss_hp_before - 1)
+			dragon_lady.vulnerable = true
+			dragon_lady.boss_tired = true
+			dragon_lady.take_hit(2)
+			assert(dragon_lady.hp == boss_hp_before - 2)
+			# Warnings are built from the same numbers as the hit tests.
+			dragon_lady._show_boss_club_warning()
+			assert(dragon_lady.boss_club_warning.visible)
+			var club_bounds := _polygon_bounds(
+				(dragon_lady.boss_club_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			assert(is_equal_approx(club_bounds.size.x, dragon_lady.BOSS_CLUB_RADIUS * 2.0))
+			assert(is_equal_approx(club_bounds.size.y, dragon_lady.BOSS_CLUB_RADIUS * 2.0))
+			dragon_lady._start_boss_sweep()
+			assert(dragon_lady.boss_sweep_warning.visible)
+			var lane_bounds := _polygon_bounds(
+				(dragon_lady.boss_sweep_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			assert(is_equal_approx(lane_bounds.size.x, arena_half * 2.0))
+			assert(
+				is_equal_approx(
+					lane_bounds.size.y, dragon_lady.BOSS_SWEEP_HIT_HALF_HEIGHT * 2.0
+				)
+			)
+			dragon_lady._start_boss_charge_warning()
+			assert(dragon_lady.boss_charge_warning.visible)
+			var charge_bounds := _polygon_bounds(
+				(dragon_lady.boss_charge_warning.get_node("Hitbox") as Polygon2D).polygon
+			)
+			assert(charge_bounds.size.x >= dragon_lady.boss_charge_distance)
+			assert(
+				is_equal_approx(
+					charge_bounds.size.y, dragon_lady.BOSS_CHARGE_RADIUS * 2.0
+				)
+			)
+			dragon_lady._hide_boss_warnings()
+			assert(not dragon_lady.boss_sweep_warning.visible)
+			# Arena gate: teleport, walls, skippable cutscene, no replay.
+			GameState.story_flags.erase("dragon_lady_intro_seen")
+			GameState.paused = false
+			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_IDLE)
+			gameplay_scene.player.global_position.x = (
+				gameplay_scene.boss_arena_trigger_x + 1.0
+			)
+			gameplay_scene._update_boss_arena()
+			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_CUTSCENE)
+			assert(
+				is_equal_approx(
+					gameplay_scene.player.global_position.x,
+					16200.0 + gameplay_scene.BOSS_ARENA_ENTRY_OFFSET
+				)
+			)
+			assert(GameState.paused)
+			assert(gameplay_scene.story_card.visible)
+			assert(gameplay_scene.story_card_skip.visible)
+			assert(is_equal_approx(gameplay_scene.player_camera.limit_left, wall_xs[0]))
+			assert(is_equal_approx(gameplay_scene.player_camera.limit_right, wall_xs[1]))
+			gameplay_scene._skip_boss_cutscene()
+			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_FIGHT)
+			assert(GameState.has_story_flag(&"dragon_lady_intro_seen"))
+			assert(not gameplay_scene.story_card.visible)
+			assert(not GameState.paused)
+			assert(bool(dragon_lady.boss_fight_active))
+			GameState.story_flags.erase("dragon_lady_intro_seen")
 		gameplay_scene.free()
 		await get_tree().process_frame
 		if level_order == 1:
@@ -602,7 +762,9 @@ func _start() -> void:
 	get_tree().root.add_child(results_scene)
 	await get_tree().process_frame
 	assert(results_scene.get_node("Panel/Reunion").visible)
-	assert(results_scene.get_node("Panel/Reunion/Mommy").texture is AtlasTexture)
+	assert(results_scene.get_node("Panel/Reunion/Mommy") is ColorRect)
+	assert(results_scene.get_node("Panel/Reunion/Baby") is ColorRect)
+	assert(results_scene.get_node("Panel/Reunion/Daddy") is ColorRect)
 	results_scene.free()
 
 	GameState.paused = true
@@ -679,7 +841,7 @@ func _assert_responsive_layout(gameplay_scene: Node2D) -> void:
 		"HUD/TutorialPanel",
 		"HUD/PausePanel",
 		"HUD/GameOver",
-		"Rescue",
+		"HUD/Rescue",
 	]:
 		var panel := gameplay_scene.get_node(path) as Control
 		assert(is_equal_approx(panel.anchor_left, 0.5))

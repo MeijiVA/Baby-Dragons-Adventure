@@ -6,6 +6,7 @@ const DRAGON_LADY_SHEET: Texture2D = preload(
 const SPIDER_WALK_SHEET := preload("res://assets/characters/spider_variations_walk.png")
 const LARGE_SPIDER_LUNGE_SHEET := preload("res://assets/characters/spider_lunge_large.png")
 const WEB_SHOT := preload("res://web_shot.tscn")
+const FLAT := preload("res://flat_visuals.gd")
 const ENEMY_ARCHETYPES: Array[Resource] = [
 	preload("res://archetypes/charger.tres"),
 	preload("res://archetypes/ambusher.tres"),
@@ -49,15 +50,38 @@ const AMBUSH_DAMAGE_RADIUS := 68.0
 const CONTACT_DAMAGE_RADIUS := 68.0
 const ARMOR_REACTIVATION_COOLDOWN := 3.0
 const ATTACK_WARNING_HALF_CIRCLE_STEPS := 12
-const BOSS_ARENA_HALF_WIDTH := 520.0
-const BOSS_SWEEP_SPEED := 560.0
-const BOSS_SWEEP_HIT_WIDTH := 84.0
-const BOSS_SWEEP_TELEGRAPH_PHASE2 := 2.4
-const BOSS_SWEEP_TELEGRAPH_PHASE3 := 2.2
-const BOSS_CHARGE_TELEGRAPH_TIME := 0.9
+# Dragon Lady steps. Every attack is chosen, moved into position, telegraphed
+# with a warning built from the same numbers as its hit test, struck, then
+# recovered from. Warning shapes are never tuned separately from hit boxes.
+const BOSS_STEP_IDLE := 0
+const BOSS_STEP_TELEGRAPH := 1
+const BOSS_STEP_STRIKE := 2
+const BOSS_STEP_RECOVER := 3
+const BOSS_STEP_REPOSITION := 4
+const BOSS_STEP_SETTLE := 5
+const BOSS_ATTACK_CLUB := 0
+const BOSS_ATTACK_SWEEP := 1
+const BOSS_ATTACK_CHARGE := 2
+const BOSS_CLUB_RADIUS := 230.0
+const BOSS_CLUB_TELEGRAPH := 0.95
+const BOSS_CLUB_STRIKE := 0.30
+const BOSS_SWEEP_SPEED := 700.0
+const BOSS_SWEEP_SPEED_PHASE3 := 760.0
+const BOSS_SWEEP_HIT_HALF_WIDTH := 84.0
+const BOSS_SWEEP_HIT_HALF_HEIGHT := 90.0
+const BOSS_SWEEP_TELEGRAPH_PHASE2 := 1.80
+const BOSS_SWEEP_TELEGRAPH_PHASE3 := 1.40
+const BOSS_CHARGE_TELEGRAPH_TIME := 0.80
+const BOSS_CHARGE_TELEGRAPH_PHASE3 := 0.70
 const BOSS_CHARGE_SPEED := 720.0
-const BOSS_CHARGE_ACTIVE_TIME := 0.55
-const BOSS_TIRED_TIME := 1.8
+const BOSS_CHARGE_SPEED_PHASE3 := 820.0
+const BOSS_CHARGE_DISTANCE := 900.0
+const BOSS_CHARGE_RADIUS := 68.0
+const BOSS_TIRED_TIME := 1.80
+const BOSS_SETTLE_TIME := 0.35
+const BOSS_REPOSITION_SPEED := 120.0
+const BOSS_REPOSITION_TIMEOUT := 1.2
+const BOSS_ARENA_HALF_WIDTH_DEFAULT := 700.0
 const WALK_FRAME_COUNT := 6
 const BOSS_ANIMATION_FRAME_SIZE := Vector2(256.0, 320.0)
 const BOSS_DEFEAT_ANIMATION_TIME := 0.9
@@ -76,6 +100,16 @@ var boss_home_x := 0.0
 var boss_attack_direction := 1.0
 var boss_arena_ground_y := 0.0
 var boss_sweep_warning: Node2D
+var boss_club_warning: Node2D
+var boss_charge_warning: Node2D
+var boss_fight_active := true
+var boss_attack_kind := BOSS_ATTACK_CLUB
+var boss_plan_index := 0
+var boss_move_target := 0.0
+var boss_move_direction := 1.0
+var boss_charge_distance := BOSS_CHARGE_DISTANCE
+var boss_charge_travelled := 0.0
+var boss_arena_half_width := BOSS_ARENA_HALF_WIDTH_DEFAULT
 var boss_sweep_x := 0.0
 var boss_sweep_y := 0.0
 var boss_sweep_direction := 1.0
@@ -123,6 +157,7 @@ var _flyer_base_y := 0.0
 var _player: CharacterBody2D
 var _blockout_body_visual: Polygon2D
 var _blockout_contact_visual: Polygon2D
+var _blockout_body_size := Vector2.ZERO
 var _foot_probe: RayCast2D
 var wall_climb_time := 0.0
 var special_cooldown := 1.40
@@ -160,7 +195,7 @@ func _ready() -> void:
 		var current_scene := get_tree().current_scene
 		if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
 			boss_arena_ground_y = current_scene.route_surface_y(global_position.x)
-		_create_boss_sweep_warning()
+		_create_boss_attack_warnings()
 		$Name.text = "Dragon Lady"
 		$Sprite2D.texture = DRAGON_LADY_SHEET
 		$Sprite2D.region_enabled = true
@@ -191,8 +226,9 @@ func _ready() -> void:
 		_build_spider_animation_frames()
 		_sprite_rest_position = $Sprite2D.position
 		_sprite_rest_rotation = $Sprite2D.rotation
-	if blockout_test_mode:
-		_setup_blockout_visuals()
+	# Flat shapes are the only enemy rendering; the artwork is never shown.
+	blockout_test_mode = true
+	_setup_blockout_visuals()
 	if not boss:
 		_set_spider_animation("walk", 0)
 		_build_health_pips()
@@ -242,13 +278,15 @@ func _update_flyer_ai(delta: float) -> void:
 		velocity = Vector2.ZERO
 		return
 	var offset := _player.global_position - global_position
-	var pursuing := offset.length() <= aggro_range
+	var pursuing := offset.length() <= aggro_range and not _player_in_safe_zone()
 	if pursuing and absf(offset.x) > 1.0:
 		direction = signf(offset.x)
 	elif not pursuing and absf(global_position.x - home_x) >= patrol_range:
 		direction = signf(home_x - global_position.x)
 	var horizontal_target := chase_speed if pursuing else speed
 	velocity.x = move_toward(velocity.x, direction * horizontal_target, chase_speed * 2.5 * delta)
+	if not _enemy_may_enter(global_position.x + velocity.x * 0.4):
+		velocity.x = 0.0
 	var altitude_target := _player.global_position.y - 130.0 if pursuing else _flyer_base_y
 	var vertical_error := clampf(altitude_target - global_position.y, -180.0, 180.0)
 	velocity.y = move_toward(velocity.y, vertical_error * 0.75, 420.0 * delta)
@@ -350,8 +388,12 @@ func _update_spider_ai(delta: float) -> void:
 	if large_attack_state != LargeAttackState.NONE:
 		_update_large_spider_lunge(delta)
 		return
+	if _escape_safe_zone():
+		return
+	var player_safe := _player_in_safe_zone()
 	var player_in_proximity := (
 		is_instance_valid(_player)
+		and not player_safe
 		and absf(dx) <= aggro_range
 		and absf(dy) <= 150.0
 	)
@@ -394,6 +436,8 @@ func _update_spider_ai(delta: float) -> void:
 			return
 	if spider_state == SpiderState.CHASE:
 		velocity.x = direction * chase_speed
+		if not _enemy_may_enter(global_position.x + velocity.x * 0.4):
+			velocity.x = 0.0
 		_foot_probe.position.x = direction * 48.0
 		_foot_probe.force_raycast_update()
 		var edge_ahead := is_on_floor() and not _foot_probe.is_colliding()
@@ -417,6 +461,8 @@ func _update_spider_ai(delta: float) -> void:
 		if is_on_floor() and (is_on_wall() or not _foot_probe.is_colliding()):
 			direction *= -1.0
 		velocity.x = direction * speed
+		if not _enemy_may_enter(global_position.x + velocity.x * 0.4):
+			velocity.x = 0.0
 	var facing_direction := direction
 	if is_instance_valid(_player) and absf(dx) > 1.0:
 		facing_direction = signf(dx)
@@ -684,7 +730,8 @@ func _update_ambush(delta: float) -> void:
 
 
 func _set_ambush_visible(visible: bool) -> void:
-	$Sprite2D.visible = visible and not blockout_test_mode
+	# The artwork is never shown; the flat body carries the visibility instead.
+	$Sprite2D.visible = false
 	if is_instance_valid(_blockout_body_visual):
 		_blockout_body_visual.visible = visible
 	if is_instance_valid(_blockout_contact_visual):
@@ -699,6 +746,12 @@ func _remove_attack_warnings() -> void:
 		ambush_warning.queue_free()
 	if is_instance_valid(charger_warning):
 		charger_warning.queue_free()
+	if is_instance_valid(boss_club_warning):
+		boss_club_warning.queue_free()
+	if is_instance_valid(boss_sweep_warning):
+		boss_sweep_warning.queue_free()
+	if is_instance_valid(boss_charge_warning):
+		boss_charge_warning.queue_free()
 
 func _finish_ambush() -> void:
 	ambush_state = AmbushState.NONE
@@ -956,25 +1009,32 @@ func has_active_armor() -> bool:
 
 func _setup_blockout_visuals() -> void:
 	$Sprite2D.visible = false
-	var body_collision := $CollisionShape2D as CollisionShape2D
-	var body_bounds := body_collision.shape.get_rect()
-	var body_min := body_bounds.position * body_collision.scale
-	var body_size := body_bounds.size * body_collision.scale.abs()
+	var body_origin := Vector2.ZERO
+	var body_size := Vector2.ZERO
+	if boss:
+		# The boss silhouette covers the whole artwork pose, which is much
+		# larger than her 96-unit body collision circle.
+		body_size = BOSS_ANIMATION_FRAME_SIZE * $Sprite2D.scale.abs()
+		body_origin = $Sprite2D.position - body_size * 0.5
+	else:
+		var body_collision := $CollisionShape2D as CollisionShape2D
+		var body_bounds := body_collision.shape.get_rect()
+		body_origin = body_collision.position + body_bounds.position * body_collision.scale
+		body_size = body_bounds.size * body_collision.scale.abs()
+	_blockout_body_size = body_size
 	_blockout_body_visual = Polygon2D.new()
 	_blockout_body_visual.name = "BlockoutEnemyBody"
-	_blockout_body_visual.position = body_collision.position + body_min
-	_blockout_body_visual.polygon = PackedVector2Array([
-		Vector2.ZERO,
-		Vector2(body_size.x, 0.0),
-		body_size,
-		Vector2(0.0, body_size.y)
-	])
-	_blockout_body_visual.color = (
-		Color(0.58, 0.28, 0.8, 1.0)
-		if _role == SpiderRole.AMBUSHER
-		else Color(0.9, 0.36, 0.17, 1.0)
-	)
-	_blockout_body_visual.z_index = -1
+	_blockout_body_visual.position = body_origin
+	_blockout_body_visual.polygon = FLAT.rect_points(body_size)
+	_blockout_body_visual.color = _blockout_color()
+	if boss:
+		_blockout_body_visual.z_index = 1
+	else:
+		_blockout_body_visual.z_index = -1
+	var facing_mark := Polygon2D.new()
+	facing_mark.name = "BlockoutFacing"
+	facing_mark.color = FLAT.PLAYER_DETAIL
+	_blockout_body_visual.add_child(facing_mark)
 	add_child(_blockout_body_visual)
 	var contact_collision := $ContactDamage/CollisionShape2D as CollisionShape2D
 	var contact_bounds := contact_collision.shape.get_rect()
@@ -989,9 +1049,42 @@ func _setup_blockout_visuals() -> void:
 		contact_size,
 		Vector2(0.0, contact_size.y)
 	])
-	_blockout_contact_visual.color = Color(1.0, 0.1, 0.08, 0.16)
+	_blockout_contact_visual.color = Color(1.0, 0.1, 0.08, FLAT.CONTACT_ALPHA)
 	_blockout_contact_visual.z_index = -2
 	add_child(_blockout_contact_visual)
+	_sync_blockout_visuals()
+
+
+func _blockout_color() -> Color:
+	if boss:
+		return FLAT.BOSS
+	match _role:
+		SpiderRole.AMBUSHER:
+			return FLAT.ENEMY_AMBUSHER
+		SpiderRole.ARMORED:
+			return FLAT.ENEMY_ARMORED
+		SpiderRole.FLYER:
+			return FLAT.ENEMY_FLYER
+		_:
+			return FLAT.ENEMY
+
+
+## Mirrors the sprite's tint and facing onto the flat body so windups, hurt
+## flashes, boss phase telegraphs and attack poses stay readable.
+func _sync_blockout_visuals() -> void:
+	if not is_instance_valid(_blockout_body_visual):
+		return
+	_blockout_body_visual.modulate = $Sprite2D.modulate
+	var facing_mark := _blockout_body_visual.get_node_or_null("BlockoutFacing") as Polygon2D
+	if not is_instance_valid(facing_mark):
+		return
+	var bar_size := Vector2(10.0, _blockout_body_size.y * 0.45)
+	var inset := 8.0
+	var bar_x := inset if $Sprite2D.flip_h else (_blockout_body_size.x - bar_size.x - inset)
+	facing_mark.polygon = FLAT.rect_points(
+		bar_size,
+		Vector2(bar_x, (_blockout_body_size.y - bar_size.y) * 0.5)
+	)
 
 
 func _build_health_pips() -> void:
@@ -1030,25 +1123,48 @@ func _process(delta: float) -> void:
 		hit_flash_time = maxf(0.0, hit_flash_time - delta)
 		if hit_flash_time == 0.0:
 			$Sprite2D.modulate = Color.WHITE
+	_sync_blockout_visuals()
 	if boss:
 		_update_boss_attack(delta)
 		_update_boss_visual(delta)
 
-func _create_boss_sweep_warning() -> void:
-	boss_sweep_warning = Node2D.new()
-	boss_sweep_warning.name = "BossSweepWarning"
-	boss_sweep_warning.visible = false
-	boss_sweep_warning.z_index = 2
-	var warning_line := Polygon2D.new()
-	warning_line.polygon = PackedVector2Array([
-		Vector2(-520.0, -10.0),
-		Vector2(520.0, -10.0),
-		Vector2(520.0, 10.0),
-		Vector2(-520.0, 10.0)
-	])
-	warning_line.color = Color(1.0, 0.08, 0.08, 0.72)
-	boss_sweep_warning.add_child(warning_line)
-	get_parent().add_child(boss_sweep_warning)
+## Dragon Lady reuses the spider warning system: translucent polygons built by
+## _set_attack_warning_hitbox from the same constants as her hit tests.
+func _create_boss_attack_warnings() -> void:
+	boss_club_warning = _create_attack_path_warning("BossClubWarning")
+	boss_charge_warning = _create_attack_path_warning("BossChargeWarning")
+	boss_sweep_warning = _create_attack_path_warning("BossSweepWarning")
+	var edge := Polygon2D.new()
+	edge.name = "HitboxEdge"
+	edge.color = Color(1.0, 0.10, 0.06, 0.88)
+	edge.polygon = FLAT.rect_points(
+		Vector2(BOSS_SWEEP_HIT_HALF_WIDTH * 2.0, BOSS_SWEEP_HIT_HALF_HEIGHT * 2.0),
+		Vector2(-BOSS_SWEEP_HIT_HALF_WIDTH, -BOSS_SWEEP_HIT_HALF_HEIGHT)
+	)
+	boss_sweep_warning.add_child(edge)
+
+
+func _hide_boss_warnings() -> void:
+	for warning in [boss_club_warning, boss_sweep_warning, boss_charge_warning]:
+		if is_instance_valid(warning):
+			warning.visible = false
+
+
+func _arena_half_width() -> float:
+	var current_scene := get_tree().current_scene
+	if is_instance_valid(current_scene):
+		var scene_half_width: Variant = current_scene.get("boss_arena_half_width")
+		if scene_half_width != null:
+			return float(scene_half_width)
+	return BOSS_ARENA_HALF_WIDTH_DEFAULT
+
+
+func _show_boss_club_warning() -> void:
+	if not is_instance_valid(boss_club_warning):
+		return
+	boss_club_warning.global_position = global_position
+	_set_attack_warning_hitbox(boss_club_warning, Vector2.ZERO, BOSS_CLUB_RADIUS)
+	boss_club_warning.visible = true
 
 func _get_player_layer() -> int:
 	if not is_instance_valid(_player):
@@ -1066,38 +1182,53 @@ func _start_boss_sweep() -> void:
 		boss_sweep_y = boss_arena_ground_y - 170.0
 	elif layer == 2:
 		boss_sweep_y = boss_arena_ground_y - 320.0
+	boss_arena_half_width = _arena_half_width()
 	boss_sweep_direction = 1.0
 	if is_instance_valid(_player) and _player.global_position.x < boss_home_x:
 		boss_sweep_direction = -1.0
-	boss_sweep_x = (
-		boss_home_x - BOSS_ARENA_HALF_WIDTH
-		if boss_sweep_direction > 0.0
-		else boss_home_x + BOSS_ARENA_HALF_WIDTH
-	)
+	boss_sweep_x = boss_home_x - boss_arena_half_width * boss_sweep_direction
 	direction = boss_sweep_direction
 	$Sprite2D.flip_h = direction < 0.0
 	boss_sweep_hit = false
-	boss_sweep_warning.global_position = Vector2(boss_sweep_x, boss_sweep_y)
+	# The lane warning is exactly the volume swept by the moving hit box.
+	var hitbox := boss_sweep_warning.get_node("Hitbox") as Polygon2D
+	hitbox.polygon = PackedVector2Array([
+		Vector2(-boss_arena_half_width, -BOSS_SWEEP_HIT_HALF_HEIGHT),
+		Vector2(boss_arena_half_width, -BOSS_SWEEP_HIT_HALF_HEIGHT),
+		Vector2(boss_arena_half_width, BOSS_SWEEP_HIT_HALF_HEIGHT),
+		Vector2(-boss_arena_half_width, BOSS_SWEEP_HIT_HALF_HEIGHT)
+	])
+	boss_sweep_warning.global_position = Vector2(boss_home_x, boss_sweep_y)
 	boss_sweep_warning.scale = Vector2.ONE
 	boss_sweep_warning.visible = true
+	_update_boss_sweep_marker()
 
-func _update_sweep_warning(_delta: float) -> void:
+
+func _boss_sweep_speed() -> float:
+	return BOSS_SWEEP_SPEED if boss_phase < 3 else BOSS_SWEEP_SPEED_PHASE3
+
+
+func _boss_sweep_duration() -> float:
+	return maxf(boss_arena_half_width * 2.0 / _boss_sweep_speed(), 0.1)
+
+
+## The bright bar inside the lane is the real 168 x 180 hit box.
+func _update_boss_sweep_marker() -> void:
 	if not is_instance_valid(boss_sweep_warning):
 		return
-	var pulse := 1.0 + absf(sin(Time.get_ticks_msec() * 0.012)) * 0.10
-	boss_sweep_warning.scale = Vector2(pulse, pulse)
-	boss_sweep_warning.global_position.y = boss_sweep_y
+	var edge := boss_sweep_warning.get_node_or_null("HitboxEdge") as Node2D
+	if is_instance_valid(edge):
+		edge.position.x = boss_sweep_x - boss_home_x
+
 
 func _update_boss_sweep(delta: float) -> void:
-	if not is_instance_valid(boss_sweep_warning):
-		return
-	boss_sweep_x += boss_sweep_direction * BOSS_SWEEP_SPEED * delta
-	boss_sweep_warning.global_position = Vector2(boss_sweep_x, boss_sweep_y)
+	boss_sweep_x += boss_sweep_direction * _boss_sweep_speed() * delta
+	_update_boss_sweep_marker()
 	if (
 		not boss_sweep_hit
 		and is_instance_valid(_player)
-		and absf(_player.global_position.x - boss_sweep_x) < BOSS_SWEEP_HIT_WIDTH
-		and absf(_player.global_position.y - boss_sweep_y) < 90.0
+		and absf(_player.global_position.x - boss_sweep_x) < BOSS_SWEEP_HIT_HALF_WIDTH
+		and absf(_player.global_position.y - boss_sweep_y) < BOSS_SWEEP_HIT_HALF_HEIGHT
 	):
 		_player.hurt(global_position)
 		boss_sweep_hit = true
@@ -1109,6 +1240,8 @@ func _spawn_phase3_spiders() -> void:
 	var current_scene := get_tree().current_scene
 	if not is_instance_valid(current_scene) or not current_scene.has_method("spawn_enemy"):
 		return
+	_flash_summon_warning(Vector2(boss_home_x - 180.0, boss_arena_ground_y - 312.0))
+	_flash_summon_warning(Vector2(boss_home_x + 180.0, boss_arena_ground_y - 312.0))
 	current_scene.spawn_enemy(
 		Vector2(boss_home_x - 180.0, boss_arena_ground_y - 360.0),
 		7,
@@ -1126,129 +1259,250 @@ func _spawn_phase3_spiders() -> void:
 		false
 	)
 
+
+## A short-lived ring marks where a summoned spider will land.
+func _flash_summon_warning(at: Vector2) -> void:
+	var warning := _create_attack_path_warning("BossSummonWarning")
+	warning.global_position = at
+	_set_attack_warning_hitbox(warning, Vector2.ZERO, BOSS_CHARGE_RADIUS)
+	warning.visible = true
+	var timer := get_tree().create_timer(0.6)
+	timer.timeout.connect(warning.queue_free)
+
 func _update_boss_attack(delta: float) -> void:
-	if _dead:
+	if _dead or not boss_fight_active:
 		return
 	attack_clock -= delta
-	if attack_clock > 0.0:
-		if attack_state == 1 and boss_phase >= 2:
-			_update_sweep_warning(delta)
-		elif attack_state == 2 and boss_phase >= 2:
-			_update_boss_sweep(delta)
-		return
-	attack_state += 1
-	var max_state := 4 if boss_phase == 1 else 6
-	if attack_state > max_state:
-		attack_state = 0
-		attack_clock = 0.35
-		vulnerable = false
-		boss_tired = false
-		$Name.text = "Dragon Lady"
-		$Sprite2D.modulate = Color.WHITE
-		return
 	match attack_state:
-		1:
-			AudioManager.play_sfx("boss_windup")
-			attack_clock = (
-				0.70
-				if boss_phase == 1
-				else (
-					BOSS_SWEEP_TELEGRAPH_PHASE2
-					if boss_phase == 2
-					else BOSS_SWEEP_TELEGRAPH_PHASE3
-				)
-			)
-			vulnerable = false
-			boss_tired = false
-			if boss_phase >= 2:
-				_start_boss_sweep()
-				$Name.text = "Dragon Lady: Sweep!"
-				$Sprite2D.modulate = Color(1.0, 0.28, 0.28)
-			else:
-				if is_instance_valid(_player):
-					boss_attack_direction = signf(_player.global_position.x - global_position.x)
-					if boss_attack_direction == 0.0:
-						boss_attack_direction = direction
-				$Name.text = "Dragon Lady: Club!"
-				$Sprite2D.modulate = Color(1.0, 0.72, 0.72)
-		2:
-			AudioManager.play_sfx("boss_swing")
-			attack_clock = 0.55 if boss_phase == 1 else (0.65 if boss_phase == 2 else 0.55)
-			vulnerable = false
-			boss_tired = false
-			if boss_phase >= 2:
-				$Name.text = "Dragon Lady: Sweeping!"
-				$Sprite2D.modulate = Color(1.0, 0.18, 0.18)
-				if boss_phase == 3:
-					_spawn_phase3_spiders()
-			else:
-				if is_instance_valid(_player) and _player.global_position.distance_to(global_position) < 230.0:
-					_player.hurt(global_position)
-				$Name.text = "Dragon Lady: Strike!"
-				$Sprite2D.modulate = Color(1.0, 0.48, 0.48)
-		3:
-			if boss_phase == 1:
-				attack_clock = BOSS_TIRED_TIME
-				vulnerable = true
-				boss_tired = true
-				boss_sweep_warning.visible = false
-				$Name.text = "Dragon Lady: Tired!"
-				$Sprite2D.modulate = Color(0.62, 1.0, 0.62)
-			else:
-				attack_clock = BOSS_CHARGE_TELEGRAPH_TIME
-				vulnerable = false
-				boss_tired = false
-				if is_instance_valid(_player):
-					boss_charge_direction = signf(
-						_player.global_position.x - global_position.x
-					)
-					if boss_charge_direction == 0.0:
-						boss_charge_direction = direction
-				direction = boss_charge_direction
-				$Name.text = "Dragon Lady: Charge!"
-				$Sprite2D.modulate = Color(1.0, 0.42, 0.42)
-		4:
-			if boss_phase == 1:
-				attack_clock = 0.35
-				vulnerable = false
-				boss_tired = false
-				$Name.text = "Dragon Lady"
-				$Sprite2D.modulate = Color.WHITE
-			else:
-				attack_clock = BOSS_CHARGE_ACTIVE_TIME
-				vulnerable = false
-				boss_tired = false
-				$Name.text = "Dragon Lady: Charging!"
-				$Sprite2D.modulate = Color(1.0, 0.24, 0.24)
-		5:
-			attack_clock = BOSS_TIRED_TIME
-			vulnerable = true
-			boss_tired = true
-			boss_sweep_warning.visible = false
-			$Name.text = "Dragon Lady: Tired!"
-			$Sprite2D.modulate = Color(0.62, 1.0, 0.62)
-		6:
-			attack_clock = 0.35
-			vulnerable = false
-			boss_tired = false
-			$Name.text = "Dragon Lady"
-			$Sprite2D.modulate = Color.WHITE
+		BOSS_STEP_IDLE:
+			if attack_clock <= 0.0:
+				_begin_boss_reposition()
+		BOSS_STEP_REPOSITION:
+			if attack_clock <= 0.0 or _boss_reached_anchor():
+				_begin_boss_telegraph()
+		BOSS_STEP_TELEGRAPH:
+			if attack_clock <= 0.0:
+				_begin_boss_strike()
+		BOSS_STEP_STRIKE:
+			_update_boss_strike(delta)
+			if attack_clock <= 0.0 or _boss_strike_finished():
+				_begin_boss_recover()
+		BOSS_STEP_RECOVER:
+			if attack_clock <= 0.0:
+				_begin_boss_settle()
+		BOSS_STEP_SETTLE:
+			if attack_clock <= 0.0:
+				_advance_boss_plan()
 
-func _update_boss_movement(delta: float) -> void:
+
+## Chooses the next attack and the spot it is thrown from.
+func _begin_boss_reposition() -> void:
+	var plan := _boss_attack_plan()
+	boss_attack_kind = int(plan[boss_plan_index % plan.size()])
+	boss_move_target = _boss_attack_anchor(boss_attack_kind)
+	attack_state = BOSS_STEP_REPOSITION
+	attack_clock = BOSS_REPOSITION_TIMEOUT
+	vulnerable = false
+	boss_tired = false
+	$Sprite2D.modulate = Color.WHITE
+	$Name.text = "Dragon Lady"
+	var offset := boss_move_target - global_position.x
+	if absf(offset) > 1.0:
+		boss_move_direction = signf(offset)
+	direction = boss_move_direction
+	$Sprite2D.flip_h = direction < 0.0
+
+
+func _boss_attack_plan() -> Array:
+	if boss_phase == 1:
+		return [BOSS_ATTACK_CLUB]
+	return [BOSS_ATTACK_SWEEP, BOSS_ATTACK_CHARGE]
+
+
+func _boss_attack_anchor(kind: int) -> float:
+	boss_arena_half_width = _arena_half_width()
+	var min_x := boss_home_x - boss_arena_half_width + 80.0
+	var max_x := boss_home_x + boss_arena_half_width - 80.0
+	var target := boss_home_x
+	match kind:
+		BOSS_ATTACK_CLUB:
+			if is_instance_valid(_player):
+				var side := signf(_player.global_position.x - global_position.x)
+				if side == 0.0:
+					side = 1.0
+				target = _player.global_position.x - side * BOSS_CLUB_RADIUS * 0.8
+		BOSS_ATTACK_CHARGE:
+			if is_instance_valid(_player):
+				target = (
+					min_x + 40.0
+					if _player.global_position.x > boss_home_x
+					else max_x - 40.0
+				)
+		_:
+			target = boss_home_x
+	return clampf(target, min_x, max_x)
+
+
+func _boss_reached_anchor() -> bool:
+	return absf(global_position.x - boss_move_target) <= 16.0
+
+
+func _begin_boss_telegraph() -> void:
+	attack_state = BOSS_STEP_TELEGRAPH
+	velocity.x = 0.0
+	AudioManager.play_sfx("boss_windup")
+	match boss_attack_kind:
+		BOSS_ATTACK_CLUB:
+			attack_clock = BOSS_CLUB_TELEGRAPH
+			$Name.text = "Dragon Lady: Club!"
+			$Sprite2D.modulate = Color(1.0, 0.72, 0.72)
+			_show_boss_club_warning()
+		BOSS_ATTACK_SWEEP:
+			attack_clock = (
+				BOSS_SWEEP_TELEGRAPH_PHASE2
+				if boss_phase == 2
+				else BOSS_SWEEP_TELEGRAPH_PHASE3
+			)
+			$Name.text = "Dragon Lady: Sweep!"
+			$Sprite2D.modulate = Color(1.0, 0.28, 0.28)
+			_start_boss_sweep()
+		BOSS_ATTACK_CHARGE:
+			attack_clock = (
+				BOSS_CHARGE_TELEGRAPH_TIME
+				if boss_phase == 2
+				else BOSS_CHARGE_TELEGRAPH_PHASE3
+			)
+			$Name.text = "Dragon Lady: Charge!"
+			$Sprite2D.modulate = Color(1.0, 0.42, 0.42)
+			_start_boss_charge_warning()
+
+
+func _begin_boss_strike() -> void:
+	attack_state = BOSS_STEP_STRIKE
+	AudioManager.play_sfx("boss_swing")
+	match boss_attack_kind:
+		BOSS_ATTACK_CLUB:
+			attack_clock = BOSS_CLUB_STRIKE
+			if is_instance_valid(boss_club_warning):
+				boss_club_warning.visible = false
+			$Name.text = "Dragon Lady: Strike!"
+			$Sprite2D.modulate = Color(1.0, 0.48, 0.48)
+			if (
+				is_instance_valid(_player)
+				and _player.global_position.distance_to(global_position) < BOSS_CLUB_RADIUS
+			):
+				_player.hurt(global_position)
+		BOSS_ATTACK_SWEEP:
+			attack_clock = _boss_sweep_duration()
+			boss_sweep_hit = false
+			$Name.text = "Dragon Lady: Sweeping!"
+			$Sprite2D.modulate = Color(1.0, 0.18, 0.18)
+			if boss_phase == 3:
+				_spawn_phase3_spiders()
+		BOSS_ATTACK_CHARGE:
+			boss_charge_travelled = 0.0
+			attack_clock = maxf(boss_charge_distance / _boss_charge_speed(), 0.1)
+			if is_instance_valid(boss_charge_warning):
+				boss_charge_warning.visible = false
+			direction = boss_charge_direction
+			$Name.text = "Dragon Lady: Charging!"
+			$Sprite2D.modulate = Color(1.0, 0.24, 0.24)
+
+
+## The charge warns along the exact lane it will travel, so the direction and
+## distance are locked here and reused by the strike.
+func _start_boss_charge_warning() -> void:
+	boss_arena_half_width = _arena_half_width()
+	boss_charge_direction = 1.0
+	if is_instance_valid(_player):
+		var side := signf(_player.global_position.x - global_position.x)
+		if side != 0.0:
+			boss_charge_direction = side
+	direction = boss_charge_direction
+	$Sprite2D.flip_h = direction < 0.0
+	var limit_x := (
+		boss_home_x + boss_arena_half_width - 60.0
+		if boss_charge_direction > 0.0
+		else boss_home_x - boss_arena_half_width + 60.0
+	)
+	boss_charge_distance = clampf(
+		absf(limit_x - global_position.x),
+		60.0,
+		BOSS_CHARGE_DISTANCE
+	)
+	if not is_instance_valid(boss_charge_warning):
+		return
+	boss_charge_warning.global_position = global_position
+	_set_attack_warning_hitbox(
+		boss_charge_warning,
+		Vector2(boss_charge_direction * boss_charge_distance, 0.0),
+		BOSS_CHARGE_RADIUS
+	)
+	boss_charge_warning.visible = true
+
+
+func _boss_charge_speed() -> float:
+	return BOSS_CHARGE_SPEED if boss_phase < 3 else BOSS_CHARGE_SPEED_PHASE3
+
+
+func _update_boss_strike(delta: float) -> void:
+	match boss_attack_kind:
+		BOSS_ATTACK_SWEEP:
+			_update_boss_sweep(delta)
+		BOSS_ATTACK_CHARGE:
+			boss_charge_travelled += absf(velocity.x) * delta
+
+
+func _boss_strike_finished() -> bool:
+	return (
+		boss_attack_kind == BOSS_ATTACK_CHARGE
+		and (boss_charge_travelled >= boss_charge_distance or is_on_wall())
+	)
+
+
+func _begin_boss_recover() -> void:
+	attack_state = BOSS_STEP_RECOVER
+	attack_clock = BOSS_TIRED_TIME
+	vulnerable = true
+	boss_tired = true
+	velocity.x = 0.0
+	_hide_boss_warnings()
+	$Name.text = "Dragon Lady: Tired!"
+	$Sprite2D.modulate = Color(0.62, 1.0, 0.62)
+
+
+func _begin_boss_settle() -> void:
+	attack_state = BOSS_STEP_SETTLE
+	attack_clock = BOSS_SETTLE_TIME
+	vulnerable = false
+	boss_tired = false
+	$Sprite2D.modulate = Color.WHITE
+	$Name.text = "Dragon Lady"
+
+
+func _advance_boss_plan() -> void:
+	attack_state = BOSS_STEP_IDLE
+	attack_clock = 0.0
+	boss_plan_index += 1
+
+
+func _update_boss_movement(_delta: float) -> void:
 	if not boss:
 		return
-	if attack_state in [1, 2] and boss_phase >= 2:
-		direction = boss_sweep_direction
-	elif attack_state in [3, 4] and boss_phase >= 2:
-		direction = boss_charge_direction
-	elif is_instance_valid(_player):
-		var player_direction := signf(
-			_player.global_position.x - global_position.x
-		)
-		if player_direction != 0.0:
-			direction = player_direction
 	match attack_state:
-		0:
+		BOSS_STEP_REPOSITION:
+			velocity.x = (
+				0.0
+				if _boss_reached_anchor()
+				else boss_move_direction * BOSS_REPOSITION_SPEED
+			)
+		BOSS_STEP_STRIKE:
+			velocity.x = (
+				boss_charge_direction * _boss_charge_speed()
+				if boss_attack_kind == BOSS_ATTACK_CHARGE
+				else 0.0
+			)
+		BOSS_STEP_IDLE:
 			if boss_phase == 1:
 				velocity.x = 0.0
 			else:
@@ -1256,24 +1510,15 @@ func _update_boss_movement(delta: float) -> void:
 				if absf(global_position.x - boss_home_x) > 260.0:
 					direction *= -1.0
 				velocity.x = direction * move_speed
-		1:
-			velocity.x = 0.0
-		2:
-			velocity.x = 0.0
-		3:
-			velocity.x = 0.0
-		4:
-			velocity.x = (
-				boss_charge_direction * BOSS_CHARGE_SPEED
-				if boss_phase >= 2
-				else 0.0
-			)
-		5:
-			velocity.x = 0.0
-		6:
-			velocity.x = 0.0
 		_:
 			velocity.x = 0.0
+	if attack_state != BOSS_STEP_REPOSITION and attack_state != BOSS_STEP_STRIKE:
+		if is_instance_valid(_player):
+			var player_direction := signf(
+				_player.global_position.x - global_position.x
+			)
+			if player_direction != 0.0:
+				direction = player_direction
 	$Sprite2D.flip_h = direction < 0.0
 
 
@@ -1285,9 +1530,9 @@ func _update_boss_visual(delta: float) -> void:
 		next_state = &"defeat"
 	elif hit_flash_time > 0.0 or boss_tired:
 		next_state = &"hurt"
-	elif attack_state == 1 or (boss_phase >= 2 and attack_state == 3):
+	elif attack_state == BOSS_STEP_TELEGRAPH:
 		next_state = &"telegraph"
-	elif attack_state == 2 or (boss_phase >= 2 and attack_state == 4):
+	elif attack_state == BOSS_STEP_STRIKE:
 		next_state = &"strike"
 	elif absf(velocity.x) > 10.0:
 		next_state = &"walk"
@@ -1326,9 +1571,9 @@ func take_hit(damage: int = 1) -> void:
 		if damage <= 1:
 			_update_spider_name("Armor!")
 			return
-	var accepted_damage := damage
-	if boss and damage > 1 and not boss_tired:
-		accepted_damage = 1
+	# Ten-hit rule: every hit on Dragon Lady removes exactly one point whatever
+	# the weapon. Difficulty still scales her maximum health.
+	var accepted_damage := 1 if boss else damage
 	if not boss:
 		stagger_hits += 1
 		if stagger_hits >= stagger_hits_required:
@@ -1371,12 +1616,13 @@ func take_hit(damage: int = 1) -> void:
 			else (2 if hp <= phase_two_threshold else 1)
 		)
 		if boss_phase != previous_phase:
-			attack_state = 0
-			attack_clock = 0.12
+			attack_state = BOSS_STEP_IDLE
+			attack_clock = 0.45
+			boss_plan_index = 0
 			vulnerable = false
 			boss_tired = false
 			boss_spawned_phase3 = false
-			boss_sweep_warning.visible = false
+			_hide_boss_warnings()
 			$Name.text = "Dragon Lady: Phase!"
 	_update_health_pips()
 	$Sprite2D.modulate = (
@@ -1428,3 +1674,41 @@ func _on_contact_body_entered(body: Node2D) -> void:
 				)
 				if contact_knockback_direction == 0.0:
 					contact_knockback_direction = direction
+
+
+## Shops and checkpoints are safe zones: enemies neither chase a player who is
+## inside one nor step inside themselves.
+func _player_in_safe_zone() -> bool:
+	var current_scene := get_tree().current_scene
+	if not is_instance_valid(_player) or not is_instance_valid(current_scene):
+		return false
+	if not current_scene.has_method("is_inside_safe_zone"):
+		return false
+	return bool(current_scene.call("is_inside_safe_zone", _player.global_position.x))
+
+
+func _enemy_may_enter(world_x: float) -> bool:
+	var current_scene := get_tree().current_scene
+	if not is_instance_valid(current_scene):
+		return true
+	if not current_scene.has_method("safe_zone_blocks_enemy"):
+		return true
+	return not bool(current_scene.call("safe_zone_blocks_enemy", world_x))
+
+
+## Walks an enemy that somehow ended up inside a safe zone back out of it.
+func _escape_safe_zone() -> bool:
+	var current_scene := get_tree().current_scene
+	if not is_instance_valid(current_scene):
+		return false
+	if not current_scene.has_method("safe_zone_escape_direction"):
+		return false
+	var escape_direction := float(
+		current_scene.call("safe_zone_escape_direction", global_position.x)
+	)
+	if escape_direction == 0.0:
+		return false
+	direction = escape_direction
+	velocity.x = escape_direction * chase_speed
+	$Sprite2D.flip_h = direction < 0.0
+	return true

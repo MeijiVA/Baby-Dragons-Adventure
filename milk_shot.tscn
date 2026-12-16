@@ -1,7 +1,6 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://milk_shot.gd" id="1_script"]
-[ext_resource type="Texture2D" path="res://Milk_Projectile.png" id="2_texture"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_projectile"]
 radius = 24.0
@@ -14,10 +13,6 @@ script = ExtResource("1_script")
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]
 shape = SubResource("CircleShape2D_projectile")
 
-[node name="Sprite2D" type="Sprite2D" parent="."]
-position = Vector2(0, 0)
-scale = Vector2(0.64, 0.64)
-texture = ExtResource("2_texture")
-region_enabled = true
-region_rect = Rect2(36.9, 26.4, 84.8, 46.4)
-
+[node name="ProjectileVisual" type="Polygon2D" parent="."]
+polygon = PackedVector2Array(0, -24, 17, -17, 24, 0, 17, 17, 0, 24, -17, 17, -24, 0, -17, -17)
+color = Color(1, 0.95, 0.72, 1)

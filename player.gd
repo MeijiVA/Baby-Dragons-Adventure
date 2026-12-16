@@ -25,6 +25,8 @@ const CROUCHING_CAPSULE_HEIGHT := 42.0
 const STANDING_COLLISION_POSITION := Vector2(0.0, -64.0)
 const CROUCHING_COLLISION_POSITION := Vector2(0.0, -44.0)
 const SHOT := preload("res://milk_shot.tscn")
+const FLAT := preload("res://flat_visuals.gd")
+const HURT_TINT := Color(1.0, 0.35, 0.25, 1.0)
 const ANIMATION_TEXTURE: Texture2D = preload("res://assets/characters/baby_dragon_all_animations.png")
 const ANIMATION_FRAME_WIDTH := 256
 const ANIMATION_FRAME_HEIGHT := 224
@@ -311,20 +313,22 @@ func _update_charge_particle_effect(delta: float) -> void:
 		)
 
 
-func set_blockout_test_mode(enabled: bool) -> void:
+func set_blockout_test_mode(enabled: bool = true) -> void:
+	# Flat shapes are the only player rendering; the artwork is never shown.
 	blockout_test_mode = enabled
-	sprite.visible = not enabled
-	if enabled:
-		if not is_instance_valid(blockout_body_visual):
-			blockout_body_visual = Polygon2D.new()
-			blockout_body_visual.name = "BlockoutBody"
-			blockout_body_visual.color = Color(0.24, 0.78, 0.92, 1.0)
-			blockout_body_visual.z_index = 1
-			add_child(blockout_body_visual)
-		_update_blockout_body_visual()
-		blockout_body_visual.visible = true
-	elif is_instance_valid(blockout_body_visual):
-		blockout_body_visual.visible = false
+	sprite.visible = false
+	if not is_instance_valid(blockout_body_visual):
+		blockout_body_visual = Polygon2D.new()
+		blockout_body_visual.name = "BlockoutBody"
+		blockout_body_visual.color = FLAT.PLAYER
+		blockout_body_visual.z_index = 1
+		var facing_mark := Polygon2D.new()
+		facing_mark.name = "BlockoutFacing"
+		facing_mark.color = FLAT.PLAYER_DETAIL
+		blockout_body_visual.add_child(facing_mark)
+		add_child(blockout_body_visual)
+	_update_blockout_body_visual()
+	blockout_body_visual.visible = true
 
 
 func _update_blockout_body_visual() -> void:
@@ -340,6 +344,21 @@ func _update_blockout_body_visual() -> void:
 		scaled_size,
 		Vector2(0.0, scaled_size.y)
 	])
+	_update_blockout_facing(scaled_size)
+
+
+## A bright bar on the leading edge keeps facing readable on a plain rectangle.
+func _update_blockout_facing(scaled_size: Vector2) -> void:
+	var facing_mark := blockout_body_visual.get_node_or_null("BlockoutFacing") as Polygon2D
+	if not is_instance_valid(facing_mark):
+		return
+	var bar_size := Vector2(9.0, scaled_size.y * 0.5)
+	var inset := 7.0
+	var bar_x := (scaled_size.x - bar_size.x - inset) if facing > 0 else inset
+	facing_mark.polygon = FLAT.rect_points(
+		bar_size,
+		Vector2(bar_x, (scaled_size.y - bar_size.y) * 0.5)
+	)
 
 
 func _create_traversal_probes() -> void:
@@ -887,6 +906,26 @@ func _set_melee_hitbox(attack_direction: Vector2) -> void:
 	])
 
 
+## Called when the boss arena teleports Baby Dragon; drops traversal state so
+## no dash, glide or wall grab carries into the cutscene.
+func reset_for_arena_entry() -> void:
+	velocity = Vector2.ZERO
+	dash_active = false
+	dash_clock = 0.0
+	is_gliding = false
+	is_wall_grabbing = false
+	is_ledge_grabbing = false
+	_wall_grab_normal = Vector2.ZERO
+	_ledge_wall_normal = Vector2.ZERO
+	jump_buffer_time = 0.0
+	knockback_time = 0.0
+	drop_down_time = 0.0
+	charging_shot = false
+	charging_melee = false
+	if is_instance_valid(charge_particles):
+		charge_particles.visible = false
+
+
 func set_debug_flight(enabled: bool) -> void:
 	if not OS.is_debug_build():
 		debug_flight = false
@@ -1153,3 +1192,14 @@ func update_animation(delta: float) -> void:
 		sprite.position.y = 18.0
 	else:
 		sprite.position.y = 0.0
+	if is_instance_valid(blockout_body_visual):
+		# Hurt flash and invulnerability blink live on the sprite's modulate, so
+		# mirror both onto the flat body.
+		blockout_body_visual.color = FLAT.PLAYER.lerp(
+			HURT_TINT,
+			clampf(hurt_flash / 0.3, 0.0, 1.0)
+		)
+		blockout_body_visual.modulate = sprite.modulate
+		_update_blockout_facing(
+			_collision_shape.shape.get_rect().size * _collision_shape.scale.abs()
+		)

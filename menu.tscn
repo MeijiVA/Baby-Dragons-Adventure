@@ -1,8 +1,5 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=2 format=3]
 [ext_resource type="Script" path="res://menu.gd" id="1"]
-[ext_resource type="Texture2D" path="res://UI_Portrait.png" id="2"]
-[ext_resource type="Texture2D" path="res://assets/reference/Damaged White Suzuki Car Cutout.png" id="3"]
-[ext_resource type="Texture2D" path="res://assets/characters/mommy_dragon_animation_strip.svg" id="4"]
 [node name="Menu" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -27,12 +24,10 @@ offset_right = 240.0
 offset_bottom = 320.0
 alignment = 1
 theme_override_constants/separation = 24
-[node name="Portrait" type="TextureRect" parent="VBox"]
+[node name="Portrait" type="ColorRect" parent="VBox"]
 custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
-texture = ExtResource("2")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.24, 0.78, 0.92, 1)
 [node name="Title" type="Label" parent="VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 38
@@ -92,23 +87,19 @@ text = "Baby Dragon lived peacefully with Mommy Dragon and Daddy Dragon until Da
 autowrap_mode = 2
 horizontal_alignment = 0
 vertical_alignment = 1
-[node name="KidnappingVehicle" type="TextureRect" parent="Story"]
+[node name="KidnappingVehicle" type="ColorRect" parent="Story"]
 offset_left = 430.0
 offset_top = 112.0
 offset_right = 760.0
 offset_bottom = 298.0
-texture = ExtResource("3")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.55, 0.52, 0.62, 1)
 
-[node name="MommyReaction" type="TextureRect" parent="Story"]
+[node name="MommyReaction" type="ColorRect" parent="Story"]
 offset_left = 625.0
 offset_top = 155.0
 offset_right = 760.0
 offset_bottom = 325.0
-texture = ExtResource("4")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.36, 0.8, 0.45, 1)
 
 [node name="VehicleCaption" type="Label" parent="Story"]
 offset_left = 430.0
@@ -256,13 +247,6 @@ min_value = 0.75
 max_value = 1.25
 step = 0.05
 value = 1.0
-[node name="BlockoutTestingMode" type="CheckButton" parent="SettingsPanel"]
-offset_left = 70.0
-offset_top = 303.0
-offset_right = 530.0
-offset_bottom = 343.0
-text = "Block-Out Test Mode"
-tooltip_text = "Replaces character and environment art with collision-sized colored shapes for testing."
 [node name="ReducedFlash" type="CheckButton" parent="SettingsPanel"]
 offset_left = 70.0
 offset_top = 345.0

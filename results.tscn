@@ -1,9 +1,6 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://results.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/characters/mommy_dragon_animation_strip.svg" id="2"]
-[ext_resource type="Texture2D" path="res://assets/characters/baby_dragon_all_animations.png" id="3"]
-[ext_resource type="Texture2D" path="res://assets/characters/Daddy_Dragon_Rescued_SpriteStrip.png" id="4"]
 
 [node name="Results" type="Control"]
 layout_mode = 3
@@ -57,26 +54,20 @@ offset_bottom = 390.0
 theme_override_constants/separation = 18
 alignment = 1
 
-[node name="Mommy" type="TextureRect" parent="Panel/Reunion"]
+[node name="Mommy" type="ColorRect" parent="Panel/Reunion"]
 custom_minimum_size = Vector2(88, 125)
 layout_mode = 2
-texture = ExtResource("2")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.36, 0.8, 0.45, 1)
 
-[node name="Baby" type="TextureRect" parent="Panel/Reunion"]
+[node name="Baby" type="ColorRect" parent="Panel/Reunion"]
 custom_minimum_size = Vector2(100, 110)
 layout_mode = 2
-texture = ExtResource("3")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.24, 0.78, 0.92, 1)
 
-[node name="Daddy" type="TextureRect" parent="Panel/Reunion"]
+[node name="Daddy" type="ColorRect" parent="Panel/Reunion"]
 custom_minimum_size = Vector2(85, 125)
 layout_mode = 2
-texture = ExtResource("4")
-expand_mode = 1
-stretch_mode = 5
+color = Color(0.95, 0.72, 0.3, 1)
 
 [node name="ReunionCaption" type="Label" parent="Panel"]
 visible = false
