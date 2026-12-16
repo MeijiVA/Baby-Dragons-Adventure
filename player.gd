@@ -35,6 +35,7 @@ const SHOOT_FRAME_DURATION := 0.06
 const WALK_FRAME_COUNT := 8
 const RUN_FRAME_COUNT := 8
 const WALK_STRIDE_LENGTH := 128.0
+const WALK_FRAME_STEP_DISTANCE := WALK_STRIDE_LENGTH / WALK_FRAME_COUNT * 0.8
 const DASH_DURATION := 0.42
 const DASH_FRAME_DURATION := 0.05
 const DASH_SPRITE_SCALE := 0.92
@@ -69,7 +70,7 @@ const LIFE_LOSS_FALL_DURATION := 0.72
 const LIFE_LOSS_SETTLE_DURATION := 0.28
 const LIFE_LOSS_KNOCKBACK := Vector2(210.0, -340.0)
 const IDLE_SPRITE_SCALE := 1.026
-const IDLE_FRAME_OFFSETS := [Vector2(-5.5, -95.0), Vector2(1.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
+const IDLE_FRAME_OFFSETS := [Vector2(0.0, -95.0), Vector2(0.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
 const WALK_FRAME_OFFSETS := [Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(2, -94.5)]
 const JUMP_FRAME_OFFSETS := [Vector2(-10.5, -86), Vector2(-0.5, -86), Vector2(-2.5, -86), Vector2(5.5, -89)]
 const HURT_FRAME_OFFSETS := [Vector2(-2, -76.5), Vector2(0, -75.5), Vector2(-1.5, -75.5), Vector2(0, -75.5)]
@@ -1019,10 +1020,22 @@ func _update_debug_flight(delta: float) -> void:
 	move_and_slide()
 	update_animation(delta)
 
-func hurt(from_position: Vector2 = Vector2.ZERO, knockback_scale: float = 1.0) -> void:
+# Spider hits shove Baby Dragon back a short way so a swarm cannot pin them.
+# Spiders already pass knockback_scale 0.0, so this replaces rather than
+# stacks with the normal knockback, and bosses never call it.
+const SPIDER_HOP_SPEED := 250.0
+const SPIDER_HOP_LIFT := 105.0
+const SPIDER_HOP_TIME := 0.12
+
+
+func hurt(
+	from_position: Vector2 = Vector2.ZERO,
+	knockback_scale: float = 1.0,
+	damage: int = 1
+) -> void:
 	if debug_invulnerable or invulnerable > 0:
 		return
-	_register_damage()
+	_register_damage(damage)
 	if from_position != Vector2.ZERO:
 		var knockback_direction := signf(global_position.x - from_position.x)
 		if knockback_direction == 0.0:
@@ -1030,6 +1043,17 @@ func hurt(from_position: Vector2 = Vector2.ZERO, knockback_scale: float = 1.0) -
 		velocity.x = knockback_direction * 340.0 * knockback_scale
 		velocity.y = -260.0 * knockback_scale
 		knockback_time = 0.24
+
+## A brief, small hop away from a spider. Velocity based, so walls and the
+## arena stop it exactly as they stop every other movement.
+func hop_back(from_x: float) -> void:
+	var away := signf(global_position.x - from_x)
+	if away == 0.0:
+		away = -facing
+	velocity.x = away * SPIDER_HOP_SPEED
+	velocity.y = -SPIDER_HOP_LIFT
+	knockback_time = SPIDER_HOP_TIME
+
 
 func bounce_from_enemy() -> void:
 	velocity.y = -420.0
@@ -1068,7 +1092,7 @@ func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false
 	coyote_time = 0.0
 	wall_grab_lockout = 0.0
 
-func _register_damage() -> void:
+func _register_damage(damage: int = 1) -> void:
 	dash_active = false
 	dash_clock = 0.0
 	is_ledge_grabbing = false
@@ -1078,7 +1102,9 @@ func _register_damage() -> void:
 	charging_shot = false
 	charging_melee = false
 	charge_particles.visible = false
-	GameState.hearts -= 1
+	# Boss 2's attacks take two hearts; the count never goes below zero and
+	# the run ends when it reaches it.
+	GameState.hearts = maxi(0, GameState.hearts - maxi(1, damage))
 	AudioManager.play_sfx("hurt")
 	invulnerable = GameSettings.hit_invulnerability_duration()
 	hurt_flash = 0.3
@@ -1219,7 +1245,7 @@ func update_animation(delta: float) -> void:
 		"walk":
 			offsets = WALK_FRAME_OFFSETS
 			# Advance the feet with traveled ground distance so they slow with movement.
-			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / WALK_FRAME_COUNT)) % WALK_FRAME_COUNT
+			frame_index = int(walk_distance / WALK_FRAME_STEP_DISTANCE) % WALK_FRAME_COUNT
 		"run":
 			offsets = WALK_FRAME_OFFSETS
 			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / RUN_FRAME_COUNT)) % RUN_FRAME_COUNT

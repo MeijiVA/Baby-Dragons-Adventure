@@ -2,6 +2,9 @@ extends Resource
 class_name LevelData
 
 @export var level_name := ""
+## Milk the player is guaranteed on entering this level. It is a floor, never
+## a reset: arriving with more keeps it. 0 keeps the old behaviour.
+@export var starting_milk := 0
 @export var level_id := &""
 @export var level_order := 1
 @export var next_level := 0
@@ -48,6 +51,16 @@ class_name LevelData
 @export var has_boss := false
 @export var boss_x := 0.0
 @export var boss_hp := 15
+## Wall half-width for her arena. 0 means "fit the camera", which is what
+## Dragon Lady's room does; Boss 2 asks for a fixed wider room.
+@export var boss_arena_half_width := 0.0
+## Hearts one of her attacks takes. Dragon Lady's level leaves this at 1;
+## Boss 2 sets it to 2, which is where her whole difficulty comes from.
+@export var boss_player_damage := 1
+## Multiplier on her attack pacing. Boss 2 runs 5% faster.
+@export var boss_speed_scale := 1.0
+## Rings the punishment fire throws in sequence.
+@export var boss_fire_rings := 1
 @export var boss_arena_platforms: Array[Dictionary] = []
 @export var boss_arena_wall_margin := 140.0
 ## Cutscene cards shown once when Baby Dragon reaches the arena gate.

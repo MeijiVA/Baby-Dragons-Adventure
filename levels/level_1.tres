@@ -47,3 +47,4 @@ encounter_clear_quest = &"natnat_spiders"
 encounter_clear_reaction = &"natnat_escape"
 secret_collectibles = Array[Dictionary]([{"id": "natnat_scale", "x": 6200.0, "height_offset": 225.0}])
 optional_objectives = Array[Dictionary]([{"id": "collect_10_coins", "text": "Collect 10 dragon coins", "type": "collect_coins", "target": 10, "reward_coins": 2}, {"id": "find_natnat_scale", "text": "Find the hidden Forest Scale", "type": "collect_secret", "secret_id": "natnat_scale", "target": 1, "reward_coins": 0}])
+starting_milk = 15

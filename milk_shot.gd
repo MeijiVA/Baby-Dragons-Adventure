@@ -15,6 +15,8 @@ var _flight_clock := 0.0
 var _flight_frame := -1
 
 func _ready() -> void:
+	# Tagged so the boss fire hoop can burn shots that cross it.
+	add_to_group("player_projectiles")
 	hit_limit = 999 if burst else 1
 	if burst:
 		_configure_laser()

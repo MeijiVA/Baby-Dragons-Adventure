@@ -66,6 +66,10 @@ const BOSS_CUTSCENE_TRIGGER_DISTANCE := 780.0
 const BOSS_ARENA_ENTRY_OFFSET := -380.0
 const BOSS_ARENA_WALL_MARGIN := 140.0
 const BOSS_ARENA_HALF_WIDTH_MIN := 700.0
+## The rescue only opens this long after she is gone, so a hit that lands on
+## her last frame cannot also end the level.
+const RESCUE_UNLOCK_DELAY := 1.2
+const RESCUE_LOCKED_HINT := "Defeat her first, then rescue Daddy Dragon."
 const INTERACT_BUBBLE_RANGE := 260.0
 @export var blockout_test_mode := false
 @onready var player: CharacterBody2D = $Player
@@ -128,6 +132,8 @@ var escaping_npc_base_y := 0.0
 var boss_defeat_transition_started := false
 var boss_arena_state := BOSS_ARENA_IDLE
 var boss_arena_half_width := BOSS_ARENA_HALF_WIDTH_MIN
+# Seconds since her defeat finished, gating the rescue.
+var boss_defeat_clock := 0.0
 var boss_arena_trigger_x := 0.0
 var boss_actor: Node2D
 var safe_zone_centers: Array[Vector2] = []
@@ -187,7 +193,8 @@ func _ready() -> void:
 	if level_data == null:
 		push_error("No LevelData resource found for level order %d." % GameState.level)
 		return
-	# Flat shapes are the only rendering mode: no texture is ever displayed.
+	# Flat rendering is permanent now: the legacy setting no longer selects a
+	# textured mode, so this always runs.
 	blockout_test_mode = true
 	_configure_blockout_test_mode()
 	level_builder.setup(self, level_data)
@@ -312,6 +319,8 @@ func setup_level() -> void:
 	if level_data.has_daddy:
 		_refresh_rescue_panel()
 		spawn_daddy_prison()
+	# Runs after every spawn, so a failure here can never stop the level being built.
+	_apply_starting_milk()
 	for marker in level_data.markers:
 		add_level_marker(float(marker.get("x", 0.0)), str(marker.get("text", "")))
 	build_platform_route()
@@ -962,6 +971,14 @@ func _shop_item_owned(item_id: StringName) -> bool:
 ## shared countdown that clears it again.
 ## Used by the boss punishment system for its one-time guard hint. It rides the
 ## same countdown as shop and pickup notices, so it always clears itself.
+## Level entry tops the bottle up to the level's loadout instead of handing
+## over whatever the last level left behind. It never takes milk away.
+func _apply_starting_milk() -> void:
+	if level_data == null or level_data.starting_milk <= 0:
+		return
+	GameState.milk = mini(50, maxi(GameState.milk, level_data.starting_milk))
+
+
 func show_hint(message: String) -> void:
 	_show_purchase_notice(message)
 
@@ -1233,11 +1250,21 @@ func _close_story_card() -> void:
 ## the cage, and never while a story card is up: the panel is wider than the
 ## card and its default mouse filter would eat clicks meant for the card, and
 ## its Finish button must not be reachable before the reunion is announced.
+func _boss_still_alive() -> bool:
+	return level_data != null and level_data.has_boss and is_instance_valid(boss_actor)
+
+
+## The rescue is allowed only when she is gone and the delay has passed.
+func _rescue_unlocked() -> bool:
+	return not _boss_still_alive() and boss_defeat_clock >= RESCUE_UNLOCK_DELAY
+
+
 func _refresh_rescue_panel() -> void:
 	if not is_instance_valid(rescue_panel) or level_data == null:
 		return
 	var at_rescue_point := (
 		level_data.has_daddy
+		and _rescue_unlocked()
 		and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
 	)
 	var show_panel := at_rescue_point and not story_card.visible
@@ -1435,6 +1462,14 @@ func _process(_delta: float) -> void:
 				)
 			else:
 				_animate_daddy("idle", _delta)
+	if level_data != null and level_data.has_boss:
+		if _boss_still_alive():
+			boss_defeat_clock = 0.0
+		else:
+			boss_defeat_clock += _delta
+			# Her walls come down with her, so the arena opens onto the cage.
+			if boss_arena_state == BOSS_ARENA_FIGHT and _boss_arena_walls_active():
+				_set_boss_arena_walls_active(false)
 	if Input.is_action_just_pressed("interact"):
 		if shop_panel.visible:
 			_purchase_shop_refill()
@@ -1447,7 +1482,11 @@ func _process(_delta: float) -> void:
 			and not daddy_rescued
 			and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
 		):
-			daddy_rescued = true
+			if not _rescue_unlocked():
+				_show_purchase_notice(RESCUE_LOCKED_HINT)
+				daddy_pose_clock += 0.0
+			else:
+				daddy_rescued = true
 			AudioManager.play_sfx("cage_release")
 			show_rescued_daddy()
 			_refresh_rescue_panel()
@@ -1640,6 +1679,8 @@ func _skip_boss_cutscene() -> void:
 
 
 func _compute_boss_arena_half_width() -> float:
+	if level_data != null and level_data.boss_arena_half_width > 0.0:
+		return level_data.boss_arena_half_width
 	var view_width := get_viewport().get_visible_rect().size.x
 	var view_zoom := maxf(player_camera.zoom.x, 0.01)
 	var half_view := view_width * 0.5 / view_zoom
@@ -1880,6 +1921,10 @@ func _on_retry_pressed() -> void:
 	retry()
 
 func _on_finish_pressed() -> void:
+	if level_data != null and int(level_data.next_level) == 0:
+		GameState.save_progress()
+		get_tree().change_scene_to_file("res://results.tscn")
+		return
 	_complete_level()
 
 func game_over() -> void:
@@ -1938,4 +1983,3 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		toggle_pause()
-

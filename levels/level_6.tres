@@ -34,3 +34,4 @@ hazards = Array[Dictionary]([{"type": "timed", "x": 1450.0, "y_offset": 0.0, "ac
 secret_collectibles = Array[Dictionary]([{"id": "crystal_scale", "x": 5000.0, "height_offset": 250.0}])
 is_bonus_level = true
 optional_objectives = Array[Dictionary]([{"id": "find_crystal_scale", "text": "Find the hidden Crystal Scale", "type": "collect_secret", "secret_id": "crystal_scale", "target": 1, "reward_coins": 0}])
+starting_milk = 22

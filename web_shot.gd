@@ -4,6 +4,10 @@ extends Area2D
 @export_range(1.0, 8.0, 0.1) var max_lifetime := 4.0
 
 var direction := Vector2.ZERO
+# Set for the armored spider's lobbed throw: flight is ballistic instead of
+# a straight line. gravity == 0.0 keeps the old behaviour.
+var velocity := Vector2.ZERO
+var arc_gravity := 0.0
 var age := 0.0
 
 
@@ -18,7 +22,11 @@ func _physics_process(delta: float) -> void:
 	if age >= max_lifetime:
 		queue_free()
 		return
-	position += direction * speed * delta
+	if arc_gravity > 0.0:
+		velocity.y += arc_gravity * delta
+		position += velocity * delta
+	else:
+		position += direction * speed * delta
 	if _is_outside_camera_view():
 		queue_free()
 

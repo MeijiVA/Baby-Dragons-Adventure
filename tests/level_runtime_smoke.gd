@@ -910,7 +910,10 @@ func _start() -> void:
 					dragon_lady = enemy as CharacterBody2D
 					break
 			assert(boss_found)
-			assert(get_tree().get_nodes_in_group("boss_arena_platforms").size() == 2)
+			assert(
+				get_tree().get_nodes_in_group("boss_arena_platforms").size()
+				== gameplay_scene.level_data.boss_arena_platforms.size()
+			)
 			# Boss health is difficulty-scaled but never level-scaled.
 			assert(
 				int(dragon_lady.hp)
@@ -963,14 +966,17 @@ func _start() -> void:
 				assert(not (wall as CanvasItem).visible)
 				assert(wall_shape.disabled)
 			wall_xs.sort()
-			assert(is_equal_approx(wall_xs[0], 16200.0 - arena_half))
-			assert(is_equal_approx(wall_xs[1], 16200.0 + arena_half))
+			# Any boss level, not just Dragon Lady's: the walls centre on its own
+			# boss_x.
+			var arena_boss_x: float = gameplay_scene.level_data.boss_x
+			assert(is_equal_approx(wall_xs[0], arena_boss_x - arena_half))
+			assert(is_equal_approx(wall_xs[1], arena_boss_x + arena_half))
 			assert(arena_half > 1280.0 * 0.5 / 1.15)
 			assert(not gameplay_scene._boss_arena_walls_active())
 			# The arena floor is one flat height, so her charge can never be
 			# stopped by a terrain step.
 			var floor_y: float = gameplay_scene.route_surface_y(wall_xs[0])
-			for sample_x in [wall_xs[0], wall_xs[0] + 200.0, 16000.0, 16200.0, 16600.0, wall_xs[1]]:
+			for sample_x in [wall_xs[0], wall_xs[0] + 200.0, arena_boss_x - 200.0, arena_boss_x, arena_boss_x + 200.0, wall_xs[1]]:
 				assert(is_equal_approx(gameplay_scene.route_surface_y(sample_x), floor_y))
 			# Nothing dangerous or solid sits in the lane she charges along.
 			for lane_hazard_x in gameplay_scene.level_data.hazard_positions:
@@ -1078,8 +1084,12 @@ func _start() -> void:
 			dragon_lady.boss_ring_active = true
 			dragon_lady.boss_ring_entered = false
 			dragon_lady.boss_ring_player_outside = true
+			var hearts_before_ring: int = GameState.hearts
 			dragon_lady._update_boss_ring()
-			assert(GameState.hearts == 2)
+			assert(
+				GameState.hearts
+				== maxi(0, hearts_before_ring - gameplay_scene.level_data.boss_player_damage)
+			)
 			assert(not dragon_lady.boss_ring_entered)
 			# Getting in through the gap puts the fire out and staggers her.
 			dragon_lady.hp = 30
@@ -1139,16 +1149,31 @@ func _start() -> void:
 				gameplay_scene.boss_arena_trigger_x + 1.0
 			)
 			gameplay_scene._update_boss_arena()
-			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_CUTSCENE)
+			# A boss level with no cutscene lines goes straight to the fight.
+			var expects_cutscene: bool = (
+				not gameplay_scene.level_data.boss_cutscene_lines.is_empty()
+			)
+			assert(
+				gameplay_scene.boss_arena_state
+				== (
+					gameplay_scene.BOSS_ARENA_CUTSCENE
+					if expects_cutscene
+					else gameplay_scene.BOSS_ARENA_FIGHT
+				)
+			)
 			assert(
 				is_equal_approx(
 					gameplay_scene.player.global_position.x,
-					16200.0 + gameplay_scene.BOSS_ARENA_ENTRY_OFFSET
+					gameplay_scene.level_data.boss_x
+					+ gameplay_scene.BOSS_ARENA_ENTRY_OFFSET
 				)
 			)
-			assert(GameState.paused)
-			assert(gameplay_scene.story_card.visible)
-			assert(gameplay_scene.story_card_skip.visible)
+			if expects_cutscene:
+				assert(GameState.paused)
+				assert(gameplay_scene.story_card.visible)
+				assert(gameplay_scene.story_card_skip.visible)
+			else:
+				assert(not gameplay_scene.story_card_skip.visible)
 			assert(is_equal_approx(gameplay_scene.player_camera.limit_left, wall_xs[0]))
 			assert(is_equal_approx(gameplay_scene.player_camera.limit_right, wall_xs[1]))
 			# Crossing the gate raises the walls with the cutscene.
@@ -1164,17 +1189,20 @@ func _start() -> void:
 						as CollisionShape2D).disabled
 					)
 				)
-			gameplay_scene._skip_boss_cutscene()
+			if expects_cutscene:
+				gameplay_scene._skip_boss_cutscene()
 			assert(gameplay_scene.boss_arena_state == gameplay_scene.BOSS_ARENA_FIGHT)
-			# Skipping the cutscene leaves the walls up for the fight.
+			# The walls stay up for the fight either way.
 			assert(gameplay_scene._boss_arena_walls_active())
 			for wall in walls:
 				assert((wall as CanvasItem).visible)
-			assert(GameState.has_story_flag(&"dragon_lady_intro_seen"))
+			var intro_flag: StringName = gameplay_scene.level_data.boss_intro_flag
+			if expects_cutscene:
+				assert(GameState.has_story_flag(intro_flag))
+				GameState.story_flags.erase(String(intro_flag))
 			assert(not gameplay_scene.story_card.visible)
 			assert(not GameState.paused)
 			assert(bool(dragon_lady.boss_fight_active))
-			GameState.story_flags.erase("dragon_lady_intro_seen")
 		gameplay_scene.free()
 		await get_tree().process_frame
 		if level_order == 1:
@@ -1830,6 +1858,12 @@ func _test_rescue_flow() -> void:
 	# The card is drawn over the panel, so the panel can never eat its clicks.
 	assert(hud.get_children().find(rescue) < hud.get_children().find(scene.story_card))
 	assert(finish.text == "Continue")
+	# The rescue is locked until she is gone, so this panel test clears her and
+	# lets the unlock delay pass first.
+	if is_instance_valid(scene.boss_actor):
+		scene.boss_actor.queue_free()
+	scene.boss_actor = null
+	scene.boss_defeat_clock = scene.RESCUE_UNLOCK_DELAY
 	# At the cage the hint is up before the rescue happens, with no Finish button.
 	scene.player.global_position.x = scene.level_length - 300.0
 	scene._process(0.0)

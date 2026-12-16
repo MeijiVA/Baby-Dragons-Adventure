@@ -4,6 +4,21 @@ const DRAGON_LADY_SHEET: Texture2D = preload("res://assets/sprites/characters/dr
 const SPIDER_WALK_SHEET := preload("res://assets/sprites/enemies/spider_walk.png")
 const LARGE_SPIDER_LUNGE_SHEET := preload("res://assets/sprites/enemies/spider_lunge.png")
 const WEB_SHOT := preload("res://web_shot.tscn")
+const SPIDER_WALK_FRAME_OFFSETS := [
+	Vector2(0.5, 0.0), Vector2(-7.0, 0.0), Vector2(-7.0, 0.0),
+	Vector2(0.5, 0.0), Vector2(-7.0, 0.0), Vector2(-7.5, 0.0)
+]
+const SPIDER_LUNGE_FRAME_OFFSETS := [
+	Vector2(0.5, 0.0), Vector2(4.5, 3.0), Vector2(7.5, 0.0), Vector2(17.5, 5.0)
+]
+# The armored spider lobs its web now. The landing point is fixed when the
+# telegraph starts, so the ring it shows is the ground it will hit.
+const WEB_ARC_TELEGRAPH := 0.6
+const WEB_ARC_GRAVITY := 900.0
+const WEB_ARC_HORIZONTAL_SPEED := 420.0
+const WEB_ARC_MIN_RANGE := 140.0
+const WEB_ARC_MAX_RANGE := 620.0
+const WEB_ARC_RECOIL_SPEED := 180.0
 const FLAT := preload("res://flat_visuals.gd")
 const ENEMY_ARCHETYPES: Array[Resource] = [
 	preload("res://archetypes/charger.tres"),
@@ -108,6 +123,9 @@ const PUNISH_FIRE_DURATION := 0.9
 const PUNISH_FIRE_COOLDOWN := 2.5
 const PUNISH_FIRE_RADIUS := BOSS_RING_RADIUS
 const PUNISH_HEAL_FLASH_TIME := 0.18
+## Boss 2's hoop slowly orbits so the gap moves; Dragon Lady's does not.
+const PUNISH_FIRE_SPIN_SPEED := 1.15
+const PUNISH_FIRE_SPIN_STEP := 0.7
 const PUNISH_HINT := "She's guarding. Wait until she's tired."
 # Spawnling waves. She is untouchable while any spawnling from her waves is
 # alive. Each wave fires once, in order, the first time her health reaches its
@@ -174,6 +192,16 @@ var wave_pending_spawns := 0
 var wave_hint_shown := false
 var boss_shield: Node2D
 var boss_bar_locked := false
+# Boss 2 is this same boss driven by three LevelData fields. Dragon Lady's
+# level leaves them at 1 / 1.0 / 1, so her fight is untouched.
+var boss_player_damage := 1
+var boss_speed_scale := 1.0
+var boss_fire_rings := 1
+var punish_fire_rings_left := 1
+# Her attacks run one at a time. A retaliation that rolls while she is in the
+# middle of a move waits here instead of overlapping it.
+var punish_fire_queued := false
+var punish_fire_spin := 0.0
 var boss_fight_active := true
 var boss_attack_kind := BOSS_ATTACK_CLUB
 var boss_plan_index := 0
@@ -211,6 +239,10 @@ var ambush_hidden_position := Vector2.ZERO
 var ambush_locked := false
 var ambush_hang_timer := 0.0
 var web_shot_cooldown := 0.65
+var web_arc_target := Vector2.ZERO
+var web_arc_pending := false
+
+
 var web_attack_timer := 0.0
 var contact_knockback_time := 0.0
 var contact_knockback_direction := 1.0
@@ -223,6 +255,7 @@ var _walk_frames: Array[AtlasTexture] = []
 var _lunge_frames: Array[AtlasTexture] = []
 var _current_animation_frame := -1
 var _current_animation := ""
+var _sprite_offset_facing_left := false
 var _sprite_rest_position := Vector2.ZERO
 var _sprite_rest_rotation := 0.0
 var _base_spider_scale := Vector2.ONE
@@ -270,6 +303,7 @@ func _ready() -> void:
 			boss_arena_ground_y = current_scene.route_surface_y(global_position.x)
 		_create_boss_attack_warnings()
 		_create_boss_shield()
+		_read_boss_variant()
 		punish_rng.randomize()
 		$Name.text = "Dragon Lady"
 		$Sprite2D.texture = DRAGON_LADY_SHEET
@@ -301,9 +335,10 @@ func _ready() -> void:
 		_build_spider_animation_frames()
 		_sprite_rest_position = $Sprite2D.position
 		_sprite_rest_rotation = $Sprite2D.rotation
-	# Flat shapes are the only enemy rendering; the artwork is never shown.
-	blockout_test_mode = true
-	_setup_blockout_visuals()
+	if blockout_test_mode:
+		_setup_blockout_visuals()
+	else:
+		$Sprite2D.visible = false
 	if not boss:
 		_set_spider_animation("walk", 0)
 		_build_health_pips()
@@ -618,15 +653,50 @@ func _shoot_web(toward_player: float, aim_direction: Vector2 = Vector2.ZERO) -> 
 	_reserve_squad_attack()
 	$Sprite2D.modulate = Color(0.35, 0.72, 1.0, 1.0)
 	hit_flash_time = 0.12
-	var projectile = WEB_SHOT.instantiate()
-	get_tree().current_scene.add_child(projectile)
-	projectile.global_position = global_position + Vector2(0.0, -30.0)
-	projectile.direction = (
+	if not is_instance_valid(_player) or web_arc_pending:
+		return
+	var from := global_position + Vector2(0.0, -30.0)
+	var aim := (
 		aim_direction.normalized()
 		if aim_direction.length_squared() > 0.0
 		else Vector2(toward_player, 0.0)
 	)
+	var target: Vector2 = _player.global_position
+	var reach := from.distance_to(target)
+	if reach < WEB_ARC_MIN_RANGE:
+		return
+	if reach > WEB_ARC_MAX_RANGE:
+		target = from + aim * WEB_ARC_MAX_RANGE
+	# Locked here, on purpose: the hoop shows this spot and the web lands on it
+	# even if Baby Dragon walks away.
+	web_arc_target = target
+	web_arc_pending = true
+	_flash_summon_warning(target)
+	var timer := get_tree().create_timer(WEB_ARC_TELEGRAPH)
+	timer.timeout.connect(_throw_web_arc)
 	_update_spider_name("Web!")
+
+
+## Ballistic throw to the locked point, with a short kick back off the platform.
+func _throw_web_arc() -> void:
+	if not web_arc_pending or not is_inside_tree() or _dead:
+		return
+	web_arc_pending = false
+	var from := global_position + Vector2(0.0, -30.0)
+	var travel := web_arc_target - from
+	var flight := clampf(absf(travel.x) / WEB_ARC_HORIZONTAL_SPEED, 0.35, 1.2)
+	var launch := Vector2(
+		travel.x / flight,
+		(travel.y - 0.5 * WEB_ARC_GRAVITY * flight * flight) / flight
+	)
+	var projectile = WEB_SHOT.instantiate()
+	get_tree().current_scene.add_child(projectile)
+	projectile.global_position = from
+	projectile.velocity = launch
+	projectile.arc_gravity = WEB_ARC_GRAVITY
+	projectile.direction = launch.normalized()
+	velocity.x = -signf(travel.x) * WEB_ARC_RECOIL_SPEED
+	web_attack_timer = 0.22
 
 
 func _update_web_attack_animation(delta: float) -> void:
@@ -872,7 +942,8 @@ func _update_ambush(delta: float) -> void:
 				and _player.global_position.distance_to(global_position) < AMBUSH_DAMAGE_RADIUS
 			):
 				ambush_hit_player = true
-				_player.hurt(global_position)
+				_player.hurt(global_position, 1.0, _player_damage_kind())
+				_spider_hop_back()
 			if is_on_floor():
 				ambush_state = AmbushState.RECOVER
 				ambush_timer = tired_time
@@ -1090,6 +1161,9 @@ func _set_spider_animation(animation_name: String, frame_index: int) -> void:
 		return
 	var clipped_index := clampi(frame_index, 0, frames.size() - 1)
 	if _current_animation == animation_name and _current_animation_frame == clipped_index:
+		if _sprite_offset_facing_left != $Sprite2D.flip_h:
+			_set_spider_frame_offset(animation_name, clipped_index)
+			_sprite_offset_facing_left = $Sprite2D.flip_h
 		return
 	$Sprite2D.texture = frames[clipped_index]
 	if animation_name == "lunge":
@@ -1098,8 +1172,22 @@ func _set_spider_animation(animation_name: String, frame_index: int) -> void:
 	else:
 		$Sprite2D.scale = _base_spider_scale
 		$Sprite2D.position = _sprite_rest_position
+	_set_spider_frame_offset(animation_name, clipped_index)
+	_sprite_offset_facing_left = $Sprite2D.flip_h
 	_current_animation = animation_name
 	_current_animation_frame = clipped_index
+
+
+func _set_spider_frame_offset(animation_name: String, frame_index: int) -> void:
+	var frame_offset: Vector2 = (
+		SPIDER_LUNGE_FRAME_OFFSETS[frame_index]
+		if animation_name == "lunge"
+		else SPIDER_WALK_FRAME_OFFSETS[frame_index]
+	)
+	$Sprite2D.offset = Vector2(
+		-frame_offset.x if $Sprite2D.flip_h else frame_offset.x,
+		frame_offset.y
+	)
 
 
 func _reset_skill_pose() -> void:
@@ -1325,7 +1413,9 @@ func _hide_boss_warnings() -> void:
 
 
 func _arena_half_width() -> float:
-	var current_scene := get_tree().current_scene
+	# The owning gameplay scene, not current_scene: in tests the boss is parented
+	# to a freshly added level rather than the running scene.
+	var current_scene := _wave_scene()
 	if is_instance_valid(current_scene):
 		var scene_half_width: Variant = current_scene.get("boss_arena_half_width")
 		if scene_half_width != null:
@@ -1461,7 +1551,7 @@ func _boss_ring_player_inside() -> bool:
 ## Touching the band burns, except through the gap the hoop leaves open. The
 ## real ring and the punishment fire share this one hit test.
 func _ring_band_touches_player(
-	center: Vector2, gap_direction: float, radius: float
+	center: Vector2, gap_direction: float, radius: float, rotation: float = 0.0
 ) -> bool:
 	if not is_instance_valid(_player):
 		return false
@@ -1470,7 +1560,7 @@ func _ring_band_touches_player(
 	var reach := BOSS_RING_THICKNESS * 0.5 + body.x * 0.5
 	if absf(offset.length() - radius) > reach:
 		return false
-	var gap_center := 0.0 if gap_direction > 0.0 else PI
+	var gap_center := (0.0 if gap_direction > 0.0 else PI) + rotation
 	var ring_angle := atan2(-offset.y, offset.x)
 	if absf(angle_difference(gap_center, ring_angle)) <= _boss_ring_gap_half_angle():
 		return false
@@ -1493,7 +1583,8 @@ func _update_boss_ring() -> void:
 		_boss_ring_break_through()
 		return
 	if _boss_ring_touches_player():
-		_player.hurt(global_position)
+		_player.hurt(global_position, 1.0, _player_damage_kind())
+		_spider_hop_back()
 
 
 ## Breaking through snuffs the fire and leaves her staggered and open.
@@ -1582,11 +1673,17 @@ func _begin_punish_fire() -> void:
 	if punish_fire_active or punish_fire_cooldown > 0.0:
 		$Name.text = "Dragon Lady: Guarding!"
 		return
+	if attack_state != BOSS_STEP_IDLE:
+		# Queue it: the fire waits for whatever she is already doing.
+		punish_fire_queued = true
+		return
 	punish_fire_active = true
 	punish_fire_burning = false
 	punish_fire_clock = PUNISH_FIRE_TELEGRAPH
 	punish_fire_center = Vector2(global_position.x, boss_arena_ground_y)
 	punish_fire_gap_direction = 1.0
+	punish_fire_spin = 0.0
+	punish_fire_rings_left = boss_fire_rings
 	if is_instance_valid(_player):
 		var side := signf(_player.global_position.x - global_position.x)
 		if side != 0.0:
@@ -1614,6 +1711,14 @@ func _paint_punish_fire(tint: Color) -> void:
 func _update_punish_fire(delta: float) -> void:
 	punish_roll_debounce = maxf(0.0, punish_roll_debounce - delta)
 	punish_fire_cooldown = maxf(0.0, punish_fire_cooldown - delta)
+	if (
+		punish_fire_queued
+		and not punish_fire_active
+		and punish_fire_cooldown <= 0.0
+		and attack_state == BOSS_STEP_IDLE
+	):
+		punish_fire_queued = false
+		_begin_punish_fire()
 	if not punish_fire_active:
 		return
 	if _dead or not boss_fight_active:
@@ -1626,10 +1731,23 @@ func _update_punish_fire(delta: float) -> void:
 			punish_fire_clock = PUNISH_FIRE_DURATION
 			_paint_punish_fire(Color(1.0, 0.42, 0.06, 0.62))
 			AudioManager.play_sfx("boss_swing")
+		elif punish_fire_rings_left > 1:
+			# Boss 2 throws a second hoop before the event ends.
+			punish_fire_rings_left -= 1
+			punish_fire_burning = false
+			punish_fire_clock = PUNISH_FIRE_TELEGRAPH
+			punish_fire_spin += PUNISH_FIRE_SPIN_STEP
+			_paint_punish_fire(Color(1.0, 0.06, 0.02, 0.32))
+			AudioManager.play_sfx("boss_windup")
 		else:
 			_end_punish_fire()
 			return
+	if punish_fire_burning and boss_fire_rings > 1:
+		punish_fire_spin += PUNISH_FIRE_SPIN_SPEED * delta
+		if is_instance_valid(punish_fire_warning):
+			punish_fire_warning.rotation = punish_fire_spin
 	_burn_punish_fire()
+	_burn_punish_projectiles()
 
 
 ## While the band burns it hurts like every other attack of hers: one heart,
@@ -1638,9 +1756,21 @@ func _burn_punish_fire() -> void:
 	if not punish_fire_burning or not is_instance_valid(_player):
 		return
 	if _ring_band_touches_player(
-		punish_fire_center, punish_fire_gap_direction, PUNISH_FIRE_RADIUS
+		punish_fire_center, punish_fire_gap_direction, PUNISH_FIRE_RADIUS, punish_fire_spin
 	):
-		_player.hurt(punish_fire_center)
+		_player.hurt(punish_fire_center, 1.0, _player_damage_kind())
+
+
+## The live hoop burns away any milk shot crossing it.
+func _burn_punish_projectiles() -> void:
+	if not punish_fire_burning:
+		return
+	for shot in get_tree().get_nodes_in_group("player_projectiles"):
+		if not is_instance_valid(shot):
+			continue
+		var offset: Vector2 = shot.global_position - punish_fire_center
+		if absf(offset.length() - PUNISH_FIRE_RADIUS) <= BOSS_RING_THICKNESS * 0.5:
+			shot.queue_free()
 
 
 func _end_punish_fire() -> void:
@@ -1719,7 +1849,8 @@ func _update_boss_sweep(delta: float) -> void:
 		and absf(_player.global_position.x - boss_sweep_x) < BOSS_SWEEP_HIT_HALF_WIDTH
 		and absf(_player.global_position.y - boss_sweep_y) < BOSS_SWEEP_HIT_HALF_HEIGHT
 	):
-		_player.hurt(global_position)
+		_player.hurt(global_position, 1.0, _player_damage_kind())
+		_spider_hop_back()
 		boss_sweep_hit = true
 
 ## The scene that owns spawning: the running level, or the gameplay node this
@@ -1734,6 +1865,21 @@ func _wave_scene() -> Node:
 			return node
 		node = node.get_parent()
 	return null
+
+
+## Copies the boss variant off the level: health is already applied, the rest
+## (damage per hit, pacing, ring count) lives here.
+func _read_boss_variant() -> void:
+	var scene := _wave_scene()
+	if not is_instance_valid(scene) or not ("level_data" in scene):
+		return
+	var data = scene.level_data
+	if data == null:
+		return
+	boss_player_damage = maxi(1, int(data.boss_player_damage))
+	boss_speed_scale = maxf(0.1, float(data.boss_speed_scale))
+	boss_fire_rings = maxi(1, int(data.boss_fire_rings))
+	punish_fire_rings_left = boss_fire_rings
 
 
 ## Wave index that is due right now, or -1. Waves are checked in order and only
@@ -1794,6 +1940,8 @@ func _spawn_wave(wave_index: int) -> void:
 func _wave_spawn_position(slot: int, total: int) -> Vector2:
 	var scene := _wave_scene()
 	var half := BOSS_ARENA_HALF_WIDTH_DEFAULT - WAVE_SPAWN_INSET
+	if is_instance_valid(scene) and ("boss_arena_half_width" in scene):
+		half = float(scene.boss_arena_half_width) - WAVE_SPAWN_INSET
 	var offset := float(slot) - float(total - 1) * 0.5
 	var x := boss_home_x + offset * (half * 0.8)
 	var surface := boss_arena_ground_y
@@ -1838,6 +1986,12 @@ func _update_wave_state() -> void:
 		var scene := _wave_scene()
 		if is_instance_valid(scene) and scene.has_method("set_boss_bar_locked"):
 			scene.set_boss_bar_locked(false)
+
+
+## Hearts one of her attacks takes: 1 for spiders and Dragon Lady, 2 for
+## Boss 2, whose whole difficulty comes from this number.
+func _player_damage_kind() -> int:
+	return boss_player_damage if boss else 1
 
 
 ## A hit that lands while a spawnling stands is refused outright: no damage, no
@@ -1910,7 +2064,7 @@ func _flash_summon_warning(at: Vector2) -> void:
 func _update_boss_attack(delta: float) -> void:
 	if _dead or not boss_fight_active:
 		return
-	attack_clock -= delta
+	attack_clock -= delta * boss_speed_scale
 	match attack_state:
 		BOSS_STEP_IDLE:
 			if attack_clock <= 0.0:
@@ -1935,6 +2089,9 @@ func _update_boss_attack(delta: float) -> void:
 
 ## Chooses the next attack and the spot it is thrown from.
 func _begin_boss_reposition() -> void:
+	# One attack at a time: hold her next move until the fire overlay ends.
+	if punish_fire_active or punish_fire_queued:
+		return
 	var plan := _boss_attack_plan()
 	boss_attack_kind = int(plan[boss_plan_index % plan.size()])
 	boss_move_target = _boss_attack_anchor(boss_attack_kind)
@@ -2036,7 +2193,8 @@ func _begin_boss_strike() -> void:
 				is_instance_valid(_player)
 				and _player.global_position.distance_to(global_position) < BOSS_CLUB_RADIUS
 			):
-				_player.hurt(global_position)
+				_player.hurt(global_position, 1.0, _player_damage_kind())
+				_spider_hop_back()
 		BOSS_ATTACK_SWEEP:
 			attack_clock = _boss_sweep_duration()
 			boss_sweep_hit = false
@@ -2338,6 +2496,16 @@ func kill() -> void:
 	defeated.emit()
 	queue_free()
 
+## Spiders nudge the player back a short way; bosses keep their own knockback
+## and Boss 2's two-heart hits are untouched.
+func _spider_hop_back(target: Node2D = null) -> void:
+	if boss:
+		return
+	var who := target if is_instance_valid(target) else _player
+	if is_instance_valid(who) and who.has_method("hop_back"):
+		who.call("hop_back", global_position.x)
+
+
 func _on_contact_body_entered(body: Node2D) -> void:
 	if body.is_in_group("player"):
 		var player_above_enemy := body.global_position.y < global_position.y - 32.0
@@ -2351,7 +2519,8 @@ func _on_contact_body_entered(body: Node2D) -> void:
 			direction = stomp_flee_direction
 			$ContactDamage.set_deferred("monitoring", false)
 		else:
-			body.hurt(global_position, 0.0)
+			body.hurt(global_position, 0.0, _player_damage_kind())
+			_spider_hop_back(body)
 			if not boss:
 				contact_knockback_time = 0.18
 				contact_knockback_direction = signf(
