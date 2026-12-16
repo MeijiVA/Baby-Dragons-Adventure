@@ -2,6 +2,8 @@ extends Resource
 class_name LevelData
 
 @export var level_name := ""
+## Scatters the shared tree sheet along the route (levels 1 and 2).
+@export var tree_scenery := false
 ## Milk the player is guaranteed on entering this level. It is a floor, never
 ## a reset: arriving with more keeps it. 0 keeps the old behaviour.
 @export var starting_milk := 0
@@ -14,7 +16,11 @@ class_name LevelData
 @export_multiline var intro_message := ""
 @export var intro_flag := &""
 @export var background_paths: Array[String] = []
+@export var area_backdrop_path := ""
+@export var ground_art_path := ""
+@export_range(0, 4, 1) var ground_art_row := 0
 @export var platform_art_path := ""
+@export_range(0, 4, 1) var platform_art_row := 0
 @export var ground_tint := Color.WHITE
 @export var route_length := 0.0
 @export var checkpoint_x := 0.0
@@ -32,6 +38,9 @@ class_name LevelData
 ]
 @export var set_pieces: Array[Dictionary] = []
 @export var hazard_positions: Array[float] = []
+## Width used for the hazards listed in hazard_positions. 0 keeps the 64 px
+## block the older levels were built with.
+@export var hazard_width := 0.0
 @export var hazards: Array[Dictionary] = []
 @export var coin_caches: Array[Dictionary] = []
 @export var enemy_spawns: Array[Dictionary] = []

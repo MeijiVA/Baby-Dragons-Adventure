@@ -19,7 +19,11 @@ func _init() -> void:
 		assert(level.set_pieces.size() > 0)
 		assert(level.background_paths.size() == 6)
 		assert(level.secret_collectibles.size() == 1)
+		assert(ResourceLoader.exists(level.area_backdrop_path))
+		assert(ResourceLoader.exists(level.ground_art_path))
 		assert(ResourceLoader.exists(level.platform_art_path))
+		assert(level.ground_art_row >= 0 and level.ground_art_row <= 4)
+		assert(level.platform_art_row >= 0 and level.platform_art_row <= 4)
 		assert(level.next_level == 0 or level.next_level == level.level_order + 1)
 		for hazard in level.hazards:
 			assert(str(hazard.get("type", "")) in ["moving", "timed"])

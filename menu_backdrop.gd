@@ -1,12 +1,12 @@
 extends Control
 
 const AREA_TEXTURES: Array[String] = [
-	"res://assets/backgrounds/areas/natnat_forest_01.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_02.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_03.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_04.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_05.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_06.jpg"
+	"res://assets/backgrounds/areas/natnat_forest_01_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_02_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_03_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_04_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_05_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_06_pixelated.png"
 ]
 const FADE_RATIO := 0.22
 const SCROLL_SPEED := 36.0
@@ -60,6 +60,7 @@ func _ready() -> void:
 		for copy in 2:
 			var strip := TextureRect.new()
 			strip.texture = texture
+			strip.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			strip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			strip.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -84,8 +85,8 @@ func _process(delta: float) -> void:
 	for index in _strips.size():
 		var strip := _strips[index]
 		var lane := float(index % count)
-		var wrap := 0.0 if index < count else -cycle
-		var x := fposmod(lane * step - offset, cycle) + wrap
+		var wrap_offset := 0.0 if index < count else -cycle
+		var x := fposmod(lane * step - offset, cycle) + wrap_offset
 		strip.visible = x <= span and x + span >= 0.0
 		if not strip.visible:
 			continue

@@ -13,6 +13,10 @@ const LOCKED := Color(0.541, 0.506, 0.459, 1)
 
 const TITLE_FONT_PATH := "res://assets/theme/fonts/LilitaOne-Regular.ttf"
 const BODY_FONT_PATH := "res://assets/theme/fonts/Nunito-Variable.ttf"
+## Pixel-art UI grid. Borders, corners and screens are drawn on hard edges in
+## multiples of this many pixels so the GUI matches the 4 px art grid. No pixel
+## font ships with the project yet, so the existing title and body fonts stay.
+const PIXEL_BORDER := 4
 
 static var _theme: Theme
 static var _styles: Dictionary = {}
@@ -51,39 +55,51 @@ static func menu_theme() -> Theme:
 	theme.set_color("title_color", "Window", title_color)
 	theme.set_font_size("title_font_size", "Window", 22)
 	theme.set_font("title_font", "Window", title)
+	# Hard-edged pixel panels and buttons so any Control given this theme
+	# (settings, pause menu, dialogue card) draws without touching its scene.
+	theme.set_stylebox("panel", "Panel", panel_style())
+	theme.set_stylebox("panel", "PanelContainer", panel_style())
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		theme.set_stylebox(state, "Button", button_style(state))
 	_apply_slider_styles(theme)
 	_theme = theme
 	return theme
+
+
+## Gives a screen the pixel gold-and-forest look in one call: the shared theme
+## for its panels, fonts and buttons, plus nearest filtering so any texture or
+## nine-patch it draws keeps crisp pixel edges. Children inherit both.
+static func apply_pixel_ui(root: Control) -> void:
+	root.theme = menu_theme()
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 static func button_style(state: String) -> StyleBoxFlat:
 	if _styles.has(state):
 		return _styles[state] as StyleBoxFlat
 	var style := StyleBoxFlat.new()
-	style.set_corner_radius_all(14)
+	style.set_corner_radius_all(0)
+	style.anti_aliasing = false
 	style.set_content_margin_all(10)
 	style.border_color = GOLD
 	match state:
 		"hover":
 			style.bg_color = FOREST_LIFT
-			style.set_border_width_all(3)
-			style.shadow_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.85)
-			style.shadow_size = 14
+			style.set_border_width_all(PIXEL_BORDER)
 		"pressed":
 			style.bg_color = FOREST_DEEP
-			style.set_border_width_all(2)
-			style.shadow_size = 0
+			style.set_border_width_all(PIXEL_BORDER)
 		"disabled":
 			style.bg_color = Color(NIGHT.r, NIGHT.g, NIGHT.b, 0.85)
 			style.border_color = LOCKED
-			style.set_border_width_all(2)
+			style.set_border_width_all(PIXEL_BORDER)
 		"focus":
 			style.bg_color = Color(0, 0, 0, 0)
-			style.set_border_width_all(2)
-			style.shadow_size = 0
+			style.set_border_width_all(PIXEL_BORDER)
 		_:
 			style.bg_color = FOREST
-			style.set_border_width_all(2)
+			style.set_border_width_all(PIXEL_BORDER)
+	style.shadow_size = 0
 	_styles[state] = style
 	return style
 
@@ -94,11 +110,11 @@ static func panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(NIGHT.r, NIGHT.g, NIGHT.b, 0.92)
 	style.border_color = GOLD
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(18)
+	style.set_border_width_all(PIXEL_BORDER)
+	style.set_corner_radius_all(0)
+	style.anti_aliasing = false
 	style.set_content_margin_all(12)
-	style.shadow_color = Color(0, 0, 0, 0.45)
-	style.shadow_size = 18
+	style.shadow_size = 0
 	_styles["panel"] = style
 	return style
 

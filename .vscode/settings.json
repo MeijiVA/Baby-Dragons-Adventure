@@ -1,3 +1,4 @@
 {
-    "godotTools.editorPath.godot4": "c:\\Users\\MeijiVA\\Downloads\\Godot_v4.8-stable_win64.exe\\Godot_v4.8-stable_win64.exe"
+    "godotTools.editorPath.godot4": "c:\\Users\\MeijiVA\\Downloads\\Godot_v4.8-stable_win64.exe\\Godot_v4.8-stable_win64.exe",
+    "python-envs.defaultEnvManager": "ms-python.python:venv"
 }

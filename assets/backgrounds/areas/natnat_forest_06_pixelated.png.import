@@ -2,21 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://1wksrcxx6dxt"
-path="res://.godot/imported/ate_mj_handing_milk-20261216-222605-1223435241.png-3496c1b10e80ae63be75eded45f1089b.ctex"
+uid="uid://dow70xn3wlwoe"
+path="res://.godot/imported/natnat_forest_06_pixelated.png-26b9ad63413fb4eedd86b4e22ec2a359.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/generated/characters/ate_mj_handing_milk-20261216-222605-1223435241.png"
-dest_files=["res://.godot/imported/ate_mj_handing_milk-20261216-222605-1223435241.png-3496c1b10e80ae63be75eded45f1089b.ctex"]
+source_file="res://assets/backgrounds/areas/natnat_forest_06_pixelated.png"
+dest_files=["res://.godot/imported/natnat_forest_06_pixelated.png-26b9ad63413fb4eedd86b4e22ec2a359.ctex"]
 
 [params]
 
 compress/mode=0
 compress/high_quality=false
+compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -25,6 +26,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=false
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

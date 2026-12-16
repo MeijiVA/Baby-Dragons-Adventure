@@ -13,7 +13,6 @@ const GLIDE_GRAVITY_SCALE := 0.24
 const GLIDE_FALL_SPEED := 145.0
 const GLIDE_HORIZONTAL_SPEED := 210.0
 const GLIDE_HORIZONTAL_ACCELERATION := 720.0
-const GLIDE_SPRITE_SCALE := Vector2(1.14, 0.94)
 const WALL_SLIDE_SPEED := 112.0
 const WALL_GRAB_SLIDE_SPEED := 52.0
 const WALL_JUMP_HORIZONTAL_SPEED := 380.0
@@ -27,18 +26,20 @@ const CROUCHING_COLLISION_POSITION := Vector2(0.0, -44.0)
 const SHOT := preload("res://milk_shot.tscn")
 const FLAT := preload("res://flat_visuals.gd")
 const HURT_TINT := Color(1.0, 0.35, 0.25, 1.0)
-const ANIMATION_TEXTURE: Texture2D = preload("res://assets/characters/baby_dragon_all_animations.png")
-const ANIMATION_FRAME_WIDTH := 256
-const ANIMATION_FRAME_HEIGHT := 224
+const BABY_DRAGON_ATLAS_PATH := "res://assets/sprites/baby_dragon/baby_dragon_atlas.png"
+const ATLAS_CELL_SIZE := Vector2(552.0, 472.0)
+const ATLAS_FEET_OFFSET := Vector2(0.0, -184.0)
+const ATLAS_CHARACTER_HEIGHT := 400.0
+const CHARACTER_RENDER_HEIGHT := 143.0
 const SHOOT_ANIMATION_DURATION := 0.36
 const SHOOT_FRAME_DURATION := 0.06
+const MELEE_ANIMATION_DURATION := 0.42
 const WALK_FRAME_COUNT := 8
-const RUN_FRAME_COUNT := 8
+const MELEE_FRAME_COUNT := 4
 const WALK_STRIDE_LENGTH := 128.0
 const WALK_FRAME_STEP_DISTANCE := WALK_STRIDE_LENGTH / WALK_FRAME_COUNT * 0.8
 const DASH_DURATION := 0.42
 const DASH_FRAME_DURATION := 0.05
-const DASH_SPRITE_SCALE := 0.92
 const DASH_COOLDOWN := 0.85
 const DASH_ACCELERATION_DURATION := 0.08
 const DASH_RECOVERY_DURATION := 0.10
@@ -69,13 +70,6 @@ const HURT_EFFECT_OFFSET := Vector2(0.0, -54.0)
 const LIFE_LOSS_FALL_DURATION := 0.72
 const LIFE_LOSS_SETTLE_DURATION := 0.28
 const LIFE_LOSS_KNOCKBACK := Vector2(210.0, -340.0)
-const IDLE_SPRITE_SCALE := 1.026
-const IDLE_FRAME_OFFSETS := [Vector2(0.0, -95.0), Vector2(0.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
-const WALK_FRAME_OFFSETS := [Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(2, -94.5)]
-const JUMP_FRAME_OFFSETS := [Vector2(-10.5, -86), Vector2(-0.5, -86), Vector2(-2.5, -86), Vector2(5.5, -89)]
-const HURT_FRAME_OFFSETS := [Vector2(-2, -76.5), Vector2(0, -75.5), Vector2(-1.5, -75.5), Vector2(0, -75.5)]
-const SHOOT_FRAME_OFFSETS := [Vector2(0, -84), Vector2(0, -83), Vector2(0, -80), Vector2(0, -80), Vector2(0, -82), Vector2(0, -83)]
-const DASH_FRAME_OFFSETS := [Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100)]
 var facing := 1
 var invulnerable := 0.0
 var attack_cooldown := 0.0
@@ -86,8 +80,11 @@ var last_attack_direction := Vector2.RIGHT
 var animation_state := ""
 var animation_clock := 0.0
 var idle_clock := 0.0
+var hurt_animation_active := false
 var shoot_animation_active := false
 var shoot_animation_clock := 0.0
+var melee_animation_active := false
+var melee_animation_clock := 0.0
 var hurt_flash := 0.0
 var walk_distance := 0.0
 var dash_active := false
@@ -98,6 +95,9 @@ var dash_start_velocity := 0.0
 var dash_duration := DASH_DURATION
 var _base_sprite_scale := Vector2.ONE
 var _animation_frames: Dictionary = {}
+var _player_sprite_frames := SpriteFrames.new()
+var _atlas_texture: Texture2D
+var _normalized_sprite_scale := Vector2.ONE
 var double_jump_available := false
 var is_gliding := false
 var is_wall_grabbing := false
@@ -143,14 +143,25 @@ var debug_invulnerable := false
 
 func _ready() -> void:
 	sprite.position = Vector2.ZERO
-	_base_sprite_scale = sprite.scale
-	_animation_frames["idle"] = _build_atlas_row(0, 4)
-	_animation_frames["walk"] = _build_atlas_row(1, WALK_FRAME_COUNT)
-	_animation_frames["run"] = _build_atlas_row(2, 8)
-	_animation_frames["jump"] = _build_atlas_row(3, 4)
-	_animation_frames["hurt"] = _build_atlas_row(4, 4)
-	_animation_frames["shoot"] = _build_atlas_row(5, 6)
-	_animation_frames["dash"] = _build_atlas_row(6, 6)
+	# The atlas is pixel art; nearest keeps the pixels crisp when scaled.
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_base_sprite_scale = Vector2.ONE
+	_player_sprite_frames.remove_animation("default")
+	_animation_frames["walk"] = _build_atlas_frames("walk", 0, 8, true, 12.0)
+	_animation_frames["idle"] = _build_atlas_frames("idle", 1, 4, true, 4.0)
+	_animation_frames["glide"] = _build_atlas_frames("glide", 2, 4, true, 8.0)
+	_animation_frames["dash"] = _build_atlas_frames("dash", 3, 6, false, 14.0)
+	_animation_frames["hurt_damage"] = _build_atlas_frames("hurt_damage", 4, 4, false, 10.0)
+	_animation_frames["hurt_knockdown"] = _build_atlas_frames("hurt_knockdown", 5, 5, false, 10.0)
+	_animation_frames["hurt"] = _animation_frames["hurt_damage"] + _animation_frames["hurt_knockdown"]
+	_animation_frames["melee"] = _build_atlas_frames("melee", 6, 4, false, 14.0)
+	_animation_frames["melee_charged"] = _build_atlas_frames("melee_charged", 7, 3, true, 8.0)
+	_animation_frames["shoot"] = _build_atlas_frames("shoot", 8, 4, false, 12.0)
+	_animation_frames["shoot_charged"] = _build_atlas_frames("shoot_charged", 9, 4, false, 10.0)
+	_animation_frames["melee_charge"] = _animation_frames["melee_charged"]
+	_animation_frames["shoot_charge"] = _animation_frames["shoot_charged"]
+	_animation_frames["run"] = _animation_frames["walk"]
+	_animation_frames["jump"] = [_animation_frames["idle"][0]]
 	sprite.region_enabled = false
 	_collision_shape = $CollisionShape2D
 	_standing_capsule = (_collision_shape.shape as CapsuleShape2D).duplicate() as CapsuleShape2D
@@ -167,19 +178,43 @@ func _ready() -> void:
 		dash_duration = DASH_BOOST_UPGRADE.value
 	update_animation(0.0)
 
-func _build_atlas_row(row: int, frame_count: int) -> Array[Texture2D]:
+func _build_atlas_frames(
+	animation_name: String,
+	row: int,
+	frame_count: int,
+	loop: bool,
+	fps: float
+) -> Array[Texture2D]:
 	var frames: Array[Texture2D] = []
+	if frame_count <= 0:
+		return []
+	if _atlas_texture == null:
+		var atlas_file := FileAccess.open(BABY_DRAGON_ATLAS_PATH, FileAccess.READ)
+		if atlas_file == null:
+			push_warning("Could not open player animation atlas: %s" % BABY_DRAGON_ATLAS_PATH)
+			return []
+		var atlas_image := Image.new()
+		var image_error := atlas_image.load_png_from_buffer(
+			atlas_file.get_buffer(atlas_file.get_length())
+		)
+		if image_error != OK:
+			push_warning("Could not decode player animation atlas PNG (error %d)" % image_error)
+			return []
+		_atlas_texture = ImageTexture.create_from_image(atlas_image)
+	var atlas := _atlas_texture
+	_player_sprite_frames.add_animation(animation_name)
+	_player_sprite_frames.set_animation_loop(animation_name, loop)
+	_player_sprite_frames.set_animation_speed(animation_name, fps)
 	for index in range(frame_count):
 		var frame := AtlasTexture.new()
-		frame.atlas = ANIMATION_TEXTURE
+		frame.atlas = atlas
 		frame.region = Rect2(
-			float(index * ANIMATION_FRAME_WIDTH),
-			float(row * ANIMATION_FRAME_HEIGHT),
-			ANIMATION_FRAME_WIDTH,
-			ANIMATION_FRAME_HEIGHT
+			Vector2(float(index) * ATLAS_CELL_SIZE.x, float(row) * ATLAS_CELL_SIZE.y),
+			ATLAS_CELL_SIZE
 		)
 		frame.filter_clip = true
 		frames.append(frame)
+		_player_sprite_frames.add_frame(animation_name, frame)
 	return frames
 
 func _create_melee_area() -> void:
@@ -579,6 +614,10 @@ func _physics_process(delta: float) -> void:
 		shoot_animation_clock += delta
 		if shoot_animation_clock >= SHOOT_ANIMATION_DURATION:
 			shoot_animation_active = false
+	if melee_animation_active:
+		melee_animation_clock += delta
+		if melee_animation_clock >= MELEE_ANIMATION_DURATION:
+			melee_animation_active = false
 	var shoot_down := Input.is_action_pressed("shoot")
 	var shoot_pressed := shoot_down and not shoot_was_down
 	var shoot_released := not shoot_down and shoot_was_down
@@ -847,6 +886,7 @@ func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 	attack_cooldown = ATTACK_COOLDOWN
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
+	melee_animation_active = false
 	if burst or not GameState.multi_shot_active():
 		_spawn_milk_projectile(burst, aim_direction)
 	else:
@@ -873,6 +913,8 @@ func _spawn_milk_projectile(
 ) -> void:
 	var projectile_direction := aim_direction.rotated(deg_to_rad(spread_degrees)).normalized()
 	var projectile = SHOT.instantiate()
+	# Render milk shots and their glow above the player and world terrain.
+	projectile.z_index = 20
 	get_tree().current_scene.add_child(projectile)
 	_position_directional_marker(
 		"MuzzleOrigin",
@@ -906,8 +948,9 @@ func perform_melee(
 	_set_melee_hitbox(attack_direction)
 	attack_cooldown = ATTACK_COOLDOWN
 	charging_melee = false
-	shoot_animation_active = true
-	shoot_animation_clock = 0.0
+	melee_animation_active = true
+	melee_animation_clock = 0.0
+	shoot_animation_active = false
 	_melee_hit_targets.clear()
 	_melee_swing_damage = 2 if charged else 1
 	melee_area.monitoring = true
@@ -1108,6 +1151,8 @@ func _register_damage(damage: int = 1) -> void:
 	AudioManager.play_sfx("hurt")
 	invulnerable = GameSettings.hit_invulnerability_duration()
 	hurt_flash = 0.3
+	hurt_animation_active = true
+	animation_clock = 0.0
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
 		current_scene.combat_feedback(
@@ -1121,17 +1166,17 @@ func _register_damage(damage: int = 1) -> void:
 	changed.emit()
 
 
-func _spawn_dust(position: Vector2) -> void:
+func _spawn_dust(dust_position: Vector2) -> void:
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("spawn_dust"):
-		current_scene.spawn_dust(position)
+		current_scene.spawn_dust(dust_position)
 
 
 func _spawn_player_effect(
 	marker_name: String,
 	color: Color,
 	particle_count: int,
-	velocity: float,
+	effect_velocity: float,
 	lifetime: float
 ) -> void:
 	var current_scene := get_tree().current_scene
@@ -1140,7 +1185,7 @@ func _spawn_player_effect(
 			_marker_global_position(marker_name),
 			color,
 			particle_count,
-			velocity,
+			effect_velocity,
 			lifetime
 		)
 
@@ -1187,29 +1232,39 @@ func _update_life_loss_animation(delta: float) -> void:
 	else:
 		life_loss_settle_time -= delta
 		sprite.rotation = float(facing) * PI * 0.5
-		sprite.scale = _base_sprite_scale * Vector2(1.12, 0.62)
+		sprite.scale = _normalized_sprite_scale * Vector2(1.12, 0.62)
 		if is_instance_valid(blockout_body_visual):
 			blockout_body_visual.rotation = sprite.rotation
 			blockout_body_visual.scale = Vector2(1.12, 0.62)
 		if life_loss_settle_time <= 0.0:
 			life_loss_animation_active = false
 			sprite.rotation = 0.0
-			sprite.scale = _base_sprite_scale
+			sprite.scale = _normalized_sprite_scale
 			if is_instance_valid(blockout_body_visual):
 				blockout_body_visual.rotation = 0.0
 				blockout_body_visual.scale = Vector2.ONE
 
 
 func update_animation(delta: float) -> void:
+	if animation_state == "hurt" and animation_clock >= 0.9 and not life_loss_animation_active:
+		hurt_animation_active = false
 	var next_state := "idle"
-	if life_loss_animation_active or hurt_flash > 0:
+	if life_loss_animation_active or hurt_flash > 0 or hurt_animation_active:
 		next_state = "hurt"
 	elif dash_active:
 		next_state = "dash"
+	elif charging_melee:
+		next_state = "melee_charge"
+	elif charging_shot:
+		next_state = "shoot_charge"
+	elif melee_animation_active:
+		next_state = "melee"
 	elif shoot_animation_active:
 		next_state = "shoot"
 	elif is_wall_grabbing:
 		next_state = "hurt"
+	elif is_gliding:
+		next_state = "glide"
 	elif not is_on_floor():
 		next_state = "jump"
 	elif absf(velocity.x) > 10:
@@ -1227,60 +1282,58 @@ func update_animation(delta: float) -> void:
 		animation_clock += delta
 
 	var frame_index := 0
-	var offsets: Array = IDLE_FRAME_OFFSETS
 	match animation_state:
 		"hurt":
-			offsets = HURT_FRAME_OFFSETS
-			frame_index = mini(int((0.3 - hurt_flash) / 0.075), 3)
+			frame_index = mini(int(animation_clock * 10.0), 8)
 		"shoot":
-			offsets = SHOOT_FRAME_OFFSETS
-			frame_index = mini(int(shoot_animation_clock / SHOOT_FRAME_DURATION), 5)
+			frame_index = mini(int(shoot_animation_clock / SHOOT_FRAME_DURATION), 3)
+		"shoot_charge":
+			frame_index = mini(int(animation_clock * 8.0), 3)
+		"melee":
+			frame_index = mini(
+				int(melee_animation_clock / (MELEE_ANIMATION_DURATION / float(MELEE_FRAME_COUNT))),
+				MELEE_FRAME_COUNT - 1
+			)
+		"melee_charge":
+			frame_index = int(animation_clock * 6.0) % 3
 		"dash":
-			offsets = DASH_FRAME_OFFSETS
 			frame_index = mini(int(animation_clock / DASH_FRAME_DURATION), 5)
 		"jump":
-			offsets = JUMP_FRAME_OFFSETS
-			# Start on the airborne pose; the first sheet cell is a smaller takeoff pose.
-			frame_index = 1 if animation_clock < 0.12 else 2
+			frame_index = 0
+		"glide":
+			frame_index = int(animation_clock * 8.0) % 4
 		"walk":
-			offsets = WALK_FRAME_OFFSETS
 			# Advance the feet with traveled ground distance so they slow with movement.
 			frame_index = int(walk_distance / WALK_FRAME_STEP_DISTANCE) % WALK_FRAME_COUNT
 		"run":
-			offsets = WALK_FRAME_OFFSETS
-			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / RUN_FRAME_COUNT)) % RUN_FRAME_COUNT
+			frame_index = int(walk_distance / WALK_FRAME_STEP_DISTANCE) % WALK_FRAME_COUNT
 		"idle":
 			idle_clock += delta
-			var blink_phase := fmod(idle_clock, 3.8)
-			# Keep a stable centered pose; blink briefly every few seconds.
-			frame_index = 1 if blink_phase >= 3.66 else 0
+			# Hold the first idle pose until the existing idle clock reaches two seconds.
+			frame_index = 0 if idle_clock < 2.0 else int((idle_clock - 2.0) * 4.0) % 4
 
 	var frames: Array = _animation_frames[animation_state]
+	if frames.is_empty():
+		return
+	frame_index = clampi(frame_index, 0, frames.size() - 1)
 	sprite.texture = frames[frame_index]
 	sprite.modulate.a = (
 		1.0
 		if GameSettings.reduced_flash
 		else (0.45 if invulnerable > 0.0 and int(invulnerable * 12.0) % 2 == 0 else 1.0)
 	)
-	var anchor: Vector2 = offsets[frame_index]
-	# Mirror the small per-frame centering correction along with the character.
-	sprite.offset = Vector2(anchor.x * facing, anchor.y)
-	# Match idle's visible height and floor alignment to the dash's upright pose.
-	var animation_scale := IDLE_SPRITE_SCALE if animation_state == "idle" else 1.0
-	if animation_state == "dash":
-		animation_scale = DASH_SPRITE_SCALE
-	if animation_state == "jump":
-		animation_scale = 1.1
-	sprite.scale = (
-		_base_sprite_scale * GLIDE_SPRITE_SCALE
-		if is_gliding
-		else _base_sprite_scale * animation_scale
-	)
+	var normalized_scale := _base_sprite_scale * (CHARACTER_RENDER_HEIGHT / ATLAS_CHARACTER_HEIGHT)
+	sprite.offset = ATLAS_FEET_OFFSET
+	sprite.flip_h = facing < 0
+	sprite.scale = normalized_scale
 	if is_crouching:
 		sprite.scale.y *= 0.72
-		sprite.position.y = 18.0
+		sprite.position.y = 22.0
 	else:
-		sprite.position.y = 0.0
+		# Nudge the visible boots onto the terrain surface without moving the
+		# collision body or changing platforming physics.
+		sprite.position.y = 4.0
+	_normalized_sprite_scale = sprite.scale
 	if is_instance_valid(blockout_body_visual):
 		# Hurt flash and invulnerability blink live on the sprite's modulate, so
 		# mirror both onto the flat body.

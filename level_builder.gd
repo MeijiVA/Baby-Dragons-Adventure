@@ -5,39 +5,95 @@ const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
 const ROUTE_HAZARD_SCRIPT := preload("res://route_hazard.gd")
 const FLAT := preload("res://flat_visuals.gd")
 const FLAT_GROUND_Y := 650.0
+const GROUND_BODY_DEPTH := 3000.0
+const GROUND_TEXTURE_RAISE := 18.0
+const PLATFORM_TEXTURE_HEIGHT := 68
+const GROUND_END_PADDING := 2400.0
 const BOSS_ARENA_WALL_HEIGHT := 2400.0
 const BOSS_ARENA_WALL_WIDTH := 48.0
 const BOSS_ARENA_WALL_SINK := 400.0
+const BRIDGE_WAVES_BY_AREA := {
+	1: [[1, 1, 2], [2, 2, 2]],
+	2: [[3, 3], [4, 2, 2]],
+	3: [[1, 1, 1, 1, 2, 2], [3, 3, 1, 1]],
+	4: [[1, 2, 3, 4], [1, 2, 3, 4, 1, 2, 3, 4]]
+}
+const BRIDGE_SPAWN_BATCH_SIZE := 2
+const BRIDGE_SPAWN_INTERVAL := 5.0
+const BRIDGE_WAVE_X_SPACING := 150.0
 const AMBUSH_ROLE_VARIANTS := {
 	"charger": 1,
 	"ambusher": 2,
 	"armored": 3,
 	"lunger": 4
 }
+## Spike hazards. The thorns sheet is one cluster row on transparent ground; the
+## opaque rows measured from its alpha channel are kept so the art fills the
+## hazard footprint. The full sheet width stays in the region so texture_repeat
+## tiles the clusters evenly across wide hazards.
+const THORNS_TEXTURE_PATH := "res://assets/backgrounds/forest_thorns_pixelated.png"
+const THORNS_SOURCE_RECT := Rect2(0.0, 54.0, 1536.0, 880.0)
+const HAZARD_DEFAULT_WIDTH := 64.0
+const HAZARD_HEIGHT := 76.0
+## Player movement copied from player.gd and combat_upgrades/dash_boost.tres so
+## long spike spans are sized against the real numbers.
+const PLAYER_RUN_SPEED := 180.0
+const PLAYER_BOOT_SPEED := 220.0
+const PLAYER_JUMP_VELOCITY := -650.0
+const PLAYER_DOUBLE_JUMP_VELOCITY := -560.0
+const PLAYER_GRAVITY := 1250.0
+const PLAYER_DASH_SPEED := 460.0
+const PLAYER_DASH_LONG_DURATION := 0.62
+const PLAYER_DASH_ACCEL_TIME := 0.08
+const PLAYER_DASH_RECOVERY_TIME := 0.10
+## One full long dash from a run start:
+## 0.08 s accel at (180+460)/2 = 320 px/s -> 25.6 px
+## 0.44 s cruise at 460 px/s -> 202.4 px
+## 0.10 s recovery at 320 px/s -> 32.0 px
+## total 260.0 px. Rounded down to the 4 px art grid so one dash clears the span.
+const LONG_DASH_DISTANCE := (
+	(PLAYER_RUN_SPEED + PLAYER_DASH_SPEED) * 0.5 * PLAYER_DASH_ACCEL_TIME
+	+ PLAYER_DASH_SPEED
+		* (PLAYER_DASH_LONG_DURATION - PLAYER_DASH_ACCEL_TIME - PLAYER_DASH_RECOVERY_TIME)
+	+ (PLAYER_RUN_SPEED + PLAYER_DASH_SPEED) * 0.5 * PLAYER_DASH_RECOVERY_TIME
+)
+const LONG_SPIKE_WIDTH := 256.0
 
 var gameplay: Node2D
 var level_data: LevelData
 var blockout_test_mode := false
+var _platform_tile_texture: Texture2D
+var _ground_tile_texture: Texture2D
+var _bridge_encounters: Dictionary = {}
 
 
-func setup(owner: Node2D, data: LevelData) -> void:
-	gameplay = owner
+func setup(gameplay_owner: Node2D, data: LevelData) -> void:
+	gameplay = gameplay_owner
 	level_data = data
+	_platform_tile_texture = _make_platform_tile_texture()
+	_ground_tile_texture = _make_ground_tile_texture()
+
+
+func _process(delta: float) -> void:
+	if GameState.paused:
+		return
+	for trigger_flag in _bridge_encounters.keys():
+		if not _bridge_encounters.has(trigger_flag):
+			continue
+		var encounter: Dictionary = _bridge_encounters[trigger_flag]
+		var waves: Array = encounter["waves"]
+		var wave: Array = waves[int(encounter["wave_index"])]
+		if int(encounter["next_spawn_index"]) >= wave.size():
+			continue
+		encounter["spawn_timer"] = maxf(0.0, float(encounter["spawn_timer"]) - delta)
+		if float(encounter["spawn_timer"]) <= 0.0:
+			_spawn_bridge_wave_batch(StringName(trigger_flag))
 
 
 func build_platform_route() -> void:
-	var profile := level_data.terrain_profile
-	for segment in profile:
-		var start_x: float = float(segment["start_x"])
-		var segment_end_x: float = float(segment["end_x"])
-		var top_y: float = float(segment["top_y"])
-		add_platform(
-			(start_x + segment_end_x) * 0.5,
-			top_y,
-			segment_end_x - start_x,
-			180.0,
-			_ground_tint()
-		)
+	_add_flat_route_ground()
+	_add_route_boundary_wall(0.0, "RouteStartWall")
+	_add_route_boundary_wall(level_data.route_length + 120.0, "RouteEndWall")
 	for block in level_data.terrain_blocks:
 		add_terrain_block(
 			float(block.get("x", 0.0)),
@@ -46,9 +102,10 @@ func build_platform_route() -> void:
 			float(block.get("height", 96.0))
 		)
 	for bridge in level_data.bridges:
+		var bridge_x := float(bridge.get("x", 0.0))
 		add_bridge(
-			float(bridge.get("x", 0.0)),
-			float(bridge.get("top_y", FLAT_GROUND_Y)),
+			bridge_x,
+			route_surface_y(bridge_x),
 			float(bridge.get("width", 520.0)),
 			_bridge_ambush_archetypes(bridge)
 		)
@@ -94,11 +151,7 @@ func add_terrain_block(
 	shape.size = Vector2(width, height)
 	collision.shape = shape
 	body.add_child(collision)
-	var visual := ColorRect.new()
-	visual.position = Vector2(-width * 0.5, -height * 0.5)
-	visual.size = Vector2(width, height)
-	visual.color = FLAT.PLATFORM if is_platform else FLAT.TERRAIN
-	body.add_child(visual)
+	body.add_child(_make_platform_visual(width, height, is_platform))
 	_apply_terrain_type(body, collision, is_platform)
 	add_child(body)
 	return body
@@ -111,25 +164,43 @@ func add_bridge(
 	ambush_archetypes: Array[String] = []
 ) -> StaticBody2D:
 	var bridge := add_terrain_block(center_x, top_y, width, 42.0, true)
+	bridge.name = "BridgeEventFloor"
+	bridge.visible = false
 	var trigger := Area2D.new()
-	trigger.position = Vector2(center_x, top_y - 90.0)
+	trigger.name = "BridgeEncounterTrigger"
+	trigger.position = Vector2(center_x, top_y - 48.0)
 	trigger.collision_layer = 0
 	trigger.collision_mask = 1
 	var trigger_flag := StringName(
-		"bridge_ambush_%s_%d" % [str(level_data.level_id), roundi(center_x)]
+		"bridge_event_cleared_%s_%d" % [str(level_data.level_id), roundi(center_x)]
 	)
 	trigger.add_to_group("ambush_triggers")
 	trigger.set_meta("ambush_flag", trigger_flag)
 	trigger.set_meta("ambush_archetypes", ambush_archetypes)
+	var half_width := maxf(width * 0.5 + 100.0, 700.0)
+	trigger.set_meta("bridge_center_x", center_x)
+	trigger.set_meta("bridge_half_width", half_width)
 	trigger.monitoring = not GameState.has_story_flag(trigger_flag)
 	var collision := CollisionShape2D.new()
 	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
-	shape.size = Vector2(width * 0.8, 120.0)
+	shape.size = Vector2(width, 180.0)
 	collision.shape = shape
 	trigger.add_child(collision)
 	trigger.body_entered.connect(_on_bridge_trigger.bind(trigger))
 	add_child(trigger)
+	_add_arena_wall(
+		center_x - half_width,
+		"BridgeArenaWallLeft_%d" % roundi(center_x),
+		"bridge_arena_walls",
+		trigger_flag
+	)
+	_add_arena_wall(
+		center_x + half_width,
+		"BridgeArenaWallRight_%d" % roundi(center_x),
+		"bridge_arena_walls",
+		trigger_flag
+	)
 	return bridge
 
 
@@ -147,21 +218,127 @@ func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
 		"ambush_archetypes",
 		level_data.bridge_ambush_archetypes
 	)
-	var variant := _choose_ambush_variant(allowed_archetypes)
-	if variant == 0:
+	if allowed_archetypes.is_empty():
 		return
-	GameState.set_story_flag(trigger_flag)
-	gameplay.spawn_enemy(
-		Vector2(
-			trigger.position.x,
-			route_surface_y(trigger.position.x) - 360.0
-		),
-		level_data.bridge_enemy_hp,
-		false,
-		variant,
-		false,
-		false
+	var half_width := float(trigger.get_meta("bridge_half_width", 300.0))
+	var center_x := float(trigger.get_meta("bridge_center_x", trigger.position.x))
+	_set_bridge_walls_active(trigger_flag, true)
+	gameplay.call("begin_bridge_encounter", center_x, half_width)
+	gameplay.call("show_hint", "Bridge encounter - wave 1 of 2!")
+	_bridge_encounters[trigger_flag] = {
+		"waves": _bridge_waves_for_area(),
+		"center_x": center_x,
+		"wave_index": 0,
+		"next_spawn_index": 0,
+		"alive": 0,
+		"spawn_timer": 0.0
+	}
+	_start_bridge_wave(trigger_flag, 0)
+
+
+func _bridge_waves_for_area() -> Array:
+	var configured: Array = BRIDGE_WAVES_BY_AREA.get(
+		level_data.level_order,
+		[[1, 2, 3, 4], [1, 1, 2, 2, 3, 3, 4, 4]]
 	)
+	return configured.duplicate(true)
+
+
+func _start_bridge_wave(trigger_flag: StringName, wave_index: int) -> void:
+	if not _bridge_encounters.has(trigger_flag):
+		return
+	var encounter: Dictionary = _bridge_encounters[trigger_flag]
+	encounter["wave_index"] = wave_index
+	encounter["next_spawn_index"] = 0
+	encounter["alive"] = 0
+	encounter["spawn_timer"] = 0.0
+	gameplay.call("show_hint", "Bridge encounter - wave %d of 2!" % (wave_index + 1))
+	_spawn_bridge_wave_batch(trigger_flag)
+
+
+func _spawn_bridge_wave_batch(trigger_flag: StringName) -> void:
+	if not _bridge_encounters.has(trigger_flag):
+		return
+	var encounter: Dictionary = _bridge_encounters[trigger_flag]
+	var wave_index := int(encounter["wave_index"])
+	var wave: Array = encounter["waves"][wave_index]
+	var center_x := float(encounter["center_x"])
+	var batch_end := mini(
+		int(encounter["next_spawn_index"]) + BRIDGE_SPAWN_BATCH_SIZE,
+		wave.size()
+	)
+	while int(encounter["next_spawn_index"]) < batch_end:
+		var spawn_index := int(encounter["next_spawn_index"])
+		var variant := int(wave[spawn_index])
+		var offset := (
+			(float(spawn_index) - float(wave.size() - 1) * 0.5) * BRIDGE_WAVE_X_SPACING
+		)
+		var enemy: Node = gameplay.spawn_enemy(
+			Vector2(center_x + offset, route_surface_y(center_x + offset) - 48.0),
+			level_data.bridge_enemy_hp,
+			false,
+			variant,
+			false,
+			false,
+			&""
+		)
+		if is_instance_valid(enemy):
+			encounter["alive"] = int(encounter["alive"]) + 1
+			enemy.defeated.connect(
+				_on_bridge_enemy_defeated.bind(trigger_flag, wave_index)
+			)
+		encounter["next_spawn_index"] = spawn_index + 1
+	if int(encounter["next_spawn_index"]) < wave.size():
+		encounter["spawn_timer"] = BRIDGE_SPAWN_INTERVAL
+	else:
+		encounter["spawn_timer"] = 0.0
+	_maybe_finish_bridge_wave(trigger_flag)
+
+
+func _on_bridge_enemy_defeated(trigger_flag: StringName, wave_index: int) -> void:
+	if not _bridge_encounters.has(trigger_flag):
+		return
+	var encounter: Dictionary = _bridge_encounters[trigger_flag]
+	if int(encounter["wave_index"]) != wave_index:
+		return
+	encounter["alive"] = maxi(0, int(encounter["alive"]) - 1)
+	_maybe_finish_bridge_wave(trigger_flag)
+
+
+func _maybe_finish_bridge_wave(trigger_flag: StringName) -> void:
+	if not _bridge_encounters.has(trigger_flag):
+		return
+	var encounter: Dictionary = _bridge_encounters[trigger_flag]
+	var waves: Array = encounter["waves"]
+	var wave_index := int(encounter["wave_index"])
+	var wave: Array = waves[wave_index]
+	if int(encounter["alive"]) > 0 or int(encounter["next_spawn_index"]) < wave.size():
+		return
+	if wave_index + 1 < waves.size():
+		_start_bridge_wave(trigger_flag, wave_index + 1)
+	else:
+		_finish_bridge_encounter(trigger_flag)
+
+
+func _finish_bridge_encounter(trigger_flag: StringName) -> void:
+	_bridge_encounters.erase(trigger_flag)
+	_set_bridge_walls_active(trigger_flag, false)
+	GameState.set_story_flag(trigger_flag)
+	GameState.save_progress()
+	gameplay.call("end_bridge_encounter")
+	gameplay.call("show_hint", "Bridge clear! You can proceed.")
+
+
+func _set_bridge_walls_active(trigger_flag: StringName, active: bool) -> void:
+	for wall in get_tree().get_nodes_in_group("bridge_arena_walls"):
+		if not is_instance_valid(wall):
+			continue
+		if StringName(wall.get_meta("bridge_encounter_flag", &"")) != trigger_flag:
+			continue
+		(wall as CanvasItem).visible = active
+		var wall_shape := wall.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if wall_shape:
+			wall_shape.set_deferred("disabled", not active)
 
 
 func _bridge_ambush_archetypes(bridge: Dictionary) -> Array[String]:
@@ -231,12 +408,9 @@ func _add_authored_set_piece(piece: Dictionary) -> void:
 			route_obstacle.add_to_group("authored_set_piece")
 
 
-func route_surface_y(world_x: float) -> float:
-	for segment in level_data.terrain_profile:
-		var start_x: float = float(segment["start_x"])
-		var segment_end_x: float = float(segment["end_x"])
-		if world_x >= start_x and world_x < segment_end_x:
-			return float(segment["top_y"])
+func route_surface_y(_world_x: float) -> float:
+	# This area uses one continuous, level floor so every spawn and pickup stays
+	# aligned with the surface after terrain-profile ground was removed.
 	return FLAT_GROUND_Y
 
 
@@ -286,10 +460,19 @@ func build_boss_arena(
 
 
 func _add_boss_arena_wall(wall_x: float, wall_name: String) -> StaticBody2D:
+	return _add_arena_wall(wall_x, wall_name, "boss_arena_walls")
+
+
+func _add_arena_wall(
+	wall_x: float,
+	wall_name: String,
+	wall_group: String,
+	bridge_flag: StringName = &""
+) -> StaticBody2D:
 	var surface_y := route_surface_y(wall_x)
 	var body := StaticBody2D.new()
 	body.name = wall_name
-	body.add_to_group("boss_arena_walls")
+	body.add_to_group(wall_group)
 	body.collision_layer = 4
 	body.collision_mask = 0
 	body.position = Vector2(
@@ -301,13 +484,12 @@ func _add_boss_arena_wall(wall_x: float, wall_name: String) -> StaticBody2D:
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(BOSS_ARENA_WALL_WIDTH, BOSS_ARENA_WALL_HEIGHT)
 	collision.shape = shape
-	# The arena walls do not exist until the boss fight starts: built hidden and
-	# without collision so walking up to the gate shows nothing, and so the
-	# player's ledge-grab raycasts cannot catch on a wall that is not there yet.
+	# Encounter walls begin hidden and non-solid until their trigger fires.
 	collision.disabled = true
 	body.add_child(collision)
-	# gameplay.gd reads this flag back through _boss_arena_walls_active().
 	body.set_meta("boss_arena_wall_active", false)
+	if bridge_flag != &"":
+		body.set_meta("bridge_encounter_flag", bridge_flag)
 	body.visible = false
 	var visual := Polygon2D.new()
 	visual.name = "BlockoutWall"
@@ -379,6 +561,10 @@ func add_moving_platform(
 
 
 func _make_platform_visual(width: float, height: float, is_platform: bool) -> Node:
+	if is_platform and _platform_tile_texture != null:
+		return _make_textured_platform(width, height)
+	if not is_platform and _ground_tile_texture != null:
+		return _make_tiled_visual(width, height, _ground_tile_texture, "AreaGroundArt")
 	# WALL and PLATFORM share the shape but never the colour: platfoms are cool
 	# blue, solid terrain is earth brown.
 	var block := Polygon2D.new()
@@ -399,6 +585,160 @@ func _make_platform_visual(width: float, height: float, is_platform: bool) -> No
 	surface.z_index = -1
 	block.add_child(surface)
 	return block
+
+
+func _make_textured_platform(width: float, height: float) -> Node:
+	var visual := TextureRect.new()
+	visual.name = "AreaPlatformArt"
+	visual.position = Vector2(-width * 0.5, -height * 0.5)
+	visual.size = Vector2(width, PLATFORM_TEXTURE_HEIGHT)
+	visual.texture = _platform_tile_texture
+	visual.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	visual.stretch_mode = TextureRect.STRETCH_TILE
+	visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visual.z_index = -1
+	return visual
+
+
+func _make_tiled_visual(
+	width: float,
+	height: float,
+	texture: Texture2D,
+	visual_name: String
+) -> TextureRect:
+	var visual := TextureRect.new()
+	visual.name = visual_name
+	visual.position = Vector2(-width * 0.5, -height * 0.5 - GROUND_TEXTURE_RAISE)
+	visual.size = Vector2(width, height + GROUND_TEXTURE_RAISE)
+	visual.texture = texture
+	visual.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	visual.stretch_mode = TextureRect.STRETCH_TILE
+	visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visual.z_index = -1
+	return visual
+
+
+func _make_platform_tile_texture() -> Texture2D:
+	if level_data.platform_art_path.is_empty():
+		return null
+	var source := load(level_data.platform_art_path) as Texture2D
+	if source == null:
+		push_warning("Could not load platform art: %s" % level_data.platform_art_path)
+		return null
+	var atlas := source.get_image()
+	if atlas == null or atlas.is_empty():
+		return null
+	var row_start := level_data.platform_art_row * 200 + 48
+	var crop := Rect2i(160, row_start, mini(256, atlas.get_width() - 160), 136)
+	var tile_image := atlas.get_region(crop)
+	for y in range(tile_image.get_height()):
+		for x in range(tile_image.get_width()):
+			var pixel := tile_image.get_pixel(x, y)
+			if pixel.r > 0.48 and pixel.b > 0.48 and pixel.g < 0.34:
+				tile_image.set_pixel(x, y, Color.TRANSPARENT)
+	tile_image.resize(tile_image.get_width(), PLATFORM_TEXTURE_HEIGHT, Image.INTERPOLATE_NEAREST)
+	return ImageTexture.create_from_image(tile_image)
+
+
+func _make_ground_tile_texture() -> Texture2D:
+	if level_data.ground_art_path.is_empty():
+		return null
+	var source := load(level_data.ground_art_path) as Texture2D
+	if source == null:
+		push_warning("Could not load ground art: %s" % level_data.ground_art_path)
+		return null
+	var atlas := source.get_image()
+	if atlas == null or atlas.is_empty():
+		return null
+	var row_starts := [0, 230, 448, 655, 875]
+	var row_heights := [225, 210, 205, 215, 220]
+	var row := clampi(level_data.ground_art_row, 0, row_starts.size() - 1)
+	var crop := Rect2i(240, row_starts[row], 256, row_heights[row])
+	if crop.end.x > atlas.get_width() or crop.end.y > atlas.get_height():
+		push_warning("Ground tile row is outside its texture atlas.")
+		return null
+	return ImageTexture.create_from_image(atlas.get_region(crop))
+
+
+func _add_flat_route_ground() -> void:
+	var ground_width := level_data.route_length + GROUND_END_PADDING * 2.0
+	var ground := StaticBody2D.new()
+	ground.name = "ContinuousGround"
+	ground.collision_layer = 8
+	ground.collision_mask = 0
+	ground.add_to_group("wall_grabbable")
+	ground.position = Vector2(
+		level_data.route_length * 0.5,
+		FLAT_GROUND_Y + GROUND_BODY_DEPTH * 0.5
+	)
+	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(ground_width, GROUND_BODY_DEPTH)
+	collision.shape = shape
+	ground.add_child(collision)
+	ground.add_child(_make_flat_ground_visual(ground_width, GROUND_BODY_DEPTH))
+	add_child(ground)
+
+
+func _make_flat_ground_visual(width: float, height: float) -> Node2D:
+	var visual := Node2D.new()
+	visual.name = "ContinuousGroundArt"
+	visual.position.y = -height * 0.5
+	visual.z_index = -1
+	var tile_height := 0.0
+	if _ground_tile_texture != null:
+		tile_height = minf(_ground_tile_texture.get_size().y, height)
+	var fill := ColorRect.new()
+	fill.position = Vector2(-width * 0.5, tile_height - GROUND_TEXTURE_RAISE)
+	fill.size = Vector2(width, height - tile_height + GROUND_TEXTURE_RAISE)
+	fill.color = _ground_fill_color()
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visual.add_child(fill)
+	if _ground_tile_texture != null:
+		var top_tile := TextureRect.new()
+		top_tile.name = "TerrainTileTop"
+		top_tile.position = Vector2(-width * 0.5, -GROUND_TEXTURE_RAISE)
+		top_tile.size = Vector2(width, tile_height)
+		top_tile.texture = _ground_tile_texture
+		top_tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		top_tile.stretch_mode = TextureRect.STRETCH_TILE
+		top_tile.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		top_tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visual.add_child(top_tile)
+	return visual
+
+
+func _ground_fill_color() -> Color:
+	match level_data.ground_art_row:
+		0:
+			return Color("70421d")
+		1:
+			return Color("82501f")
+		2:
+			return Color("46483e")
+		3:
+			return Color("29252a")
+		4:
+			return Color("263c62")
+	return FLAT.TERRAIN
+
+
+func _add_route_boundary_wall(wall_x: float, wall_name: String) -> void:
+	var wall := StaticBody2D.new()
+	wall.name = wall_name
+	wall.collision_layer = 4
+	wall.collision_mask = 0
+	wall.position = Vector2(wall_x, 0.0)
+	var collision := CollisionShape2D.new()
+	collision.name = "CollisionShape2D"
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(64.0, 6000.0)
+	collision.shape = shape
+	wall.add_child(collision)
+	add_child(wall)
 
 
 func add_route_obstacle(x: float, y: float) -> StaticBody2D:
@@ -426,12 +766,12 @@ func add_route_obstacle(x: float, y: float) -> StaticBody2D:
 
 
 func add_level_marker(x: float, text: String) -> void:
-	var sign := Label.new()
-	sign.text = text
-	sign.position = Vector2(x, 405)
-	sign.add_theme_font_size_override("font_size", 21)
-	sign.add_theme_color_override("font_color", Color(1.0, 0.94, 0.75))
-	add_child(sign)
+	var marker_label := Label.new()
+	marker_label.text = text
+	marker_label.position = Vector2(x, 405)
+	marker_label.add_theme_font_size_override("font_size", 21)
+	marker_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.75))
+	add_child(marker_label)
 
 
 func add_goal_pole() -> void:
@@ -453,8 +793,17 @@ func add_goal_pole() -> void:
 
 func spawn_route_hazards() -> void:
 	if level_data.hazards.is_empty():
+		var span_width := (
+			float(level_data.hazard_width)
+			if level_data.hazard_width > 0.0
+			else HAZARD_DEFAULT_WIDTH
+		)
 		for hazard_x in level_data.hazard_positions:
-			spawn_hazard(hazard_x, route_surface_y(hazard_x))
+			spawn_hazard(
+				hazard_x,
+				route_surface_y(hazard_x),
+				{"type": "static", "width": span_width}
+			)
 	else:
 		for definition in level_data.hazards:
 			var hazard_x := float(definition.get("x", 0.0))
@@ -474,32 +823,51 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	hazard.add_to_group("spike_hazards")
 	hazard.set_script(ROUTE_HAZARD_SCRIPT)
 	hazard.call("configure", definition)
+	# Actors sits behind world terrain at z=-10. Pin hazard art into world z-space
+	# above the ground texture, while leaving the player (z=10) in front of it.
+	hazard.z_as_relative = false
+	hazard.z_index = 1
 	hazard.position = Vector2(x, y)
 	hazard.collision_layer = 0
 	hazard.collision_mask = 1
+	var hazard_width := maxf(float(definition.get("width", HAZARD_DEFAULT_WIDTH)), HAZARD_DEFAULT_WIDTH)
+	# Optional: size the span by how long crossing it takes at run speed.
+	var span_seconds := float(definition.get("span_seconds", 0.0))
+	if span_seconds > 0.0:
+		hazard_width = maxf(hazard_width, ceilf(PLAYER_RUN_SPEED * span_seconds / 4.0) * 4.0)
+	var is_timed := StringName(str(definition.get("type", "static"))) == &"timed"
+	# Built first so a missing sheet leaves the polygon visible as the fallback.
+	var thorns := _create_hazard_thorns(hazard_width)
 	var warning_glow := Polygon2D.new()
 	var glow_points := PackedVector2Array()
+	var glow_half_width := maxf(56.0, hazard_width * 0.6)
 	for point_index in range(16):
 		var angle := TAU * float(point_index) / 16.0
-		glow_points.append(Vector2(cos(angle) * 49.0, sin(angle) * 11.0))
+		glow_points.append(Vector2(cos(angle) * glow_half_width, sin(angle) * 11.0))
 	warning_glow.polygon = glow_points
 	warning_glow.position = Vector2(0, -4)
 	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
 	warning_glow.z_index = 0
 	hazard.add_child(warning_glow)
-	var hazard_width := float(definition.get("width", 64.0))
 	# Timed hazards recolour this node through route_hazard.gd, so the shape
-	# doubles as the active/inactive indicator.
+	# doubles as the active/inactive indicator and stays visible behind the
+	# thorns. Every other hazard hides it and is drawn by the thorns sprite.
 	var hazard_block := Polygon2D.new()
 	hazard_block.name = "HazardVisual"
-	hazard_block.position = Vector2(0.0, -25.0)
+	hazard_block.position = Vector2(0.0, -HAZARD_HEIGHT * 0.5)
 	hazard_block.polygon = FLAT.rect_points(
-		Vector2(hazard_width, 50.0),
-		Vector2(-hazard_width * 0.5, -25.0)
+		Vector2(hazard_width, HAZARD_HEIGHT),
+		Vector2(-hazard_width * 0.5, -HAZARD_HEIGHT * 0.5)
 	)
-	hazard_block.color = FLAT.HAZARD
+	hazard_block.color = (
+		FLAT.HAZARD
+		if is_timed or thorns == null
+		else Color(FLAT.HAZARD.r, FLAT.HAZARD.g, FLAT.HAZARD.b, 0.0)
+	)
 	hazard_block.z_index = 1
 	hazard.add_child(hazard_block)
+	if thorns != null:
+		hazard.add_child(thorns)
 	var warning_sign := Node2D.new()
 	warning_sign.position = Vector2(0, -126)
 	warning_sign.z_index = 2
@@ -524,13 +892,136 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	var collision := CollisionShape2D.new()
 	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
-	shape.size = Vector2(hazard_width, 50.0)
-	collision.position.y = -25.0
+	shape.size = Vector2(hazard_width, HAZARD_HEIGHT)
+	collision.position.y = -HAZARD_HEIGHT * 0.5
 	collision.shape = shape
 	hazard.add_child(collision)
 	hazard.body_entered.connect(_on_hazard_body)
 	var actors := gameplay.get_node("Actors") as Node2D
 	actors.add_child(hazard)
+
+
+## Each area gets a hazard silhouette suited to its setting. Forest keeps the
+## thorn sprite; the other maps use pixel-art-style pointed silhouettes with
+## distinct materials (village wood, castle crystals, prison iron, sky ice,
+## cavern crystals). All art rises from the route surface and is enlarged
+## independently of the collision footprint.
+func _create_hazard_thorns(hazard_width: float) -> Node2D:
+	var thorns := Node2D.new()
+	thorns.name = "HazardThorns"
+	thorns.z_index = 1
+	if level_data.level_order == 1:
+		if not ResourceLoader.exists(THORNS_TEXTURE_PATH):
+			return null
+		var texture := load(THORNS_TEXTURE_PATH) as Texture2D
+		if texture == null:
+			return null
+		var art_scale := HAZARD_HEIGHT / THORNS_SOURCE_RECT.size.y
+		var sprite := Sprite2D.new()
+		sprite.texture = texture
+		sprite.centered = true
+		sprite.region_enabled = true
+		sprite.region_rect = Rect2(
+			THORNS_SOURCE_RECT.position,
+			Vector2(hazard_width / art_scale, THORNS_SOURCE_RECT.size.y)
+		)
+		sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sprite.scale = Vector2(art_scale, art_scale)
+		sprite.position.y = -HAZARD_HEIGHT * 0.5
+		thorns.add_child(sprite)
+		return thorns
+
+	var palette := _hazard_palette()
+	var pitch := float(palette["pitch"])
+	var spike_width := float(palette["spike_width"])
+	var base_color: Color = palette["base"]
+	var main_color: Color = palette["main"]
+	var highlight: Color = palette["highlight"]
+	var style := int(palette["style"])
+	_add_hazard_polygon(
+		thorns,
+		PackedVector2Array([
+			Vector2(-hazard_width * 0.5, -9),
+			Vector2(hazard_width * 0.5, -9),
+			Vector2(hazard_width * 0.5, 0),
+			Vector2(-hazard_width * 0.5, 0)
+		]),
+		base_color
+	)
+	var spike_count := maxi(2, ceili(hazard_width / pitch))
+	var actual_pitch := hazard_width / float(spike_count)
+	for index in range(spike_count):
+		var center_x := -hazard_width * 0.5 + actual_pitch * (float(index) + 0.5)
+		var height := HAZARD_HEIGHT * (0.58 + float((index * 7 + style * 3) % 5) * 0.08)
+		var half_width := minf(spike_width * 0.5, actual_pitch * 0.48)
+		var tip_x := center_x + (actual_pitch * 0.16 if index % 2 == 0 else -actual_pitch * 0.16)
+		var points := PackedVector2Array([
+			Vector2(center_x - half_width, -8.0),
+			Vector2(tip_x, -height),
+			Vector2(center_x + half_width, -8.0)
+		])
+		_add_hazard_polygon(thorns, points, main_color)
+		var facet := PackedVector2Array([
+			Vector2(center_x - half_width * 0.52, -12.0),
+			Vector2(tip_x, -height + height * 0.14),
+			Vector2(tip_x + half_width * 0.12, -18.0)
+		])
+		_add_hazard_polygon(thorns, facet, highlight)
+		if style == 4:
+			# Prison stakes have crossbars, unlike the organic and crystal shapes.
+			_add_hazard_polygon(
+				thorns,
+				PackedVector2Array([
+					Vector2(center_x - half_width * 0.7, -height * 0.48),
+					Vector2(center_x + half_width * 0.7, -height * 0.48),
+					Vector2(center_x + half_width * 0.7, -height * 0.38),
+					Vector2(center_x - half_width * 0.7, -height * 0.38)
+				]),
+				base_color
+			)
+	return thorns
+
+
+func _hazard_palette() -> Dictionary:
+	match level_data.level_order:
+		2:
+			return {
+				"style": 2, "pitch": 26.0, "spike_width": 20.0,
+				"base": Color("70401f"), "main": Color("a9632c"),
+				"highlight": Color("e6aa54")
+			}
+		3:
+			return {
+				"style": 3, "pitch": 30.0, "spike_width": 25.0,
+				"base": Color("392749"), "main": Color("8052a6"),
+				"highlight": Color("d6a3ff")
+			}
+		4:
+			return {
+				"style": 4, "pitch": 24.0, "spike_width": 18.0,
+				"base": Color("343044"), "main": Color("70768d"),
+				"highlight": Color("c4cbdf")
+			}
+		5:
+			return {
+				"style": 5, "pitch": 34.0, "spike_width": 28.0,
+				"base": Color("315f9c"), "main": Color("67b7ed"),
+				"highlight": Color("d0f5ff")
+			}
+		_:
+			return {
+				"style": 6, "pitch": 28.0, "spike_width": 24.0,
+				"base": Color("145d70"), "main": Color("28b7cb"),
+				"highlight": Color("a5f5f4")
+			}
+
+
+func _add_hazard_polygon(parent: Node2D, points: PackedVector2Array, fill: Color) -> void:
+	var polygon := Polygon2D.new()
+	polygon.polygon = points
+	polygon.color = fill
+	parent.add_child(polygon)
 
 
 func _on_hazard_body(body: Node2D) -> void:
@@ -572,3 +1063,109 @@ func _is_safe_route_position(world_x: float) -> bool:
 
 func _ground_tint() -> Color:
 	return level_data.ground_tint
+
+# --- Tree scenery -----------------------------------------------------------
+# One sheet holds a broadleaf tree on the left and a conifer on the right. The
+# sheet has a solid black background rather than transparency, so each half is
+# keyed out and cropped to the tree's real bounds before use: that fixes the
+# black box, the half-cut tree and the floating base in one go.
+const TREE_SHEET_PATH := "res://assets/backgrounds/tree_scenery_sheet_pixelated.png"
+const TREE_COUNT := 16
+const TREE_SCALE_MIN := 0.32
+const TREE_SCALE_MAX := 0.68
+const TREE_EDGE_MARGIN := 120.0
+const TREE_Z_INDEX := -15
+const TREE_BLACK_CUTOFF := 0.08
+## Half the player-s body height (was 75 %, raised by 25 %): the base tucks behind the ground line so
+## the tree reads as growing behind the walking surface, not resting on it.
+const TREE_SINK := 62.0
+
+static var _tree_textures: Array[Texture2D] = []
+
+
+## Keys the black background out, splits at the widest empty column gap between
+## the two trees and crops each to its own bounds. Splitting at the midpoint
+## would cut through the broadleaf, whose crown crosses it. Cached per run.
+static func tree_textures() -> Array[Texture2D]:
+	if not _tree_textures.is_empty():
+		return _tree_textures
+	var image := Image.load_from_file(ProjectSettings.globalize_path(TREE_SHEET_PATH))
+	if image == null or image.is_empty():
+		return _tree_textures
+	var width := image.get_width()
+	var height := image.get_height()
+	for y in range(height):
+		for x in range(width):
+			var colour := image.get_pixel(x, y)
+			if (
+				colour.r < TREE_BLACK_CUTOFF
+				and colour.g < TREE_BLACK_CUTOFF
+				and colour.b < TREE_BLACK_CUTOFF
+			):
+				image.set_pixel(x, y, Color(colour.r, colour.g, colour.b, 0.0))
+	var split := _tree_split_column(image)
+	for side in range(2):
+		var begin := 0 if side == 0 else split
+		var finish := split if side == 0 else width
+		var part := image.get_region(Rect2i(begin, 0, finish - begin, height))
+		var used := part.get_used_rect()
+		if used.size.x <= 0 or used.size.y <= 0:
+			continue
+		_tree_textures.append(ImageTexture.create_from_image(part.get_region(used)))
+	return _tree_textures
+
+
+## Middle of the widest fully transparent column run: the clean seam between the
+## two trees.
+static func _tree_split_column(image: Image) -> int:
+	var width := image.get_width()
+	var height := image.get_height()
+	var best_centre := floori(float(width) / 2.0)
+	var best_len := 0
+	var run_start := -1
+	for x in range(width + 1):
+		var empty := x < width
+		if empty:
+			for y in range(height):
+				if image.get_pixel(x, y).a > 0.02:
+					empty = false
+					break
+		if empty:
+			if run_start < 0:
+				run_start = x
+		elif run_start >= 0:
+			var run_len := x - run_start
+			if run_len > best_len:
+				best_len = run_len
+				best_centre = run_start + floori(float(run_len) / 2.0)
+			run_start = -1
+	return clampi(best_centre, 1, width - 1)
+
+
+func spawn_tree_scenery(ground_height: Callable) -> void:
+	if not "tree_scenery" in level_data or not level_data.tree_scenery:
+		return
+	var textures := tree_textures()
+	if textures.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(level_data.level_order) * 7919
+	var span := maxf(level_data.route_length - TREE_EDGE_MARGIN * 2.0, 1.0)
+	for index in range(TREE_COUNT):
+		var slot := span / float(TREE_COUNT)
+		var x := TREE_EDGE_MARGIN + slot * (float(index) + rng.randf_range(0.2, 0.8))
+		var texture: Texture2D = textures[rng.randi_range(0, textures.size() - 1)]
+		var sprite := Sprite2D.new()
+		sprite.texture = texture
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var tree_scale := rng.randf_range(TREE_SCALE_MIN, TREE_SCALE_MAX)
+		sprite.scale = Vector2.ONE * tree_scale
+		sprite.centered = false
+		sprite.z_index = TREE_Z_INDEX
+		# The cropped texture ends at the trunk base, so the bottom edge sits
+		# exactly on the walking surface instead of floating above it.
+		var ground: float = float(ground_height.call(x))
+		sprite.position = Vector2(
+			x, ground - texture.get_height() * tree_scale + TREE_SINK
+		)
+		add_child(sprite)

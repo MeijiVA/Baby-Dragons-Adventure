@@ -315,7 +315,12 @@ func _start() -> void:
 	assert(not art_scene.blockout_test_mode)
 	assert(art_scene.player.get_node("Sprite2D").visible)
 	assert(art_scene.player.get_node("Sprite2D").texture != null)
-	assert(art_scene.get_node("Backdrop").visible)
+	# Flat block-out shows the plain Backdrop; art rendering swaps in the area
+	# backdrop, which is parented to the camera.
+	assert(
+		art_scene.get_node("Backdrop").visible
+		or is_instance_valid(art_scene.get("_area_backdrop"))
+	)
 	assert(not art_scene.get_node("OriginalForest").visible)
 	# Enemies are parented during the first physics step, so let it settle.
 	await get_tree().physics_frame
@@ -450,9 +455,15 @@ func _start() -> void:
 		)
 		# Shops and checkpoints are safe zones: nothing dangerous inside.
 		for zone_hazard in get_tree().get_nodes_in_group("spike_hazards"):
+			var hazard_node := zone_hazard as Area2D
+			assert(not hazard_node.z_as_relative)
+			assert(hazard_node.z_index == 1)
+			assert(hazard_node.get_node_or_null("HazardThorns") is Node2D)
+			var hazard_shape := hazard_node.get_node("CollisionShape2D") as CollisionShape2D
+			assert(is_equal_approx(hazard_shape.shape.get_rect().size.y, 76.0))
 			assert(
 				not gameplay_scene.is_inside_safe_zone(
-					(zone_hazard as Node2D).global_position.x
+					hazard_node.global_position.x
 				)
 			)
 		for zone_obstacle in get_tree().get_nodes_in_group("route_obstacles"):
@@ -503,30 +514,86 @@ func _start() -> void:
 			bridge_ambush_was_set = GameState.has_story_flag(bridge_ambush_flag)
 			GameState.story_flags.erase(str(bridge_ambush_flag))
 			ambush_trigger.monitoring = true
-			var enemies_before_ambush := get_tree().get_nodes_in_group("enemies").size()
-			gameplay_scene.level_builder._on_bridge_trigger(
-				gameplay_scene.player,
-				ambush_trigger
-			)
-			assert(GameState.has_story_flag(bridge_ambush_flag))
-			assert(get_tree().get_nodes_in_group("enemies").size() == enemies_before_ambush + 1)
-			var ambush_enemy: Node
-			for enemy in get_tree().get_nodes_in_group("enemies"):
-				if enemy != null and enemy.get("enemy_archetype") != null:
-					if enemy.global_position.x == ambush_trigger.position.x:
-						ambush_enemy = enemy
-						break
-			assert(is_instance_valid(ambush_enemy))
+			var enemies_before_ambush := get_tree().get_nodes_in_group("enemies").duplicate()
+			var bridge_floor: StaticBody2D
+			for terrain in get_tree().get_nodes_in_group("terrain_blocks"):
+				if terrain.name == "BridgeEventFloor":
+					bridge_floor = terrain as StaticBody2D
+					break
+			assert(is_instance_valid(bridge_floor))
+			assert(not bridge_floor.visible)
+			var bridge_shape := bridge_floor.get_node("CollisionShape2D") as CollisionShape2D
 			assert(
-				gameplay_scene.level_data.bridge_ambush_archetypes.has(
-					str(ambush_enemy.enemy_archetype.role)
+				is_equal_approx(
+					bridge_floor.position.y - bridge_shape.shape.get_rect().size.y * 0.5,
+					gameplay_scene.route_surface_y(bridge_floor.position.x)
 				)
 			)
 			gameplay_scene.level_builder._on_bridge_trigger(
 				gameplay_scene.player,
 				ambush_trigger
 			)
-			assert(get_tree().get_nodes_in_group("enemies").size() == enemies_before_ambush + 1)
+			assert(not GameState.has_story_flag(bridge_ambush_flag))
+			assert(gameplay_scene.bridge_encounter_active)
+			var wave_one_first_batch: Array[Node] = []
+			for enemy in get_tree().get_nodes_in_group("enemies"):
+				if not enemies_before_ambush.has(enemy):
+					wave_one_first_batch.append(enemy)
+			assert(wave_one_first_batch.size() == 2)
+			for enemy in wave_one_first_batch:
+				assert(str(enemy.enemy_archetype.role) == "charger")
+			var active_bridge_walls := 0
+			for wall in get_tree().get_nodes_in_group("bridge_arena_walls"):
+				if StringName(wall.get_meta("bridge_encounter_flag", &"")) == bridge_ambush_flag:
+					active_bridge_walls += 1
+					assert(wall.visible)
+			assert(active_bridge_walls == 2)
+			gameplay_scene.level_builder._process(5.0)
+			var wave_one_last_batch: Array[Node] = []
+			for enemy in get_tree().get_nodes_in_group("enemies"):
+				if (
+					not enemies_before_ambush.has(enemy)
+					and not wave_one_first_batch.has(enemy)
+				):
+					wave_one_last_batch.append(enemy)
+			assert(wave_one_last_batch.size() == 1)
+			assert(str(wave_one_last_batch[0].enemy_archetype.role) == "ambusher")
+			for enemy in wave_one_first_batch:
+				enemy.kill()
+			assert(not GameState.has_story_flag(bridge_ambush_flag))
+			wave_one_last_batch[0].kill()
+			var wave_two_first_batch: Array[Node] = []
+			for enemy in get_tree().get_nodes_in_group("enemies"):
+				if (
+					not enemies_before_ambush.has(enemy)
+					and not wave_one_first_batch.has(enemy)
+					and not wave_one_last_batch.has(enemy)
+				):
+					wave_two_first_batch.append(enemy)
+			assert(wave_two_first_batch.size() == 2)
+			for enemy in wave_two_first_batch:
+				assert(str(enemy.enemy_archetype.role) == "ambusher")
+				enemy.kill()
+			gameplay_scene.level_builder._process(5.0)
+			var wave_two_last_batch: Array[Node] = []
+			for enemy in get_tree().get_nodes_in_group("enemies"):
+				if (
+					not enemies_before_ambush.has(enemy)
+					and not wave_one_first_batch.has(enemy)
+					and not wave_one_last_batch.has(enemy)
+					and not wave_two_first_batch.has(enemy)
+				):
+					wave_two_last_batch.append(enemy)
+			assert(wave_two_last_batch.size() == 1)
+			assert(str(wave_two_last_batch[0].enemy_archetype.role) == "ambusher")
+			wave_two_last_batch[0].kill()
+			assert(GameState.has_story_flag(bridge_ambush_flag))
+			assert(not gameplay_scene.bridge_encounter_active)
+			gameplay_scene.level_builder._on_bridge_trigger(
+				gameplay_scene.player,
+				ambush_trigger
+			)
+			assert(get_tree().get_nodes_in_group("enemies").size() == enemies_before_ambush.size() + 6)
 			for _frame in range(90):
 				await get_tree().physics_frame
 			assert(gameplay_scene.player.is_on_floor())
@@ -909,6 +976,17 @@ func _start() -> void:
 			charger._update_charger(0.01)
 			assert(charger.charger_state == charger.ChargerState.CHARGE)
 			assert(not charger.charger_warning.visible)
+			await get_tree().process_frame
+			var charger_contact := charger.get_node("ContactDamage") as Area2D
+			var charger_contact_shape := charger_contact.get_node("CollisionShape2D") as CollisionShape2D
+			assert(not charger_contact.monitoring)
+			assert(charger_contact_shape.disabled)
+			charger.charger_timer = 0.0
+			charger._update_charger(0.01)
+			assert(charger.charger_state == charger.ChargerState.TIRED)
+			await get_tree().process_frame
+			assert(charger_contact.monitoring)
+			assert(not charger_contact_shape.disabled)
 		if gameplay_scene.level_data.has_boss:
 			var boss_found := false
 			var dragon_lady: CharacterBody2D

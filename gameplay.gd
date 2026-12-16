@@ -6,14 +6,15 @@ const DADDY_IDLE := preload("res://assets/sprites/characters/daddy_dragon_idle.p
 const DADDY_WALK := preload("res://assets/sprites/characters/daddy_dragon_walk.png")
 const DADDY_RUN := preload("res://assets/sprites/characters/daddy_dragon_run.png")
 const DADDY_RESCUED := preload("res://assets/sprites/characters/daddy_dragon_rescued.png")
-const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const STORY_NPCS := preload("res://assets/characters/story_npcs.png")
-const SHOP_STALL_ART := preload("res://assets/characters/ate_mj_shop_stall.png")
+const SHOP_STALL_BACK_PATH := "res://assets/characters/ate_mj_shop_back.png"
+const SHOP_STALL_FRONT_PATH := "res://assets/characters/ate_mj_shop_front.png"
 const FLAT := preload("res://flat_visuals.gd")
 const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
 # Flat shapes keep the size the artwork used to occupy (its visual bounds).
 const NPC_PORTRAIT_CELL := 724.0
-const NPC_PORTRAIT_SCALE := 0.32
+const NPC_VISUAL_HEIGHT := 143.0
+const NPC_PORTRAIT_SCALE := NPC_VISUAL_HEIGHT / NPC_PORTRAIT_CELL
 const MJ_IDLE_FRAME_SIZE := Vector2(528.0, 746.0)
 const MJ_IDLE_CYCLE_DURATION := 3.1
 const NATNAT_IDLE_FRAME_SIZE := Vector2(519.0, 758.0)
@@ -26,8 +27,8 @@ const NATNAT_IDLE_ONCE_FRAME_TIME := 0.24
 const NATNAT_RUN_FRAME_TIME := 0.12
 const CAGE_FRAME_SIZE := Vector2(543.0, 724.0)
 const CAGE_SCALE := 0.46
-const SHOP_STALL_SIZE := Vector2(512.0, 384.0)
-const SHOP_STALL_SCALE := 0.34
+const SHOP_STALL_SCALE := 0.56
+const SHOP_STALL_ART_BOTTOM := 658.0
 const DADDY_FRAME_SIZE := Vector2(131.0, 251.0)
 const DADDY_SCALE := 1.1
 const DADDY_CELEBRATE_TIME := 0.8
@@ -42,6 +43,7 @@ const COMBAT_UPGRADE_RESOURCES: Array[Resource] = [
 	preload("res://combat_upgrades/dash_boost.tres")
 ]
 const BACKGROUND_Y := 333.0
+const PLAYER_ATTACK_EFFECT_Z_INDEX := 25
 const CAMERA_LOOK_AHEAD_DISTANCE := 92.0
 const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
 const DIALOGUE_BASE_CHARS_PER_SECOND := 42.0
@@ -150,6 +152,9 @@ var escaping_npc_base_y := 0.0
 var boss_defeat_transition_started := false
 var boss_arena_state := BOSS_ARENA_IDLE
 var boss_arena_half_width := BOSS_ARENA_HALF_WIDTH_MIN
+var bridge_encounter_active := false
+var _bridge_camera_limits := Vector4i.ZERO
+var _bridge_camera_limit_smoothed := false
 # Seconds since her defeat finished, gating the rescue.
 var boss_defeat_clock := 0.0
 var boss_arena_trigger_x := 0.0
@@ -170,6 +175,7 @@ var _camera_shake_strength := 0.0
 var _notice_left := 0.0
 var _notice_owner := ""
 var _area_backdrop: Sprite2D
+var _area_backdrop_layer: CanvasLayer
 
 func _ready() -> void:
 	GameState.paused = false
@@ -200,13 +206,20 @@ func _ready() -> void:
 	story_card_skip.pressed.connect(_skip_boss_cutscene)
 	story_card_skip.visible = false
 	interact_bubble.visible = false
+	# Pixel gold-and-forest GUI for the pause menu and the dialogue card. The
+	# Settings panel applies the same theme itself (settings_panel.gd).
+	UiTheme.apply_pixel_ui($HUD/PausePanel as Control)
+	UiTheme.apply_pixel_ui(story_card)
+	UiTheme.apply_pixel_ui(interact_bubble)
 	if DisplayServer.is_touchscreen_available():
 		_last_input_device = "touch"
 	player.add_to_group("player")
 	ability_icons.setup(player)
 	player.changed.connect(update_hud)
 	player.defeated.connect(game_over)
-	$Floor/CollisionShape2D.set_deferred("disabled", true)
+	# Keep the scene's original floor enabled as a safety net. If a level resource
+	# or generated terrain texture fails to load, the player can still move and
+	# cannot fall through the world while setup reports the error.
 	$Floor/GroundVisual.visible = false
 	level_data = _find_level_data(GameState.level)
 	if level_data == null:
@@ -217,6 +230,7 @@ func _ready() -> void:
 	if blockout_test_mode:
 		_configure_blockout_test_mode()
 	level_builder.setup(self, level_data)
+	level_builder.spawn_tree_scenery(route_surface_y)
 	level_builder.blockout_test_mode = blockout_test_mode
 	debug_controller.setup(self)
 	setup_level()
@@ -309,7 +323,7 @@ func setup_level() -> void:
 			level_data.npc_name,
 			Vector2(
 				level_data.npc_x,
-				route_surface_y(level_data.npc_x) - 116.0
+				_npc_floor_anchor_y(level_data.npc_name, route_surface_y(level_data.npc_x))
 			),
 			level_data.npc_cell
 		)
@@ -380,8 +394,13 @@ func _setup_area_backdrop() -> void:
 	_area_backdrop.name = "AreaBackdrop"
 	_area_backdrop.texture = backdrop_texture
 	_area_backdrop.z_index = -20
-	_area_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	add_child(_area_backdrop)
+	_area_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# Its own CanvasLayer: screen space, so no camera transform (pan, jump or
+	# zoom) can ever drag the backdrop around.
+	_area_backdrop_layer = CanvasLayer.new()
+	_area_backdrop_layer.layer = -10
+	add_child(_area_backdrop_layer)
+	_area_backdrop_layer.add_child(_area_backdrop)
 	_update_area_backdrop()
 
 
@@ -389,12 +408,13 @@ func _update_area_backdrop() -> void:
 	if not is_instance_valid(_area_backdrop) or not is_instance_valid(player_camera):
 		return
 	var viewport_size := get_viewport_rect().size
-	var camera_zoom := player_camera.zoom
 	var texture_size := _area_backdrop.texture.get_size()
-	_area_backdrop.position = player_camera.global_position
+	# Centred in the viewport; a CanvasLayer ignores camera zoom, so the cover
+	# scale is worked out from the plain viewport size.
+	_area_backdrop.position = viewport_size * 0.5
 	var cover_scale := maxf(
-		viewport_size.x / maxf(texture_size.x * camera_zoom.x, 1.0),
-		viewport_size.y / maxf(texture_size.y * camera_zoom.y, 1.0)
+		viewport_size.x / maxf(texture_size.x, 1.0),
+		viewport_size.y / maxf(texture_size.y, 1.0)
 	)
 	_area_backdrop.scale = Vector2.ONE * cover_scale
 
@@ -724,13 +744,32 @@ func _on_secret_collectible_body(
 func spawn_shop(at: Vector2) -> void:
 	var shop := Area2D.new()
 	shop.position = at
-	var stall_size := SHOP_STALL_SIZE * SHOP_STALL_SCALE
-	var stall := Polygon2D.new()
-	stall.name = "ShopStall"
-	stall.polygon = FLAT.rect_points(stall_size, -stall_size * 0.5)
-	stall.position = Vector2(0, -32)
-	stall.color = FLAT.PROP
-	shop.add_child(stall)
+	var back_texture := _load_image_texture(SHOP_STALL_BACK_PATH)
+	var front_texture := _load_image_texture(SHOP_STALL_FRONT_PATH)
+	if back_texture == null or front_texture == null:
+		push_warning("Unable to load Ate MJ's shop stall artwork.")
+		return
+	var ground_offset := route_surface_y(at.x) - at.y
+	var back := Sprite2D.new()
+	back.name = "ShopStallBack"
+	back.texture = back_texture
+	back.scale = Vector2.ONE * SHOP_STALL_SCALE
+	back.position.y = ground_offset - (
+		SHOP_STALL_ART_BOTTOM - back_texture.get_height() * 0.5
+	) * SHOP_STALL_SCALE
+	back.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	back.z_index = -2
+	shop.add_child(back)
+	var front := Sprite2D.new()
+	front.name = "ShopStallFront"
+	front.texture = front_texture
+	front.scale = Vector2.ONE * SHOP_STALL_SCALE
+	front.position.y = ground_offset - (
+		SHOP_STALL_ART_BOTTOM - front_texture.get_height() * 0.5
+	) * SHOP_STALL_SCALE
+	front.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	front.z_index = 2
+	shop.add_child(front)
 	# The interact prompt is the HUD bubble above Ate MJ, which follows the
 	# active device and rebounds; the stall no longer carries its own label.
 	var shape := CollisionShape2D.new()
@@ -740,7 +779,28 @@ func spawn_shop(at: Vector2) -> void:
 	shop.add_child(shape)
 	shop.body_entered.connect(_on_shop_body)
 	actors.add_child(shop)
-	spawn_story_npc("Ate MJ", Vector2(at.x - 400.0, route_surface_y(at.x) - 116.0), 0)
+	spawn_story_npc(
+		"Ate MJ",
+		Vector2(at.x, _npc_floor_anchor_y("Ate MJ", route_surface_y(at.x))),
+		0
+	)
+
+
+func _load_image_texture(path: String) -> Texture2D:
+	var image := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if image == null or image.is_empty():
+		push_warning("Unable to load image: %s" % path)
+		return null
+	return ImageTexture.create_from_image(image)
+
+
+func _npc_floor_anchor_y(character_name: String, floor_y: float) -> float:
+	var frame_height := NPC_PORTRAIT_CELL
+	if character_name == "Ate MJ":
+		frame_height = MJ_IDLE_FRAME_SIZE.y
+	elif character_name == "Kuya Natnat":
+		frame_height = NATNAT_IDLE_FRAME_SIZE.y
+	return floor_y - minf(frame_height * NPC_PORTRAIT_SCALE, NPC_VISUAL_HEIGHT) * 0.5 + 2.0
 
 func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	var npc := Node2D.new()
@@ -749,6 +809,7 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	npc.z_index = 1
 	var portrait_size := Vector2(NPC_PORTRAIT_CELL, NPC_PORTRAIT_CELL)
 	var portrait: Node2D
+	var portrait_base_scale := NPC_PORTRAIT_SCALE
 	if character_name == "Ate MJ":
 		var mj_sprite := Sprite2D.new()
 		var mj_image := Image.load_from_file("res://assets/characters/ate_mj_shopkeeper_animation.png")
@@ -756,7 +817,8 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 			mj_sprite.texture = ImageTexture.create_from_image(mj_image)
 		mj_sprite.region_enabled = true
 		mj_sprite.region_rect = Rect2(Vector2.ZERO, MJ_IDLE_FRAME_SIZE)
-		mj_sprite.scale = Vector2.ONE * NPC_PORTRAIT_SCALE
+		portrait_base_scale = NPC_VISUAL_HEIGHT / MJ_IDLE_FRAME_SIZE.y
+		mj_sprite.scale = Vector2.ONE * portrait_base_scale
 		# The NPC origin is already half a portrait-height above the floor.
 		mj_sprite.position = Vector2.ZERO
 		portrait = mj_sprite
@@ -764,14 +826,16 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	elif character_name == "Kuya Natnat":
 		if natnat_idle_texture == null:
 			natnat_idle_texture = _load_npc_sheet_texture(
-				"res://assets/characters/kuya_natnat_idle.png"
+				"res://assets/characters/kuya_natnat_idle_pixelated.png"
 			)
 		var natnat_sprite := Sprite2D.new()
 		if natnat_idle_texture != null:
 			natnat_sprite.texture = natnat_idle_texture
+		natnat_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		natnat_sprite.region_enabled = true
 		natnat_sprite.region_rect = Rect2(Vector2.ZERO, NATNAT_IDLE_FRAME_SIZE)
-		natnat_sprite.scale = Vector2.ONE * NPC_PORTRAIT_SCALE
+		portrait_base_scale = NPC_VISUAL_HEIGHT / NATNAT_IDLE_FRAME_SIZE.y
+		natnat_sprite.scale = Vector2.ONE * portrait_base_scale
 		natnat_sprite.position = Vector2.ZERO
 		portrait = natnat_sprite
 		natnat_home_position = at
@@ -784,10 +848,11 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 		portrait = flat_portrait
 	portrait.name = "Portrait"
 	npc.add_child(portrait)
+	npc.set_meta("portrait_base_scale", portrait_base_scale)
 	var name_label := Label.new()
 	name_label.name = "Name"
 	name_label.text = character_name
-	name_label.position = Vector2(-110.0, -245.0)
+	name_label.position = Vector2(-110.0, -NPC_VISUAL_HEIGHT * 0.5 - 30.0)
 	name_label.size = Vector2(220.0, 32.0)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.add_theme_font_size_override("font_size", 26)
@@ -1251,7 +1316,7 @@ func _show_level_intro() -> void:
 			var natnat_x := player.global_position.x + 260.0
 			natnat.global_position = Vector2(
 				natnat_x,
-				route_surface_y(natnat_x) - NPC_PORTRAIT_CELL * NPC_PORTRAIT_SCALE * 0.5
+				_npc_floor_anchor_y("Kuya Natnat", route_surface_y(natnat_x))
 			)
 			natnat_intro_position = natnat.global_position
 			natnat.visible = false
@@ -1752,6 +1817,35 @@ func _update_boss_arena() -> void:
 	_start_boss_arena_arrival()
 
 
+func begin_bridge_encounter(center_x: float, half_width: float) -> void:
+	if bridge_encounter_active:
+		return
+	_bridge_camera_limits = Vector4i(
+		player_camera.limit_left,
+		player_camera.limit_top,
+		player_camera.limit_right,
+		player_camera.limit_bottom
+	)
+	_bridge_camera_limit_smoothed = player_camera.limit_smoothed
+	bridge_encounter_active = true
+	player_camera.limit_left = floori(center_x - half_width)
+	player_camera.limit_right = ceili(center_x + half_width)
+	player_camera.limit_smoothed = false
+	player_camera.position.x = 0.0
+
+
+func end_bridge_encounter() -> void:
+	if not bridge_encounter_active:
+		return
+	bridge_encounter_active = false
+	player_camera.limit_left = _bridge_camera_limits.x
+	player_camera.limit_top = _bridge_camera_limits.y
+	player_camera.limit_right = _bridge_camera_limits.z
+	player_camera.limit_bottom = _bridge_camera_limits.w
+	player_camera.limit_smoothed = _bridge_camera_limit_smoothed
+	_update_camera_lookahead(1.0)
+
+
 func _start_boss_arena_arrival() -> void:
 	var skip_cutscene := (
 		level_data.boss_cutscene_lines.is_empty()
@@ -1847,7 +1941,7 @@ func _compute_boss_arena_half_width() -> float:
 
 func _update_camera_lookahead(delta: float) -> void:
 	var target_offset := 0.0
-	if boss_arena_state != BOSS_ARENA_FIGHT:
+	if boss_arena_state != BOSS_ARENA_FIGHT and not bridge_encounter_active:
 		target_offset = clampf(
 			player.velocity.x * 0.24,
 			-CAMERA_LOOK_AHEAD_DISTANCE,
@@ -1871,7 +1965,7 @@ func _start_story_npc_escape(character_name: String) -> void:
 	if character_name == "Kuya Natnat":
 		if natnat_runner_texture == null:
 			natnat_runner_texture = _load_npc_sheet_texture(
-				"res://assets/characters/kuya_natnat_runner.png"
+				"res://assets/characters/kuya_natnat_runner_pixelated.png"
 			)
 		var portrait := npc.get_node_or_null("Portrait") as Sprite2D
 		if is_instance_valid(portrait) and natnat_runner_texture != null:
@@ -1890,7 +1984,9 @@ func _update_story_npc_escape(delta: float) -> void:
 	var portrait := escaping_npc.get_node_or_null("Portrait") as Node2D
 	if is_instance_valid(portrait):
 		portrait.rotation = sin(escaping_npc_clock * 18.0) * 0.035
-		var portrait_base_scale := NPC_PORTRAIT_SCALE if portrait is Sprite2D else 1.0
+		var portrait_base_scale := float(
+			escaping_npc.get_meta("portrait_base_scale", 1.0)
+		)
 		portrait.scale = Vector2.ONE * portrait_base_scale * Vector2(1.0 + bounce * 0.025, 1.0 - bounce * 0.025)
 	if escaping_npc_clock >= 2.8:
 		story_npc_actors.erase(escaping_npc_name)
@@ -2043,7 +2139,14 @@ func spawn_player_effect(
 	velocity: float,
 	lifetime: float
 ) -> void:
-	_spawn_combat_particles(world_position, color, particle_count, velocity, lifetime)
+	_spawn_combat_particles(
+		world_position,
+		color,
+		particle_count,
+		velocity,
+		lifetime,
+	PLAYER_ATTACK_EFFECT_Z_INDEX
+	)
 
 
 func _spawn_combat_particles(
@@ -2051,7 +2154,8 @@ func _spawn_combat_particles(
 	color: Color,
 	particle_count: int,
 	velocity: float = 260.0,
-	lifetime: float = 0.42
+	lifetime: float = 0.42,
+	effect_z_index: int = 10
 ) -> void:
 	var particles := CPUParticles2D.new()
 	particles.position = world_position
@@ -2069,7 +2173,7 @@ func _spawn_combat_particles(
 	particles.scale_amount_min = 2.0
 	particles.scale_amount_max = 5.0
 	particles.color = color
-	particles.z_index = 10
+	particles.z_index = effect_z_index
 	particles.finished.connect(particles.queue_free)
 	actors.add_child(particles)
 	particles.emitting = true

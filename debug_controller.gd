@@ -49,20 +49,20 @@ func handle_input(event: InputEvent) -> bool:
 		KEY_F2:
 			_spawn_enemy()
 		KEY_F3:
-			_toggle_invulnerable()
+			debug_enemy_variant = debug_enemy_variant % 5 + 1
+			_update_debug_label()
 		KEY_F4:
 			_toggle_flight()
 		KEY_F5:
-			_spawn_static_platform()
+			_grant_coins(10)
 		KEY_F6:
-			_spawn_moving_platform()
+			_grant_coins(50)
 		KEY_F7:
-			_spawn_breakable_block()
+			_grant_coins(100)
 		KEY_F8:
 			player.global_position = gameplay.get_global_mouse_position()
 		KEY_F9:
-			debug_enemy_variant = debug_enemy_variant % 5 + 1
-			_update_debug_label()
+			_toggle_invulnerable()
 		KEY_F10:
 			gameplay.kill_all_entities()
 			_clear_debug_objects()
@@ -103,17 +103,23 @@ func _update_debug_label() -> void:
 		return
 	debug_label.text = "DEBUG MODE - F1 Close\n"
 	debug_label.text += "F2 Spawn enemy (variant %d/5)\n" % debug_enemy_variant
-	debug_label.text += "F3 Immunity: %s\n" % ("ON" if debug_invulnerable else "OFF")
+	debug_label.text += "F3 Cycle enemy variant (now %d/5)\n" % debug_enemy_variant
 	debug_label.text += "F4 Flight: %s\n" % ("ON" if debug_flight else "OFF")
-	debug_label.text += "Flight controls: arrows\n"
-	debug_label.text += "F5 Static platform at cursor\n"
-	debug_label.text += "F6 Moving platform at cursor\n"
-	debug_label.text += "F7 Breakable block at cursor\n"
+	debug_label.text += "Flight: arrows to fly\n"
+	debug_label.text += "F5 +10 coins   (coins %d)\n" % GameState.coins
+	debug_label.text += "F6 +50 coins\n"
+	debug_label.text += "F7 +100 coins\n"
 	debug_label.text += "F8 Teleport to cursor\n"
-	debug_label.text += "F9 Cycle enemy variant\n"
+	debug_label.text += "F9 Immunity: %s\n" % ("ON" if debug_invulnerable else "OFF")
 	debug_label.text += "F10 Kill all enemies (counts)\n"
 	debug_label.text += "F11 Spawn Dragon Lady\n"
 	debug_label.text += "F12 Reload current level"
+
+
+## Debug coin grant so shop and gear states can be exercised quickly.
+func _grant_coins(amount: int) -> void:
+	GameState.coins += amount
+	_update_debug_label()
 
 
 func _spawn_enemy() -> void:

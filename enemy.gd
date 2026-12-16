@@ -835,24 +835,24 @@ func _cancel_ambush_for_stagger() -> void:
 
 func _set_attack_warning_hitbox(warning: Node2D, path: Vector2, radius: float) -> void:
 	var points := PackedVector2Array()
-	var direction := path.normalized()
-	if direction == Vector2.ZERO:
+	var path_direction := path.normalized()
+	if path_direction == Vector2.ZERO:
 		for point_index in range(24):
 			var angle := TAU * float(point_index) / 24.0
 			points.append(Vector2(cos(angle), sin(angle)) * radius)
 	else:
-		var normal := direction.orthogonal()
+		var normal := path_direction.orthogonal()
 		for point_index in range(ATTACK_WARNING_HALF_CIRCLE_STEPS + 1):
 			var angle := -PI * 0.5 + PI * float(point_index) / float(ATTACK_WARNING_HALF_CIRCLE_STEPS)
 			points.append(
 				path
-				+ direction * cos(angle) * radius
+				+ path_direction * cos(angle) * radius
 				+ normal * sin(angle) * radius
 			)
 		for point_index in range(ATTACK_WARNING_HALF_CIRCLE_STEPS + 1):
 			var angle := PI * 0.5 + PI * float(point_index) / float(ATTACK_WARNING_HALF_CIRCLE_STEPS)
 			points.append(
-				direction * cos(angle) * radius
+				path_direction * cos(angle) * radius
 				+ normal * sin(angle) * radius
 			)
 	(warning.get_node("Hitbox") as Polygon2D).polygon = points
@@ -964,16 +964,16 @@ func _update_ambush(delta: float) -> void:
 				_finish_ambush()
 
 
-func _set_ambush_visible(visible: bool) -> void:
+func _set_ambush_visible(make_visible: bool) -> void:
 	# The artwork is never shown; the flat body carries the visibility instead.
 	$Sprite2D.visible = false
 	if is_instance_valid(_blockout_body_visual):
-		_blockout_body_visual.visible = visible
+		_blockout_body_visual.visible = make_visible
 	if is_instance_valid(_blockout_contact_visual):
-		_blockout_contact_visual.visible = visible
-	$Name.visible = visible
+		_blockout_contact_visual.visible = make_visible
+	$Name.visible = make_visible
 	if is_instance_valid(_health_pips):
-		_health_pips.visible = visible
+		_health_pips.visible = make_visible
 
 
 func _remove_attack_warnings() -> void:
@@ -1012,7 +1012,7 @@ func _finish_ambush() -> void:
 	velocity = Vector2(away_direction * 430.0, -560.0)
 	$Sprite2D.flip_h = direction < 0.0
 
-func _update_ambush_flee(delta: float) -> void:
+func _update_ambush_flee(_delta: float) -> void:
 	velocity.x = direction * chase_speed * 1.45
 	if is_on_floor():
 		velocity.y = -420.0
@@ -1043,6 +1043,16 @@ func _start_charger(toward_player: float) -> void:
 	charger_warning.visible = true
 	_update_spider_name("Charging...")
 
+
+func _set_charger_contact_enabled(enabled: bool) -> void:
+	var contact := get_node_or_null("ContactDamage") as Area2D
+	if not is_instance_valid(contact):
+		return
+	contact.set_deferred("monitoring", enabled)
+	var contact_shape := contact.get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if is_instance_valid(contact_shape):
+		contact_shape.set_deferred("disabled", not enabled)
+
 func _update_charger(delta: float) -> void:
 	charger_timer -= delta
 	match charger_state:
@@ -1055,6 +1065,7 @@ func _update_charger(delta: float) -> void:
 			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.CHARGE
+				_set_charger_contact_enabled(false)
 				charger_timer = special_duration
 				charger_warning.visible = false
 				$Sprite2D.scale = _base_spider_scale * Vector2(1.18, 0.90)
@@ -1067,6 +1078,7 @@ func _update_charger(delta: float) -> void:
 			$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.18
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.TIRED
+				_set_charger_contact_enabled(true)
 				charger_timer = tired_time
 				velocity.x = 0.0
 				$Sprite2D.scale = _base_spider_scale * Vector2(1.16, 0.68)
@@ -1080,6 +1092,7 @@ func _update_charger(delta: float) -> void:
 			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0 - tired_pulse * 4.0)
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.NONE
+				_set_charger_contact_enabled(true)
 				charger_cooldown = special_cooldown
 				squad_attack_active = false
 				velocity.x = 0.0
@@ -1551,7 +1564,7 @@ func _boss_ring_player_inside() -> bool:
 ## Touching the band burns, except through the gap the hoop leaves open. The
 ## real ring and the punishment fire share this one hit test.
 func _ring_band_touches_player(
-	center: Vector2, gap_direction: float, radius: float, rotation: float = 0.0
+	center: Vector2, gap_direction: float, radius: float, ring_rotation: float = 0.0
 ) -> bool:
 	if not is_instance_valid(_player):
 		return false
@@ -1560,7 +1573,7 @@ func _ring_band_touches_player(
 	var reach := BOSS_RING_THICKNESS * 0.5 + body.x * 0.5
 	if absf(offset.length() - radius) > reach:
 		return false
-	var gap_center := (0.0 if gap_direction > 0.0 else PI) + rotation
+	var gap_center := (0.0 if gap_direction > 0.0 else PI) + ring_rotation
 	var ring_angle := atan2(-offset.y, offset.x)
 	if absf(angle_difference(gap_center, ring_angle)) <= _boss_ring_gap_half_angle():
 		return false
@@ -2412,6 +2425,7 @@ func take_hit(damage: int = 1) -> void:
 			stagger_timer = stagger_time
 			squad_attack_active = false
 			charger_state = ChargerState.NONE
+			_set_charger_contact_enabled(true)
 			ambush_state = AmbushState.NONE
 			large_attack_state = LargeAttackState.NONE
 			_cancel_ambush_for_stagger()
