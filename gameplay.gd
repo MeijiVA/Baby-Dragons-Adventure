@@ -1,6 +1,14 @@
 extends Node2D
 
 const ENEMY := preload("res://enemy.tscn")
+const CAGE_ART := preload("res://assets/characters/Four-Frame Chibi Cage Expressions.png")
+const DADDY_IDLE := preload("res://assets/sprites/characters/daddy_dragon_idle.png")
+const DADDY_WALK := preload("res://assets/sprites/characters/daddy_dragon_walk.png")
+const DADDY_RUN := preload("res://assets/sprites/characters/daddy_dragon_run.png")
+const DADDY_RESCUED := preload("res://assets/sprites/characters/daddy_dragon_rescued.png")
+const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
+const STORY_NPCS := preload("res://assets/characters/story_npcs.png")
+const SHOP_STALL_ART := preload("res://assets/characters/ate_mj_shop_stall.png")
 const FLAT := preload("res://flat_visuals.gd")
 const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
 # Flat shapes keep the size the artwork used to occupy (its visual bounds).

@@ -930,7 +930,7 @@ func _start() -> void:
 				)
 				assert(
 					dragon_lady.get_node("Sprite2D").texture.resource_path
-					== "res://assets/characters/dragon_lady_animation_strip.svg"
+					== "res://assets/sprites/characters/dragon_lady.png"
 				)
 				dragon_lady.attack_state = 1
 				dragon_lady._update_boss_visual(0.0)

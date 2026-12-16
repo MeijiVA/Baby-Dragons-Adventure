@@ -1,7 +1,6 @@
 [gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://enemy.gd" id="1"]
-[ext_resource type="Texture2D" path="res://Spidion.png" id="2"]
 [ext_resource type="Script" path="res://enemy_hitbox.gd" id="3"]
 
 [sub_resource type="CircleShape2D" id="BodyShape"]
@@ -35,7 +34,6 @@ shape = SubResource("ContactShape")
 
 [node name="Sprite2D" type="Sprite2D" parent="."]
 scale = Vector2(0.045, 0.045)
-texture = ExtResource("2")
 
 [node name="Name" type="Label" parent="."]
 offset_left = -96.0

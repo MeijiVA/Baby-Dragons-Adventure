@@ -1,0 +1,34 @@
+name: Godot tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  # Keep in sync with config/features in project.godot and the README.
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: false
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Resource tests
+        run: godot --headless --path . --script res://tests/test_level_resources.gd
+
+      - name: Progression tests
+        run: godot --headless --path . --script res://tests/test_content_progression.gd
+
+      - name: Runtime smoke test
+        run: godot --headless --path . res://tests/level_runtime_smoke.tscn --quit-after 600
