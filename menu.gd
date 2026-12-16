@@ -4,6 +4,15 @@ const LEVEL_CATALOG := preload("res://level_catalog.gd")
 const FLAT := preload("res://flat_visuals.gd")
 const NPC_CALM := FLAT.NPC
 const NPC_ALARMED := Color(1.0, 0.62, 0.28, 1.0)
+## Picker order: the values match GameSettings.difficulty, and each name is also
+## the button name under DifficultyPicker/Options.
+const DIFFICULTY_NAMES := ["Story", "Adventure", "Challenge"]
+## Where the difficulty picker was opened from decides what Back returns to and
+## what a choice continues into.
+const PICKER_FROM_MENU := 0
+const PICKER_FROM_LEVEL_SELECT := 1
+## Text mark on the highlighted difficulty, so the choice does not rely on colour.
+const PICKER_MARK := "✓ current"
 
 const ACTION_LABELS := [
 	["move_left", "Move Left"],
@@ -20,30 +29,29 @@ const ACTION_LABELS := [
 	["pause", "Pause"]
 ]
 
+## Announced instead of loading a scene while change_scene_on_navigation is off.
+signal navigation_requested(scene_path: String)
+## Tests set this to false so a menu press cannot unload their own scene.
+var change_scene_on_navigation := true
+
 @onready var controls_panel: Panel = $ControlsPanel
 @onready var binding_rows: GridContainer = $ControlsPanel/Rows
 @onready var controls_status: Label = $ControlsPanel/Status
-@onready var settings_panel: Panel = $SettingsPanel
-@onready var settings_volume: HSlider = $SettingsPanel/Volume
-@onready var settings_music: HSlider = $SettingsPanel/MusicVolume
-@onready var settings_sfx: HSlider = $SettingsPanel/SfxVolume
-@onready var settings_fullscreen: CheckButton = $SettingsPanel/Fullscreen
-@onready var settings_touch: HSlider = $SettingsPanel/TouchSensitivity
-@onready var settings_dialogue_speed: HSlider = $SettingsPanel/DialogueSpeed
-@onready var settings_dialogue_size: HSlider = $SettingsPanel/DialogueSize
-@onready var settings_reduced_flash: CheckButton = $SettingsPanel/ReducedFlash
-@onready var settings_screen_shake: CheckButton = $SettingsPanel/ScreenShake
-@onready var settings_assist_mode: CheckButton = $SettingsPanel/AssistMode
-@onready var settings_difficulty: OptionButton = $SettingsPanel/Difficulty
-@onready var settings_colorblind: OptionButton = $SettingsPanel/ColorblindMode
+## The shared settings scene; untyped so its own script methods stay callable.
+@onready var settings_panel = $SettingsPanel
 @onready var level_select_panel: Panel = $LevelSelectPanel
 @onready var level_select_rows: VBoxContainer = $LevelSelectPanel/Rows
+@onready var picker_panel: Panel = $DifficultyPicker
+@onready var picker_options: VBoxContainer = $DifficultyPicker/Options
 @onready var story_car: ColorRect = $Story/KidnappingVehicle
 @onready var mommy_reaction: ColorRect = $Story/MommyReaction
 var _binding_buttons: Dictionary = {}
 var _rebinding_action := ""
 var _rebinding_device := ""
 var _story_animation_time := 0.0
+var _picker_source := PICKER_FROM_MENU
+var _pending_level_order := 0
+var _chosen_difficulty := -1
 
 func _ready() -> void:
 	AudioManager.play_menu_music()
@@ -58,36 +66,17 @@ func _ready() -> void:
 	controls_panel.visible = false
 	settings_panel.visible = false
 	level_select_panel.visible = false
+	picker_panel.visible = false
 	$VBox/Continue.visible = GameState.has_save()
 	$VBox/LevelSelect.disabled = not GameState.has_save()
 	if GameState.has_save():
 		GameState.load_progress()
+		_update_continue_label()
 	$ControlsPanel/Close.pressed.connect(close_controls)
 	$ControlsPanel/Reset.pressed.connect(reset_bindings)
-	$SettingsPanel/Close.pressed.connect(close_settings)
 	$LevelSelectPanel/Close.pressed.connect(close_level_select)
-	settings_volume.value_changed.connect(GameSettings.set_volume)
-	settings_music.value_changed.connect(GameSettings.set_music_volume)
-	settings_sfx.value_changed.connect(GameSettings.set_sfx_volume)
-	settings_fullscreen.toggled.connect(GameSettings.set_fullscreen)
-	settings_touch.value_changed.connect(GameSettings.set_touch_sensitivity)
-	settings_dialogue_speed.value_changed.connect(GameSettings.set_dialogue_text_speed)
-	settings_dialogue_size.value_changed.connect(GameSettings.set_dialogue_text_scale)
-	settings_reduced_flash.toggled.connect(GameSettings.set_reduced_flash)
-	settings_screen_shake.toggled.connect(GameSettings.set_screen_shake_enabled)
-	settings_assist_mode.toggled.connect(GameSettings.set_assist_mode)
-	settings_difficulty.item_selected.connect(GameSettings.set_difficulty)
-	settings_colorblind.item_selected.connect(GameSettings.set_colorblind_mode)
-	settings_difficulty.clear()
-	settings_difficulty.add_item("Story")
-	settings_difficulty.add_item("Adventure")
-	settings_difficulty.add_item("Challenge")
-	settings_colorblind.clear()
-	settings_colorblind.add_item("Off")
-	settings_colorblind.add_item("Protanopia")
-	settings_colorblind.add_item("Deuteranopia")
-	settings_colorblind.add_item("Tritanopia")
-	_update_settings_values()
+	settings_panel.closed.connect(_on_settings_closed)
+	_wire_difficulty_picker()
 	_build_binding_rows()
 
 func _process(delta: float) -> void:
@@ -101,7 +90,37 @@ func _process(delta: float) -> void:
 	story_car.position.x = 430.0 + clampf((_story_animation_time - 0.8) * 120.0, 0.0, 400.0)
 	story_car.visible = story_car.position.x < 820.0
 
+## One button per difficulty plus Back. Neighbours are wired by hand so focus
+## moves through the picker in reading order on a keyboard or gamepad too.
+func _wire_difficulty_picker() -> void:
+	var buttons: Array[Button] = []
+	for index in DIFFICULTY_NAMES.size():
+		var button := picker_options.get_node(DIFFICULTY_NAMES[index]) as Button
+		button.pressed.connect(_on_difficulty_chosen.bind(index))
+		buttons.append(button)
+	var back := picker_options.get_node("Back") as Button
+	back.pressed.connect(close_difficulty_picker)
+	buttons.append(back)
+	for index in buttons.size():
+		var previous := buttons[(index + buttons.size() - 1) % buttons.size()]
+		var following := buttons[(index + 1) % buttons.size()]
+		buttons[index].focus_neighbor_top = previous.get_path()
+		buttons[index].focus_neighbor_bottom = following.get_path()
+		buttons[index].focus_previous = previous.get_path()
+		buttons[index].focus_next = following.get_path()
+
+## The difficulty the picker opens on: the run's when a save exists, otherwise
+## the last one used in Settings.
+func current_picker_difficulty() -> int:
+	if GameState.has_save():
+		return clampi(GameState.difficulty, 0, 2)
+	return clampi(GameSettings.difficulty, 0, 2)
+
+## Start Adventure asks for a difficulty first; the story card comes after.
 func start_story() -> void:
+	_open_difficulty_picker(PICKER_FROM_MENU, 0)
+
+func _show_story() -> void:
 	$VBox.visible = false
 	controls_panel.visible = false
 	settings_panel.visible = false
@@ -110,6 +129,78 @@ func start_story() -> void:
 	story_car.position.x = 430.0
 	story_car.visible = true
 	$Story.visible = true
+	$Story/Begin.grab_focus()
+
+## Shows Story/Adventure/Challenge over whatever menu screen asked for it.
+func _open_difficulty_picker(source: int, level_order: int) -> void:
+	_picker_source = source
+	_pending_level_order = level_order
+	$VBox.visible = false
+	$Story.visible = false
+	controls_panel.visible = false
+	settings_panel.visible = false
+	level_select_panel.visible = false
+	picker_panel.visible = true
+	_refresh_picker()
+	var current := picker_options.get_node(DIFFICULTY_NAMES[current_picker_difficulty()]) as Button
+	current.grab_focus()
+
+## Marks the highlighted difficulty with a check so it reads without colour.
+func _refresh_picker() -> void:
+	var current := current_picker_difficulty()
+	for index in DIFFICULTY_NAMES.size():
+		var button := picker_options.get_node(DIFFICULTY_NAMES[index]) as Button
+		button.text = DIFFICULTY_NAMES[index]
+		if index == current:
+			button.text = "%s  %s" % [DIFFICULTY_NAMES[index], PICKER_MARK]
+
+## Back from the picker returns to whichever screen opened it.
+func close_difficulty_picker() -> void:
+	picker_panel.visible = false
+	if _picker_source == PICKER_FROM_LEVEL_SELECT:
+		level_select_panel.visible = true
+		_focus_first_level_button()
+		return
+	$VBox.visible = true
+	$VBox/Start.grab_focus()
+
+func _on_difficulty_chosen(value: int) -> void:
+	_chosen_difficulty = clampi(value, 0, 2)
+	GameSettings.set_difficulty(_chosen_difficulty)
+	picker_panel.visible = false
+	if _picker_source == PICKER_FROM_LEVEL_SELECT:
+		_select_level(_pending_level_order)
+		return
+	_show_story()
+
+## The difficulty this attempt runs on: the picker choice, else the saved one.
+func _run_difficulty() -> int:
+	if _chosen_difficulty >= 0:
+		return _chosen_difficulty
+	return clampi(GameSettings.difficulty, 0, 2)
+
+## Applies a difficulty through the existing GameSettings effects and records it
+## on the run so the save can restore it.
+func _apply_run_difficulty(value: int) -> void:
+	var chosen := clampi(value, 0, 2)
+	GameSettings.set_difficulty(chosen)
+	GameState.difficulty = chosen
+
+## Loads the next scene, or only announces it when a test holds this menu open.
+func _leave_menu(scene_path: String) -> void:
+	if not change_scene_on_navigation:
+		navigation_requested.emit(scene_path)
+		return
+	get_tree().change_scene_to_file(scene_path)
+
+## Continue names where the run resumes and on which difficulty.
+func _update_continue_label() -> void:
+	var level_data := LEVEL_CATALOG.get_level(GameState.level)
+	var map_name := "Your adventure" if level_data == null else level_data.level_name
+	$VBox/Continue.text = "Continue Adventure: %s (%s)" % [
+		map_name,
+		DIFFICULTY_NAMES[clampi(GameState.difficulty, 0, 2)]
+	]
 
 func open_controls() -> void:
 	_rebinding_action = ""
@@ -125,28 +216,17 @@ func open_controls() -> void:
 func open_settings() -> void:
 	$VBox.visible = false
 	$Story.visible = false
-	settings_panel.visible = true
+	settings_panel.open()
 	controls_panel.visible = false
 	level_select_panel.visible = false
-	_update_settings_values()
 
 func close_settings() -> void:
-	settings_panel.visible = false
-	$VBox.visible = true
+	settings_panel.close()
 
-func _update_settings_values() -> void:
-	settings_volume.value = GameSettings.volume
-	settings_music.value = GameSettings.music_volume
-	settings_sfx.value = GameSettings.sfx_volume
-	settings_fullscreen.button_pressed = GameSettings.fullscreen
-	settings_touch.value = GameSettings.touch_sensitivity
-	settings_dialogue_speed.value = GameSettings.dialogue_text_speed
-	settings_dialogue_size.value = GameSettings.dialogue_text_scale
-	settings_reduced_flash.button_pressed = GameSettings.reduced_flash
-	settings_screen_shake.button_pressed = GameSettings.screen_shake_enabled
-	settings_assist_mode.button_pressed = GameSettings.assist_mode
-	settings_difficulty.select(GameSettings.difficulty)
-	settings_colorblind.select(GameSettings.colorblind_mode)
+## The shared settings panel reports Back here so the main menu returns.
+func _on_settings_closed() -> void:
+	$VBox.visible = true
+	$VBox/Settings.grab_focus()
 
 func close_controls() -> void:
 	_rebinding_action = ""
@@ -157,6 +237,7 @@ func close_controls() -> void:
 func reset_bindings() -> void:
 	if InputSettings.reset_bindings():
 		_rebinding_action = ""
+		_rebinding_device = ""
 		controls_status.text = "Default key bindings restored."
 		_update_binding_buttons()
 	else:
@@ -288,8 +369,11 @@ func open_level_select() -> void:
 		button.custom_minimum_size = Vector2(520.0, 52.0)
 		button.text = level_data.level_name
 		button.disabled = not GameState.can_access_level(level_data.level_order)
-		button.pressed.connect(_select_level.bind(level_data.level_order))
+		button.pressed.connect(
+			_open_difficulty_picker.bind(PICKER_FROM_LEVEL_SELECT, level_data.level_order)
+		)
 		level_select_rows.add_child(button)
+	_focus_first_level_button()
 
 
 func close_level_select() -> void:
@@ -297,6 +381,17 @@ func close_level_select() -> void:
 	$VBox.visible = true
 
 
+## Returns keyboard/gamepad focus to the map list after the picker is dismissed.
+func _focus_first_level_button() -> void:
+	for child in level_select_rows.get_children():
+		var button := child as Button
+		if is_instance_valid(button) and not button.disabled:
+			button.grab_focus()
+			return
+	$LevelSelectPanel/Close.grab_focus()
+
+
+## The chosen map only loads once the picker has set the run's difficulty.
 func _select_level(level_order: int) -> void:
 	if not GameState.can_access_level(level_order):
 		return
@@ -305,15 +400,22 @@ func _select_level(level_order: int) -> void:
 	GameState.checkpoint_position = 110.0
 	GameState.hearts = GameState.max_hearts
 	GameState.begin_level_stats(level_order, true)
+	_apply_run_difficulty(_run_difficulty())
 	GameState.save_progress()
-	get_tree().change_scene_to_file("res://gameplay.tscn")
+	_leave_menu("res://gameplay.tscn")
 
 func begin_adventure() -> void:
 	GameState.reset_game()
-	get_tree().change_scene_to_file("res://gameplay.tscn")
+	# reset_game() wipes the save, so the run's difficulty is written after it.
+	_apply_run_difficulty(_run_difficulty())
+	_leave_menu("res://gameplay.tscn")
 
 func continue_adventure() -> void:
-	if GameState.load_progress():
-		get_tree().change_scene_to_file("res://gameplay.tscn")
-	else:
+	if not GameState.load_progress():
 		push_error("Could not load saved progress to continue the adventure.")
+		return
+	# The saved difficulty wins; a save without the key already fell back to the
+	# current GameSettings value while loading.
+	_apply_run_difficulty(GameState.difficulty)
+	GameState.save_progress()
+	_leave_menu("res://gameplay.tscn")

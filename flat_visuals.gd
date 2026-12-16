@@ -24,6 +24,10 @@ const HAZARD := Color(1.0, 0.16, 0.12, 0.82)
 const HAZARD_INACTIVE := Color(0.45, 0.55, 0.68, 0.48)
 const TERRAIN := Color(0.45, 0.38, 0.31, 1.0)
 const TERRAIN_EDGE := Color(0.58, 0.50, 0.40, 1.0)
+## One-way PLATFORM surfaces read cool blue so they cannot be mistaken for the
+## solid WALL terrain that shares the same shape.
+const PLATFORM := Color(0.26, 0.40, 0.52, 1.0)
+const PLATFORM_EDGE := Color(0.48, 0.72, 0.88, 1.0)
 const OBSTACLE := Color(0.34, 0.29, 0.25, 1.0)
 const PROP := Color(0.55, 0.52, 0.62, 1.0)
 const CAGE := Color(0.62, 0.62, 0.70, 1.0)
@@ -70,6 +74,8 @@ static func color_for(role: StringName) -> Color:
 			return HAZARD
 		&"terrain":
 			return TERRAIN
+		&"platform":
+			return PLATFORM
 		&"obstacle":
 			return OBSTACLE
 		&"prop":
