@@ -163,7 +163,7 @@ func _ready() -> void:
 	_create_melee_area()
 	_create_effect_markers()
 	_create_charge_particle_effect()
-	if GameState.has_combat_upgrade(&"dash_boost"):
+	if GameState.dash_active():
 		dash_duration = DASH_BOOST_UPGRADE.value
 	update_animation(0.0)
 
@@ -433,7 +433,7 @@ func _perform_wall_jump(wall_normal: Vector2) -> void:
 	_ledge_wall_normal = Vector2.ZERO
 	_wall_grab_normal = Vector2.ZERO
 	wall_grab_lockout = WALL_GRAB_LOCKOUT
-	double_jump_available = GameState.boots_purchased
+	double_jump_available = GameState.boots_active()
 	coyote_time = 0.0
 	dash_active = false
 	AudioManager.play_sfx("jump")
@@ -456,7 +456,7 @@ func _get_grabbable_wall_normal() -> Vector2:
 
 func _can_enter_wall_grab(wall_normal: Vector2, axis: float) -> bool:
 	return (
-		GameState.wall_grips_purchased
+		GameState.wall_grips_active()
 		and wall_grab_lockout <= 0.0
 		and absf(wall_normal.x) >= 0.5
 		and axis * wall_normal.x < -0.05
@@ -466,7 +466,7 @@ func _can_enter_wall_grab(wall_normal: Vector2, axis: float) -> bool:
 func _begin_wall_grab(wall_normal: Vector2) -> void:
 	is_wall_grabbing = true
 	_wall_grab_normal = wall_normal
-	double_jump_available = GameState.boots_purchased
+	double_jump_available = GameState.boots_active()
 	facing = 1 if wall_normal.x < 0.0 else -1
 	sprite.flip_h = facing < 0
 	velocity.x = 0.0
@@ -474,12 +474,12 @@ func _begin_wall_grab(wall_normal: Vector2) -> void:
 
 
 func _can_double_jump() -> bool:
-	return GameState.boots_purchased and double_jump_available and not is_on_floor()
+	return GameState.boots_active() and double_jump_available and not is_on_floor()
 
 
 func _can_glide(jump_held: bool) -> bool:
 	return (
-		GameState.wing_boost_purchased
+		GameState.wings_active()
 		and jump_held
 		and not is_on_floor()
 		and not is_ledge_grabbing
@@ -627,7 +627,7 @@ func _physics_process(delta: float) -> void:
 	_update_crouching(crouch_requested)
 	if is_on_floor():
 		coyote_time = 0.12
-		double_jump_available = GameState.boots_purchased
+		double_jump_available = GameState.boots_active()
 	else:
 		coyote_time = maxf(0.0, coyote_time - delta)
 
@@ -658,7 +658,7 @@ func _physics_process(delta: float) -> void:
 		var wall_normal := get_wall_normal()
 		var grabbable_wall_normal := _get_grabbable_wall_normal()
 		if (
-			GameState.wall_grips_purchased
+			GameState.wall_grips_active()
 			and grabbable_wall_normal != Vector2.ZERO
 			and _can_enter_wall_grab(grabbable_wall_normal, axis)
 		):
@@ -677,7 +677,7 @@ func _physics_process(delta: float) -> void:
 
 	var current_speed := (
 		BOOT_SPEED
-		if GameState.boots_purchased and Input.is_action_pressed("run")
+		if GameState.boots_active() and Input.is_action_pressed("run")
 		else SPEED
 	)
 	if is_crouching:
@@ -768,10 +768,10 @@ func _physics_process(delta: float) -> void:
 		is_gliding = false
 	elif jump_buffer_time > 0.0 and not is_crouching:
 		if coyote_time > 0.0:
-			velocity.y = BOOT_JUMP_VELOCITY if GameState.boots_purchased else JUMP_VELOCITY
+			velocity.y = BOOT_JUMP_VELOCITY if GameState.boots_active() else JUMP_VELOCITY
 			jump_buffer_time = 0.0
 			coyote_time = 0.0
-			double_jump_available = GameState.boots_purchased
+			double_jump_available = GameState.boots_active()
 			is_ledge_grabbing = false
 			is_gliding = false
 			AudioManager.play_sfx("jump")
@@ -794,7 +794,7 @@ func _physics_process(delta: float) -> void:
 	if melee_pressed:
 		melee_charge = 0.0
 		if (
-			GameState.has_combat_upgrade(&"charged_melee")
+			GameState.claw_charge_active()
 			and attack_cooldown <= 0.0
 			and not charging_shot
 		):
@@ -804,7 +804,7 @@ func _physics_process(delta: float) -> void:
 	melee_was_down = melee_down
 	if (
 		melee_pressed
-		and not GameState.has_combat_upgrade(&"charged_melee")
+		and not GameState.claw_charge_active()
 		and attack_cooldown <= 0.0
 		and not charging_shot
 	):
@@ -847,7 +847,7 @@ func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 	attack_cooldown = ATTACK_COOLDOWN
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
-	if burst or not GameState.has_combat_upgrade(&"multi_shot"):
+	if burst or not GameState.multi_shot_active():
 		_spawn_milk_projectile(burst, aim_direction)
 	else:
 		_spawn_milk_projectile(false, aim_direction, -6.0)
@@ -1087,7 +1087,7 @@ func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false
 	velocity = Vector2.ZERO
 	dash_active = false
 	dash_clock = 0.0
-	double_jump_available = GameState.boots_purchased
+	double_jump_available = GameState.boots_active()
 	jump_buffer_time = 0.0
 	coyote_time = 0.0
 	wall_grab_lockout = 0.0
@@ -1215,7 +1215,7 @@ func update_animation(delta: float) -> void:
 	elif absf(velocity.x) > 10:
 		next_state = (
 			"run"
-			if GameState.boots_purchased and Input.is_action_pressed("run")
+			if GameState.boots_active() and Input.is_action_pressed("run")
 			else "walk"
 		)
 	if next_state != animation_state:

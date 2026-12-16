@@ -742,3 +742,24 @@ func _migrate_gear_slots() -> void:
 			if owns_gear_item(item_id):
 				equip(slot, item_id)
 				break
+
+
+## Abilities are live only while owned AND equipped. Slots auto-fill on load,
+## so an owned item stays active until the player deliberately swaps it out.
+func boots_active() -> bool:
+	return boots_purchased and is_equipped(&"boots")
+
+func dash_active() -> bool:
+	return has_combat_upgrade(&"dash_boost") and is_equipped(&"dash_boost")
+
+func wings_active() -> bool:
+	return wing_boost_purchased and is_equipped(&"wing_boost")
+
+func wall_grips_active() -> bool:
+	return wall_grips_purchased and is_equipped(&"wall_grips")
+
+func claw_charge_active() -> bool:
+	return has_combat_upgrade(&"charged_melee") and is_equipped(&"charged_melee")
+
+func multi_shot_active() -> bool:
+	return has_combat_upgrade(&"multi_shot") and is_equipped(&"multi_shot")

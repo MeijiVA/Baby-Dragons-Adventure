@@ -20,6 +20,8 @@ const NATNAT_IDLE_FRAME_SIZE := Vector2(519.0, 758.0)
 const NATNAT_RUN_FRAME_SIZE := Vector2(520.0, 756.0)
 const NATNAT_INTRO_FLAG := &"natnat_intro_cutscene_seen"
 const NATNAT_INTRO_TALK_FRAME_TIME := 0.45
+const NATNAT_INTRO_REVEAL_DURATION := 2.0
+const NATNAT_INTRO_FADE_DURATION := 0.55
 const NATNAT_IDLE_ONCE_FRAME_TIME := 0.24
 const NATNAT_RUN_FRAME_TIME := 0.12
 const CAGE_FRAME_SIZE := Vector2(543.0, 724.0)
@@ -58,6 +60,7 @@ const TOAST_NOTICE_CLEARANCE := 136.0
 const TOAST_TOUCH_BUTTON := 96.0
 # Shops and checkpoints are safe zones: nothing dangerous spawns inside them and
 # enemies neither chase into them nor step inside.
+const GEAR_SCREEN := preload("res://gear_screen.gd")
 const SHOP_SAFE_HALF := 420.0
 const CHECKPOINT_SAFE_HALF := 360.0
 const SAFE_ZONE_ENEMY_MARGIN := 40.0
@@ -137,6 +140,7 @@ var mj_idle_clock := 0.0
 var natnat_idle_texture: Texture2D
 var natnat_runner_texture: Texture2D
 var natnat_home_position := Vector2.ZERO
+var natnat_intro_position := Vector2.ZERO
 var natnat_animation_state := "idle"
 var natnat_animation_clock := 0.0
 var escaping_npc: Node2D
@@ -165,6 +169,7 @@ var _camera_shake_time := 0.0
 var _camera_shake_strength := 0.0
 var _notice_left := 0.0
 var _notice_owner := ""
+var _area_backdrop: Sprite2D
 
 func _ready() -> void:
 	GameState.paused = false
@@ -207,6 +212,7 @@ func _ready() -> void:
 	if level_data == null:
 		push_error("No LevelData resource found for level order %d." % GameState.level)
 		return
+	_setup_area_backdrop()
 	# Block-out rendering is a debug view; normal play shows the sprite art.
 	if blockout_test_mode:
 		_configure_blockout_test_mode()
@@ -347,6 +353,8 @@ func setup_level() -> void:
 
 
 func _configure_blockout_test_mode() -> void:
+	if is_instance_valid(_area_backdrop):
+		_area_backdrop.visible = false
 	$Backdrop.visible = true
 	$Backdrop.color = FLAT.BACKGROUND
 	$Backdrop.position = Vector2(-1000.0, -1000.0)
@@ -357,6 +365,38 @@ func _configure_blockout_test_mode() -> void:
 	$Forest.visible = false
 	$Scenery.visible = false
 	player.set_blockout_test_mode(true)
+
+
+func _setup_area_backdrop() -> void:
+	$Backdrop.visible = false
+	var backdrop_path := level_data.area_backdrop_path
+	if backdrop_path.is_empty() and not level_data.background_paths.is_empty():
+		backdrop_path = level_data.background_paths[0]
+	var backdrop_texture := load(backdrop_path) as Texture2D
+	if backdrop_texture == null:
+		push_warning("Could not load area backdrop: %s" % backdrop_path)
+		return
+	_area_backdrop = Sprite2D.new()
+	_area_backdrop.name = "AreaBackdrop"
+	_area_backdrop.texture = backdrop_texture
+	_area_backdrop.z_index = -20
+	_area_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	add_child(_area_backdrop)
+	_update_area_backdrop()
+
+
+func _update_area_backdrop() -> void:
+	if not is_instance_valid(_area_backdrop) or not is_instance_valid(player_camera):
+		return
+	var viewport_size := get_viewport_rect().size
+	var camera_zoom := player_camera.zoom
+	var texture_size := _area_backdrop.texture.get_size()
+	_area_backdrop.position = player_camera.global_position
+	var cover_scale := maxf(
+		viewport_size.x / maxf(texture_size.x * camera_zoom.x, 1.0),
+		viewport_size.y / maxf(texture_size.y * camera_zoom.y, 1.0)
+	)
+	_area_backdrop.scale = Vector2.ONE * cover_scale
 
 
 ## A single flat band marks the horizon so the backdrop does not read as empty.
@@ -1030,6 +1070,16 @@ func _apply_starting_milk() -> void:
 	GameState.milk = mini(50, maxi(GameState.milk, level_data.starting_milk))
 
 
+var gear_screen: Control
+
+
+## The gear screen pauses the game itself and clears this reference on close.
+func _open_gear_screen() -> void:
+	gear_screen = GEAR_SCREEN.new()
+	add_child(gear_screen)
+	gear_screen.closed.connect(func() -> void: gear_screen = null)
+
+
 func show_hint(message: String) -> void:
 	_show_purchase_notice(message)
 
@@ -1203,6 +1253,8 @@ func _show_level_intro() -> void:
 				natnat_x,
 				route_surface_y(natnat_x) - NPC_PORTRAIT_CELL * NPC_PORTRAIT_SCALE * 0.5
 			)
+			natnat_intro_position = natnat.global_position
+			natnat.visible = false
 			natnat_animation_state = "intro_talk"
 			natnat_animation_clock = 0.0
 	if show_level_intro:
@@ -1306,7 +1358,7 @@ func _close_story_card() -> void:
 	if _dialogue_queue.is_empty():
 		story_card.visible = false
 		story_card_skip.visible = false
-		GameState.paused = false
+		GameState.paused = natnat_animation_state == "intro_reveal"
 		_refresh_rescue_panel()
 		# The reunion panel only appears once the card is gone, so the focus
 		# moves to the button that finishes the level.
@@ -1374,9 +1426,11 @@ func _apply_dialogue_reaction(reaction: StringName) -> void:
 		&"natnat_intro_complete":
 			var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
 			if is_instance_valid(natnat):
-				natnat.position = natnat_home_position
-			natnat_animation_state = "idle"
-			natnat_animation_clock = 0.0
+				natnat.global_position = natnat_intro_position
+				natnat.visible = true
+				natnat.modulate = Color.WHITE
+				natnat_animation_state = "intro_reveal"
+				natnat_animation_clock = 0.0
 		&"natnat_escape":
 			_start_story_npc_escape("Kuya Natnat")
 			show_achievement_toast(
@@ -1472,6 +1526,10 @@ func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 				level_data.encounter_clear_reaction
 			)
 			if natnat_clear_cutscene:
+				var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+				if is_instance_valid(natnat):
+					natnat.visible = true
+					natnat.modulate = Color.WHITE
 				natnat_animation_state = "idle_once"
 				natnat_animation_clock = 0.0
 				queue_dialogue(clear_dialogue)
@@ -1526,6 +1584,7 @@ func kill_all_entities() -> void:
 			on_enemy_defeated()
 
 func _process(_delta: float) -> void:
+	_update_area_backdrop()
 	_update_dialogue_reveal(_delta)
 	_update_interact_bubble()
 	_update_mj_idle_animation(_delta)
@@ -1564,6 +1623,8 @@ func _process(_delta: float) -> void:
 			# Her walls come down with her, so the arena opens onto the cage.
 			if boss_arena_state == BOSS_ARENA_FIGHT and _boss_arena_walls_active():
 				_set_boss_arena_walls_active(false)
+	if Input.is_action_just_pressed("gear") and not is_instance_valid(gear_screen):
+		_open_gear_screen()
 	if Input.is_action_just_pressed("interact"):
 		if shop_panel.visible:
 			_purchase_shop_refill()
@@ -1867,6 +1928,29 @@ func _update_natnat_animation(delta: float) -> void:
 		"intro_talk":
 			natnat_animation_clock += delta
 			frame = int(natnat_animation_clock / NATNAT_INTRO_TALK_FRAME_TIME) % 2
+		"intro_reveal":
+			natnat_animation_clock += delta
+			frame = int(natnat_animation_clock / NATNAT_INTRO_TALK_FRAME_TIME) % 2
+			if natnat_animation_clock >= NATNAT_INTRO_REVEAL_DURATION:
+				natnat_animation_state = "intro_fade"
+				natnat_animation_clock = 0.0
+				frame = 0
+		"intro_fade":
+			natnat_animation_clock += delta
+			frame = int(natnat_animation_clock / NATNAT_INTRO_TALK_FRAME_TIME) % 2
+			natnat.modulate = Color(
+				1.0,
+				1.0,
+				1.0,
+				clampf(1.0 - natnat_animation_clock / NATNAT_INTRO_FADE_DURATION, 0.0, 1.0)
+			)
+			if natnat_animation_clock >= NATNAT_INTRO_FADE_DURATION:
+				natnat.visible = false
+				natnat.modulate = Color.WHITE
+				natnat.position = natnat_home_position
+				natnat_animation_state = "idle"
+				natnat_animation_clock = 0.0
+				GameState.paused = false
 		"idle_once":
 			natnat_animation_clock += delta
 			frame = mini(floori(natnat_animation_clock / NATNAT_IDLE_ONCE_FRAME_TIME), 3)
