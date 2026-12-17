@@ -2362,7 +2362,12 @@ func _test_wave_immunity() -> void:
 	).timeout
 	for spider in dragon.wave_spawnlings:
 		assert(not spider.is_emerging())
-	assert(not dragon._wave_event_active())
+	# They are ordinary enemies now, and a wave in progress holds her attacks
+	# until the last one is defeated.
+	assert(dragon._wave_event_active())
+	dragon._pump_boss_queue()
+	assert(dragon.boss_move_queue.is_empty())
+	assert(dragon.attack_state == dragon.BOSS_STEP_IDLE)
 
 	# Killing the last one opens her for exactly one point.
 	for spider in dragon.wave_spawnlings.duplicate():
@@ -2370,6 +2375,7 @@ func _test_wave_immunity() -> void:
 			spider.take_hit(99)
 	await get_tree().process_frame
 	assert(dragon._live_wave_spawnlings() == 0)
+	assert(not dragon._wave_event_active())
 	assert(not dragon.boss_waves_blocking())
 	dragon.vulnerable = true
 	dragon.take_hit(1)
@@ -2387,6 +2393,17 @@ func _test_wave_immunity() -> void:
 	# The second wave is the one due now.
 	dragon.hp = 5
 	assert(dragon._due_wave_index() == 1)
+
+	# Rings are never announced within reach of where Baby Dragon stands.
+	var parked_position: Vector2 = player.global_position
+	player.global_position = Vector2(-224.0, 200.0)
+	for slot in range(2):
+		var ring_position: Vector2 = dragon._wave_spawn_position(slot, 2)
+		assert(
+			absf(ring_position.x - player.global_position.x)
+			>= dragon.WAVE_SPAWN_PLAYER_CLEARANCE
+		)
+	player.global_position = parked_position
 
 	# Death and retry wipe the wave state.
 	dragon.reset_boss_waves()

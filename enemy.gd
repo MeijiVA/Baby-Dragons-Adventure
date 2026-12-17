@@ -148,6 +148,9 @@ const WAVE_EMERGE_TIME := 2.0
 const EMERGE_DEPTH := 104.0
 const WAVE_SPAWN_INSET := 140.0
 const WAVE_SPAWN_STAGGER := 0.15
+# A ring is never announced within this many pixels of Baby Dragon, so a
+# spawnling cannot rise directly underfoot.
+const WAVE_SPAWN_PLAYER_CLEARANCE := 180.0
 const WAVE_SHIELD_RADIUS := 128.0
 const WAVE_HINT := "Defeat her spawnlings first!"
 const WALK_FRAME_COUNT := 6
@@ -357,7 +360,8 @@ func _ready() -> void:
 	if blockout_test_mode:
 		_setup_blockout_visuals()
 	else:
-		$Sprite2D.visible = false
+		# Flat block-out is a debug view only: normal play draws the sprite art.
+		$Sprite2D.visible = true
 	if not boss:
 		_set_spider_animation("walk", 0)
 		_build_health_pips()
@@ -1053,8 +1057,9 @@ func _update_ambush(delta: float) -> void:
 
 
 func _set_ambush_visible(make_visible: bool) -> void:
-	# The artwork is never shown; the flat body carries the visibility instead.
-	$Sprite2D.visible = false
+	# Flat mode: the blockout body carries the visibility. Art mode: the sprite
+	# does, so an ambusher that hides above the screen is not left invisible.
+	$Sprite2D.visible = make_visible and not blockout_test_mode
 	if is_instance_valid(_blockout_body_visual):
 		_blockout_body_visual.visible = make_visible
 	if is_instance_valid(_blockout_contact_visual):
@@ -2062,10 +2067,26 @@ func _wave_spawn_position(slot: int, total: int) -> Vector2:
 	var surface := boss_arena_ground_y
 	if is_instance_valid(scene) and scene.has_method("route_surface_y"):
 		surface = scene.route_surface_y(x)
-	if is_instance_valid(scene) and scene.has_method("find_nearest_safe_position"):
-		var safe: Vector2 = scene.find_nearest_safe_position(Vector2(x, surface))
-		x = safe.x
-		surface = safe.y
+	# Snap to a safe spot, then nudge away from Baby Dragon if the snap pulled
+	# the ring back within reach of where they stand.
+	for attempt in range(3):
+		if is_instance_valid(scene) and scene.has_method("find_nearest_safe_position"):
+			var safe: Vector2 = scene.find_nearest_safe_position(Vector2(x, surface))
+			x = safe.x
+			surface = safe.y
+		if not is_instance_valid(_player):
+			break
+		var away := x - _player.global_position.x
+		if absf(away) >= WAVE_SPAWN_PLAYER_CLEARANCE:
+			break
+		var side := signf(away)
+		if side == 0.0:
+			side = 1.0 if x >= boss_home_x else -1.0
+		x = clampf(
+			_player.global_position.x + side * WAVE_SPAWN_PLAYER_CLEARANCE,
+			boss_home_x - half,
+			boss_home_x + half
+		)
 	return Vector2(x, surface - 60.0)
 
 
@@ -2244,23 +2265,18 @@ func _boss_queue_has(kind: StringName) -> bool:
 	return false
 
 
-## True while one of her event overlays is still playing and the next move
-## must wait: a live fire ring, or spawnlings still rising from the ground.
+## True while one of her events is still running and the next move must wait:
+## a live fire ring, spawnlings still rising from the ground, or her own
+## spawnlings still standing. A wave is an add phase: she holds her attacks
+## until the last one is defeated.
 func _boss_event_active() -> bool:
 	return punish_fire_active or _wave_event_active()
 
 
 func _wave_event_active() -> bool:
-	if wave_pending_spawns > 0:
-		return true
-	for spider in wave_spawnlings:
-		if (
-			is_instance_valid(spider)
-			and not spider.is_queued_for_deletion()
-			and bool(spider.call("is_emerging"))
-		):
-			return true
-	return false
+	# Pending spawns covers the rings and anyone not yet risen; live spawnlings
+	# covers the rest of the rise and every spider still standing.
+	return wave_pending_spawns > 0 or _live_wave_spawnlings() > 0
 
 
 ## Chooses the spot the attack is thrown from. Called by the queue pump with
