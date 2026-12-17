@@ -460,7 +460,7 @@ func _start() -> void:
 			assert(hazard_node.z_index == 1)
 			assert(hazard_node.get_node_or_null("HazardThorns") is Node2D)
 			var hazard_shape := hazard_node.get_node("CollisionShape2D") as CollisionShape2D
-			assert(is_equal_approx(hazard_shape.shape.get_rect().size.y, 32.0))
+			assert(is_equal_approx(hazard_shape.shape.get_rect().size.y, 26.0))
 			assert(
 				not gameplay_scene.is_inside_safe_zone(
 					hazard_node.global_position.x

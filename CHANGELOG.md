@@ -1,5 +1,12 @@
 # Change log
 
+## Shorter, ground-blended spike hazards
+
+- Lowered the visible spikes to 20–26 px, sank their bases into the route, and layered a ground-colored lip over their roots.
+- Reused the per-area terrain palette, added dark outlines and short facets, and reduced the timed warning glow.
+- Matched the hazard collision height to the visible spike zone and made timed spikes retract when inactive.
+- Godot/runtime tests remain deferred under the current testing instruction; the hazard clearance still needs an in-game playtest.
+
 ## Ambusher tracking telegraph
 
 - Ambushers now teleport above Baby Dragon after leaping out of view, retarget the vertical drop warning to that location, then keep the warning visible through the existing wait before falling.
@@ -126,7 +133,7 @@
 ## Platform art and movement polish
 
 - Added generated painted grass/earth platform art and thorn hazard art under assets/backgrounds/; applied them to the route platforms and hazards.
-- Rebuilt the route rhythm with mostly continuous platforms and occasional 90�108-unit gaps, staged by difficulty and kept within the jump controller's reachable range. Optional ledges remain 70 units high.
+- Rebuilt the route rhythm with mostly continuous platforms and occasional 90–108-unit gaps, staged by difficulty and kept within the jump controller's reachable range. Optional ledges remain 70 units high.
 - Added ground acceleration/friction and variable jump height on top of the existing jump buffer/coyote window.
 - Godot 4.7.2 headless editor import and main-project startup exited successfully; movement and the full four-stage route still need in-game playtesting.
 

@@ -565,63 +565,7 @@ func _find_level_data(level_order: int) -> LevelData:
 	return LevelCatalog.get_level(level_order)
 
 func spawn_hazard(x: float, y: float) -> void:
-	var hazard := Area2D.new()
-	hazard.add_to_group("spike_hazards")
-	# Keep the hazard origin on the platform surface so both art and hitbox share a clear ground anchor.
-	hazard.position = Vector2(x, y)
-	hazard.collision_layer = 0
-	hazard.collision_mask = 1
-	var warning_glow := Polygon2D.new()
-	var glow_points := PackedVector2Array()
-	for point_index in range(16):
-		var angle := TAU * float(point_index) / 16.0
-		glow_points.append(Vector2(cos(angle) * 49.0, sin(angle) * 11.0))
-	warning_glow.polygon = glow_points
-	warning_glow.position = Vector2(0, -4)
-	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
-	warning_glow.z_index = 0
-	hazard.add_child(warning_glow)
-	var hitbox_block := Polygon2D.new()
-	hitbox_block.name = "HazardVisual"
-	hitbox_block.position = Vector2(0.0, -25.0)
-	hitbox_block.polygon = PackedVector2Array([
-		Vector2(-32.0, -25.0),
-		Vector2(32.0, -25.0),
-		Vector2(32.0, 25.0),
-		Vector2(-32.0, 25.0)
-	])
-	hitbox_block.color = FLAT.HAZARD
-	hitbox_block.z_index = 1
-	hazard.add_child(hitbox_block)
-	var warning_sign := Node2D.new()
-	warning_sign.position = Vector2(0, -126)
-	warning_sign.z_index = 2
-	var sign_border := Polygon2D.new()
-	sign_border.polygon = PackedVector2Array([Vector2(0, -22), Vector2(25, 18), Vector2(-25, 18)])
-	sign_border.color = Color(0.47, 0.07, 0.04, 1.0)
-	warning_sign.add_child(sign_border)
-	var sign_face := Polygon2D.new()
-	sign_face.polygon = PackedVector2Array([Vector2(0, -16), Vector2(18, 13), Vector2(-18, 13)])
-	sign_face.color = Color(1.0, 0.78, 0.08, 1.0)
-	warning_sign.add_child(sign_face)
-	var warning_mark := Label.new()
-	warning_mark.text = "!"
-	warning_mark.position = Vector2(-10, -8)
-	warning_mark.size = Vector2(20, 26)
-	warning_mark.add_theme_font_size_override("font_size", 22)
-	warning_mark.add_theme_color_override("font_color", Color(0.28, 0.06, 0.03, 1.0))
-	warning_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	warning_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	warning_sign.add_child(warning_mark)
-	hazard.add_child(warning_sign)
-	var collision := CollisionShape2D.new()
-	var shape := RectangleShape2D.new()
-	shape.size = Vector2(64, 50)
-	collision.position.y = -25.0
-	collision.shape = shape
-	hazard.add_child(collision)
-	hazard.body_entered.connect(_on_hazard_body.bind(hazard))
-	actors.add_child(hazard)
+	level_builder.spawn_hazard(x, y)
 
 func _on_hazard_body(body: Node2D, hazard: Area2D) -> void:
 	if body.is_in_group("player") and body.has_method("hit_by_hazard"):

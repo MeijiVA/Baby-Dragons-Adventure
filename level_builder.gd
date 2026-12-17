@@ -31,10 +31,8 @@ const AMBUSH_ROLE_VARIANTS := {
 ## opaque rows measured from its alpha channel are kept so the art fills the
 ## hazard footprint. The full sheet width stays in the region so texture_repeat
 ## tiles the clusters evenly across wide hazards.
-const THORNS_TEXTURE_PATH := "res://assets/backgrounds/forest_thorns_pixelated.png"
-const THORNS_SOURCE_RECT := Rect2(0.0, 54.0, 1536.0, 880.0)
 const HAZARD_DEFAULT_WIDTH := 64.0
-const HAZARD_HEIGHT := 76.0
+const HAZARD_HEIGHT := 26.0
 ## Player movement copied from player.gd and combat_upgrades/dash_boost.tres so
 ## long spike spans are sized against the real numbers.
 const PLAYER_RUN_SPEED := 180.0
@@ -840,55 +838,62 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	var thorns := _create_hazard_thorns(hazard_width)
 	var warning_glow := Polygon2D.new()
 	var glow_points := PackedVector2Array()
-	var glow_half_width := maxf(56.0, hazard_width * 0.6)
+	var glow_half_width := maxf(42.0, hazard_width * 0.45)
 	for point_index in range(16):
 		var angle := TAU * float(point_index) / 16.0
-		glow_points.append(Vector2(cos(angle) * glow_half_width, sin(angle) * 11.0))
+		glow_points.append(Vector2(cos(angle) * glow_half_width, sin(angle) * 5.0))
 	warning_glow.polygon = glow_points
-	warning_glow.position = Vector2(0, -4)
-	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
+	warning_glow.position = Vector2(0, -1)
+	warning_glow.color = Color(0.78, 0.48, 0.18, 0.12)
 	warning_glow.z_index = 0
-	hazard.add_child(warning_glow)
+	if is_timed:
+		hazard.add_child(warning_glow)
 	# Timed hazards recolour this node through route_hazard.gd, so the shape
 	# doubles as the active/inactive indicator and stays visible behind the
 	# thorns. Every other hazard hides it and is drawn by the thorns sprite.
 	var hazard_block := Polygon2D.new()
 	hazard_block.name = "HazardVisual"
-	hazard_block.position = Vector2(0.0, -HAZARD_HEIGHT * 0.5)
+	hazard_block.position = Vector2(0.0, -HAZARD_HEIGHT * 0.5 + 2.0)
 	hazard_block.polygon = FLAT.rect_points(
 		Vector2(hazard_width, HAZARD_HEIGHT),
 		Vector2(-hazard_width * 0.5, -HAZARD_HEIGHT * 0.5)
 	)
-	hazard_block.color = (
-		FLAT.HAZARD
-		if is_timed or thorns == null
-		else Color(FLAT.HAZARD.r, FLAT.HAZARD.g, FLAT.HAZARD.b, 0.0)
+	var palette := _hazard_palette()
+	var ground_tint := level_data.ground_tint
+	var terrain_color: Color = palette["main"]
+	hazard_block.color = Color(
+		terrain_color.r * ground_tint.r,
+		terrain_color.g * ground_tint.g,
+		terrain_color.b * ground_tint.b,
+		0.34 if is_timed or thorns == null else 0.0
 	)
 	hazard_block.z_index = 1
 	hazard.add_child(hazard_block)
 	if thorns != null:
 		hazard.add_child(thorns)
-	var warning_sign := Node2D.new()
-	warning_sign.position = Vector2(0, -126)
-	warning_sign.z_index = 2
-	var sign_border := Polygon2D.new()
-	sign_border.polygon = PackedVector2Array([Vector2(0, -22), Vector2(25, 18), Vector2(-25, 18)])
-	sign_border.color = Color(0.47, 0.07, 0.04, 1.0)
-	warning_sign.add_child(sign_border)
-	var sign_face := Polygon2D.new()
-	sign_face.polygon = PackedVector2Array([Vector2(0, -16), Vector2(18, 13), Vector2(-18, 13)])
-	sign_face.color = Color(1.0, 0.78, 0.08, 1.0)
-	warning_sign.add_child(sign_face)
-	var warning_mark := Label.new()
-	warning_mark.text = "!"
-	warning_mark.position = Vector2(-10, -8)
-	warning_mark.size = Vector2(20, 26)
-	warning_mark.add_theme_font_size_override("font_size", 22)
-	warning_mark.add_theme_color_override("font_color", Color(0.28, 0.06, 0.03, 1.0))
-	warning_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	warning_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	warning_sign.add_child(warning_mark)
-	hazard.add_child(warning_sign)
+	if is_timed:
+		var warning_sign := Node2D.new()
+		warning_sign.position = Vector2(0, -HAZARD_HEIGHT - 9)
+		warning_sign.scale = Vector2(0.48, 0.48)
+		warning_sign.z_index = 2
+		var sign_border := Polygon2D.new()
+		sign_border.polygon = PackedVector2Array([Vector2(0, -12), Vector2(14, 10), Vector2(-14, 10)])
+		sign_border.color = Color(0.36, 0.24, 0.12, 0.9)
+		warning_sign.add_child(sign_border)
+		var sign_face := Polygon2D.new()
+		sign_face.polygon = PackedVector2Array([Vector2(0, -8), Vector2(10, 7), Vector2(-10, 7)])
+		sign_face.color = Color(0.78, 0.68, 0.36, 0.92)
+		warning_sign.add_child(sign_face)
+		var warning_mark := Label.new()
+		warning_mark.text = "!"
+		warning_mark.position = Vector2(-6, -5)
+		warning_mark.size = Vector2(12, 15)
+		warning_mark.add_theme_font_size_override("font_size", 13)
+		warning_mark.add_theme_color_override("font_color", Color(0.28, 0.18, 0.1, 1.0))
+		warning_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		warning_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		warning_sign.add_child(warning_mark)
+		hazard.add_child(warning_sign)
 	var collision := CollisionShape2D.new()
 	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
@@ -901,37 +906,12 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	actors.add_child(hazard)
 
 
-## Each area gets a hazard silhouette suited to its setting. Forest keeps the
-## thorn sprite; the other maps use pixel-art-style pointed silhouettes with
-## distinct materials (village wood, castle crystals, prison iron, sky ice,
-## cavern crystals). All art rises from the route surface and is enlarged
-## independently of the collision footprint.
+## Low-profile, ground-rooted thorn clusters use restrained biome palettes so
+## they read as part of the terrain instead of tall floating warning props.
 func _create_hazard_thorns(hazard_width: float) -> Node2D:
 	var thorns := Node2D.new()
 	thorns.name = "HazardThorns"
 	thorns.z_index = 1
-	if level_data.level_order == 1:
-		if not ResourceLoader.exists(THORNS_TEXTURE_PATH):
-			return null
-		var texture := load(THORNS_TEXTURE_PATH) as Texture2D
-		if texture == null:
-			return null
-		var art_scale := HAZARD_HEIGHT / THORNS_SOURCE_RECT.size.y
-		var sprite := Sprite2D.new()
-		sprite.texture = texture
-		sprite.centered = true
-		sprite.region_enabled = true
-		sprite.region_rect = Rect2(
-			THORNS_SOURCE_RECT.position,
-			Vector2(hazard_width / art_scale, THORNS_SOURCE_RECT.size.y)
-		)
-		sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		sprite.scale = Vector2(art_scale, art_scale)
-		sprite.position.y = -HAZARD_HEIGHT * 0.5
-		thorns.add_child(sprite)
-		return thorns
-
 	var palette := _hazard_palette()
 	var pitch := float(palette["pitch"])
 	var spike_width := float(palette["spike_width"])
@@ -939,33 +919,67 @@ func _create_hazard_thorns(hazard_width: float) -> Node2D:
 	var main_color: Color = palette["main"]
 	var highlight: Color = palette["highlight"]
 	var style := int(palette["style"])
+	var tint := level_data.ground_tint
+	base_color = _tint_hazard_color(base_color, tint)
+	main_color = _tint_hazard_color(main_color, tint)
+	highlight = _tint_hazard_color(highlight, tint)
 	_add_hazard_polygon(
 		thorns,
 		PackedVector2Array([
-			Vector2(-hazard_width * 0.5, -9),
-			Vector2(hazard_width * 0.5, -9),
-			Vector2(hazard_width * 0.5, 0),
-			Vector2(-hazard_width * 0.5, 0)
+			Vector2(-hazard_width * 0.5, 1),
+			Vector2(hazard_width * 0.5, 1),
+			Vector2(hazard_width * 0.5, 6),
+			Vector2(-hazard_width * 0.5, 6)
 		]),
 		base_color
 	)
+	# A soft earth-colored lip overlaps the roots and hides tiny seams between
+	# the hazard art and the route's top texture.
+	var ground_lip := Polygon2D.new()
+	ground_lip.name = "GroundLip"
+	ground_lip.polygon = PackedVector2Array([
+		Vector2(-hazard_width * 0.5, 2.0),
+		Vector2(-hazard_width * 0.38, -1.0),
+		Vector2(-hazard_width * 0.25, 2.0),
+		Vector2(-hazard_width * 0.08, -2.0),
+		Vector2(hazard_width * 0.05, 2.0),
+		Vector2(hazard_width * 0.25, -1.0),
+		Vector2(hazard_width * 0.38, 2.0),
+		Vector2(hazard_width * 0.5, 0.0),
+		Vector2(hazard_width * 0.5, 7.0),
+		Vector2(-hazard_width * 0.5, 7.0)
+	])
+	ground_lip.color = _tint_hazard_color(Color(0.36, 0.31, 0.22, 1.0), tint)
+	ground_lip.z_index = 2
+	thorns.add_child(ground_lip)
 	var spike_count := maxi(2, ceili(hazard_width / pitch))
 	var actual_pitch := hazard_width / float(spike_count)
 	for index in range(spike_count):
 		var center_x := -hazard_width * 0.5 + actual_pitch * (float(index) + 0.5)
-		var height := HAZARD_HEIGHT * (0.58 + float((index * 7 + style * 3) % 5) * 0.08)
+		var height := 20.0 + float((index * 7 + style * 3) % 3) * 3.0
 		var half_width := minf(spike_width * 0.5, actual_pitch * 0.48)
 		var tip_x := center_x + (actual_pitch * 0.16 if index % 2 == 0 else -actual_pitch * 0.16)
 		var points := PackedVector2Array([
-			Vector2(center_x - half_width, -8.0),
+			Vector2(center_x - half_width, 3.0),
 			Vector2(tip_x, -height),
-			Vector2(center_x + half_width, -8.0)
+			Vector2(center_x + half_width, 3.0)
 		])
 		_add_hazard_polygon(thorns, points, main_color)
+		var outline := Line2D.new()
+		outline.name = "SpikeOutline"
+		outline.points = PackedVector2Array([
+			Vector2(center_x - half_width, 3.0),
+			Vector2(tip_x, -height),
+			Vector2(center_x + half_width, 3.0)
+		])
+		outline.width = 2.0
+		outline.default_color = Color("2b1b14")
+		outline.closed = true
+		thorns.add_child(outline)
 		var facet := PackedVector2Array([
-			Vector2(center_x - half_width * 0.52, -12.0),
-			Vector2(tip_x, -height + height * 0.14),
-			Vector2(tip_x + half_width * 0.12, -18.0)
+			Vector2(center_x - half_width * 0.48, -6.0),
+			Vector2(tip_x, -height + height * 0.22),
+			Vector2(tip_x + half_width * 0.12, -11.0)
 		])
 		_add_hazard_polygon(thorns, facet, highlight)
 		if style == 4:
@@ -975,45 +989,55 @@ func _create_hazard_thorns(hazard_width: float) -> Node2D:
 				PackedVector2Array([
 					Vector2(center_x - half_width * 0.7, -height * 0.48),
 					Vector2(center_x + half_width * 0.7, -height * 0.48),
-					Vector2(center_x + half_width * 0.7, -height * 0.38),
-					Vector2(center_x - half_width * 0.7, -height * 0.38)
+					Vector2(center_x + half_width * 0.7, -height * 0.32),
+					Vector2(center_x - half_width * 0.7, -height * 0.32)
 				]),
 				base_color
 			)
 	return thorns
 
 
+func _tint_hazard_color(color: Color, tint: Color) -> Color:
+	return Color(color.r * tint.r, color.g * tint.g, color.b * tint.b, color.a)
+
+
 func _hazard_palette() -> Dictionary:
 	match level_data.level_order:
+		1:
+			return {
+				"style": 1, "pitch": 22.0, "spike_width": 18.0,
+				"base": Color("315522"), "main": Color("5c852c"),
+				"highlight": Color("a3bd4a")
+			}
 		2:
 			return {
 				"style": 2, "pitch": 26.0, "spike_width": 20.0,
-				"base": Color("70401f"), "main": Color("a9632c"),
-				"highlight": Color("e6aa54")
-			}
+				"base": Color("60462c"), "main": Color("947044"),
+				"highlight": Color("c4a36a")
+		}
 		3:
 			return {
 				"style": 3, "pitch": 30.0, "spike_width": 25.0,
-				"base": Color("392749"), "main": Color("8052a6"),
-				"highlight": Color("d6a3ff")
-			}
+				"base": Color("45434d"), "main": Color("77727d"),
+				"highlight": Color("a6a0a9")
+		}
 		4:
 			return {
 				"style": 4, "pitch": 24.0, "spike_width": 18.0,
-				"base": Color("343044"), "main": Color("70768d"),
-				"highlight": Color("c4cbdf")
-			}
+				"base": Color("393844"), "main": Color("6b687b"),
+				"highlight": Color("a09bb3")
+		}
 		5:
 			return {
 				"style": 5, "pitch": 34.0, "spike_width": 28.0,
-				"base": Color("315f9c"), "main": Color("67b7ed"),
-				"highlight": Color("d0f5ff")
+				"base": Color("315d66"), "main": Color("578b91"),
+				"highlight": Color("9cc6bd")
 			}
 		_:
 			return {
 				"style": 6, "pitch": 28.0, "spike_width": 24.0,
-				"base": Color("145d70"), "main": Color("28b7cb"),
-				"highlight": Color("a5f5f4")
+				"base": Color("25505b"), "main": Color("4a858a"),
+				"highlight": Color("8bb8af")
 			}
 
 
