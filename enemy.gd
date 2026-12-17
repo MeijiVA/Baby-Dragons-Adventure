@@ -19,6 +19,12 @@ const WEB_ARC_HORIZONTAL_SPEED := 420.0
 const WEB_ARC_MIN_RANGE := 140.0
 const WEB_ARC_MAX_RANGE := 620.0
 const WEB_ARC_RECOIL_SPEED := 180.0
+# Landing highlight only: the amber ring marks the locked landing spot through
+# the telegraph and the flight, then fades into an impact flash. It never
+# deals damage; the arc only hurts on direct contact in flight.
+const WEB_ARC_LANDING_RADIUS := 68.0
+const WEB_ARC_LANDING_COLOR := Color(1.0, 0.78, 0.15, 0.42)
+const WEB_ARC_IMPACT_FLASH_TIME := 0.28
 const FLAT := preload("res://flat_visuals.gd")
 const ENEMY_ARCHETYPES: Array[Resource] = [
 	preload("res://archetypes/charger.tres"),
@@ -256,6 +262,8 @@ var ambush_hang_timer := 0.0
 var web_shot_cooldown := 0.65
 var web_arc_target := Vector2.ZERO
 var web_arc_pending := false
+var web_arc_landing_marker: Node2D
+var web_arc_projectile: Node = null
 # Summoned spawnlings rise out of the ground first: harmless and untouchable
 # until emerge_clock reaches zero.
 var is_summon := false
@@ -302,6 +310,9 @@ var stagger_hits_required := 2
 var stagger_hits := 0
 var stagger_time := 0.55
 var stagger_timer := 0.0
+# Stagger rule: one melee hit marks a spider, then stomping on it while marked
+# procs the stagger. Milk shots never mark or stagger.
+var melee_stagger_armed := false
 var squad_priority := 1
 var squad_attack_active := false
 var squad_lockout := 0.0
@@ -463,6 +474,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = 0.0
 		_update_boss_movement(delta)
 	move_and_slide()
+	_constrain_to_active_arena()
 	if not boss and _role != SpiderRole.FLYER and is_on_wall() and wall_climb_time <= 0.0:
 		wall_climb_time = 0.45
 		velocity.y = SPIDER_JUMP * 1.7
@@ -555,6 +567,9 @@ func _update_spider_ai(delta: float) -> void:
 		return
 	elif was_staggered:
 		$Sprite2D.modulate = Color.WHITE
+		# A stomp that procced the stagger turned contact damage off; it comes
+		# back when the spider recovers.
+		$ContactDamage.monitoring = true
 		_update_spider_name("")
 	if not boss and armor_points > 0:
 		if armor_broken_time > 0.0:
@@ -763,15 +778,30 @@ func _shoot_web(toward_player: float, aim_direction: Vector2 = Vector2.ZERO) -> 
 	# even if Baby Dragon walks away.
 	web_arc_target = target
 	web_arc_pending = true
-	_flash_summon_warning(target)
+	_show_web_arc_landing(target)
 	var timer := get_tree().create_timer(WEB_ARC_TELEGRAPH)
 	timer.timeout.connect(_throw_web_arc)
 	_update_spider_name("Web!")
 
 
+## Amber ring on the locked landing spot. Decoration only: no hitbox, no damage.
+func _show_web_arc_landing(at: Vector2) -> void:
+	if is_instance_valid(web_arc_landing_marker):
+		web_arc_landing_marker.queue_free()
+	var marker := _create_attack_path_warning("WebArcLandingMarker")
+	marker.global_position = at
+	_set_attack_warning_hitbox(marker, Vector2.ZERO, WEB_ARC_LANDING_RADIUS)
+	(marker.get_node("Hitbox") as Polygon2D).color = WEB_ARC_LANDING_COLOR
+	marker.visible = true
+	web_arc_landing_marker = marker
+
+
 ## Ballistic throw to the locked point, with a short kick back off the platform.
 func _throw_web_arc() -> void:
 	if not web_arc_pending or not is_inside_tree() or _dead:
+		if is_instance_valid(web_arc_landing_marker):
+			web_arc_landing_marker.queue_free()
+		web_arc_landing_marker = null
 		return
 	web_arc_pending = false
 	var from := global_position + Vector2(0.0, -30.0)
@@ -787,8 +817,45 @@ func _throw_web_arc() -> void:
 	projectile.velocity = launch
 	projectile.arc_gravity = WEB_ARC_GRAVITY
 	projectile.direction = launch.normalized()
+	web_arc_projectile = projectile
+	var landing_timer := get_tree().create_timer(flight)
+	landing_timer.timeout.connect(_on_web_arc_landed)
 	velocity.x = -signf(travel.x) * WEB_ARC_RECOIL_SPEED
 	web_attack_timer = 0.22
+
+
+## The web reaches its locked spot: close the highlight with a short flash and
+## consume the projectile so it does not sail through the floor.
+func _on_web_arc_landed() -> void:
+	if is_instance_valid(web_arc_landing_marker):
+		web_arc_landing_marker.queue_free()
+	web_arc_landing_marker = null
+	if is_instance_valid(web_arc_projectile) and not web_arc_projectile.is_queued_for_deletion():
+		web_arc_projectile.queue_free()
+	web_arc_projectile = null
+	_spawn_web_impact_flash(web_arc_target)
+
+
+func _spawn_web_impact_flash(at: Vector2) -> void:
+	if not is_inside_tree():
+		return
+	var scene := get_tree().current_scene
+	if not is_instance_valid(scene):
+		return
+	var flash := Polygon2D.new()
+	flash.name = "WebArcLandingFlash"
+	var points := PackedVector2Array()
+	for step in range(24):
+		var angle := TAU * float(step) / 24.0
+		points.append(Vector2(cos(angle), sin(angle)) * WEB_ARC_LANDING_RADIUS)
+	flash.polygon = points
+	flash.color = Color(1.0, 0.9, 0.55, 0.85)
+	flash.position = at
+	flash.z_index = 3
+	scene.add_child(flash)
+	var tween := flash.create_tween()
+	tween.tween_property(flash, "modulate:a", 0.0, WEB_ARC_IMPACT_FLASH_TIME)
+	tween.tween_callback(flash.queue_free)
 
 
 func _update_web_attack_animation(delta: float) -> void:
@@ -847,10 +914,15 @@ func _teleport_ambusher_above_player() -> void:
 func _retarget_ambush_to_player(snap_to_hidden: bool) -> void:
 	if is_instance_valid(_player):
 		var target_x := _player.global_position.x
-		ambush_drop_position = Vector2(target_x, _ambush_surface_y(target_x) - 48.0)
-		ambush_hidden_position = ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
+		ambush_drop_position = _clamp_to_active_arena(
+			Vector2(target_x, _ambush_surface_y(target_x) - 48.0)
+		)
+		ambush_hidden_position = _clamp_to_active_arena(
+			ambush_drop_position + Vector2.UP * AMBUSH_HIDDEN_HEIGHT
+		)
 	if snap_to_hidden:
 		global_position = ambush_hidden_position
+		reset_physics_interpolation()
 		velocity = Vector2.ZERO
 	else:
 		global_position.x = ambush_drop_position.x
@@ -874,11 +946,50 @@ func _ambush_camera_rect() -> Rect2:
 	if is_instance_valid(camera):
 		var center := camera.get_screen_center_position()
 		var world_size := view_size / camera.zoom.abs()
-		return Rect2(center - world_size * 0.5, world_size)
+		var view_rect := Rect2(center - world_size * 0.5, world_size)
+		return _intersect_active_arena(view_rect)
 	var canvas_inverse := viewport.get_canvas_transform().affine_inverse()
 	var top_left := canvas_inverse * Vector2.ZERO
 	var bottom_right := canvas_inverse * view_size
-	return Rect2(top_left, bottom_right - top_left).abs()
+	return _intersect_active_arena(Rect2(top_left, bottom_right - top_left).abs())
+
+
+func _intersect_active_arena(view_rect: Rect2) -> Rect2:
+	var arena := _active_arena_rect()
+	if arena.size.x <= 0.0 or arena.size.y <= 0.0:
+		return view_rect
+	return view_rect.intersection(arena)
+
+
+func _active_arena_rect() -> Rect2:
+	var scene := _wave_scene()
+	if not is_instance_valid(scene) or not scene.has_method("enemy_arena_bounds"):
+		return Rect2()
+	var bounds: Rect2 = scene.call("enemy_arena_bounds", boss or is_summon)
+	return bounds
+
+
+func _clamp_to_active_arena(at: Vector2) -> Vector2:
+	var arena := _active_arena_rect()
+	if arena.size.x <= 0.0 or arena.size.y <= 0.0:
+		return at
+	var inset := minf(48.0, arena.size.x * 0.2)
+	return Vector2(
+		clampf(at.x, arena.position.x + inset, arena.end.x - inset),
+		clampf(at.y, arena.position.y + inset, arena.end.y - inset)
+	)
+
+
+func _constrain_to_active_arena() -> void:
+	var arena := _active_arena_rect()
+	if arena.size.x <= 0.0 or arena.size.y <= 0.0:
+		return
+	var before := global_position
+	global_position = _clamp_to_active_arena(before)
+	if not is_equal_approx(before.x, global_position.x):
+		velocity.x = 0.0
+	if not is_equal_approx(before.y, global_position.y):
+		velocity.y = maxf(velocity.y, 0.0)
 
 
 ## Any part of the body reaching the view is what locks the drop, so the spider
@@ -1082,6 +1193,9 @@ func _remove_attack_warnings() -> void:
 		boss_charge_warning.queue_free()
 	if is_instance_valid(boss_ring_warning):
 		boss_ring_warning.queue_free()
+	if is_instance_valid(web_arc_landing_marker):
+		web_arc_landing_marker.queue_free()
+	web_arc_landing_marker = null
 
 func _finish_ambush() -> void:
 	ambush_state = AmbushState.NONE
@@ -1123,6 +1237,7 @@ func _start_charger(toward_player: float) -> void:
 	$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0)
 	var path_start := global_position
 	var path_end := path_start + Vector2(direction * special_speed * special_duration, 0.0)
+	path_end = _clamp_to_active_arena(path_end)
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("route_surface_y"):
 		path_start.y = current_scene.route_surface_y(path_start.x) - 48.0
@@ -1919,17 +2034,21 @@ func _start_boss_sweep() -> void:
 	boss_sweep_direction = 1.0
 	if is_instance_valid(_player) and _player.global_position.x < boss_home_x:
 		boss_sweep_direction = -1.0
-	boss_sweep_x = boss_home_x - boss_arena_half_width * boss_sweep_direction
+	var sweep_half_width := maxf(
+		boss_arena_half_width - BOSS_SWEEP_HIT_HALF_WIDTH,
+		0.0
+	)
+	boss_sweep_x = boss_home_x - sweep_half_width * boss_sweep_direction
 	direction = boss_sweep_direction
 	$Sprite2D.flip_h = direction < 0.0
 	boss_sweep_hit = false
 	# The lane warning is exactly the volume swept by the moving hit box.
 	var hitbox := boss_sweep_warning.get_node("Hitbox") as Polygon2D
 	hitbox.polygon = PackedVector2Array([
-		Vector2(-boss_arena_half_width, -BOSS_SWEEP_HIT_HALF_HEIGHT),
-		Vector2(boss_arena_half_width, -BOSS_SWEEP_HIT_HALF_HEIGHT),
-		Vector2(boss_arena_half_width, BOSS_SWEEP_HIT_HALF_HEIGHT),
-		Vector2(-boss_arena_half_width, BOSS_SWEEP_HIT_HALF_HEIGHT)
+		Vector2(-sweep_half_width, -BOSS_SWEEP_HIT_HALF_HEIGHT),
+		Vector2(sweep_half_width, -BOSS_SWEEP_HIT_HALF_HEIGHT),
+		Vector2(sweep_half_width, BOSS_SWEEP_HIT_HALF_HEIGHT),
+		Vector2(-sweep_half_width, BOSS_SWEEP_HIT_HALF_HEIGHT)
 	])
 	boss_sweep_warning.global_position = Vector2(boss_home_x, boss_sweep_y)
 	boss_sweep_warning.scale = Vector2.ONE
@@ -1942,7 +2061,11 @@ func _boss_sweep_speed() -> float:
 
 
 func _boss_sweep_duration() -> float:
-	return maxf(boss_arena_half_width * 2.0 / _boss_sweep_speed(), 0.1)
+	return maxf(
+		maxf(boss_arena_half_width - BOSS_SWEEP_HIT_HALF_WIDTH, 0.0) * 2.0
+		/ _boss_sweep_speed(),
+		0.1
+	)
 
 
 ## The bright bar inside the lane is the real 168 x 180 hit box.
@@ -1955,7 +2078,12 @@ func _update_boss_sweep_marker() -> void:
 
 
 func _update_boss_sweep(delta: float) -> void:
-	boss_sweep_x += boss_sweep_direction * _boss_sweep_speed() * delta
+	var sweep_limit := maxf(boss_arena_half_width - BOSS_SWEEP_HIT_HALF_WIDTH, 0.0)
+	boss_sweep_x = clampf(
+		boss_sweep_x + boss_sweep_direction * _boss_sweep_speed() * delta,
+		boss_home_x - sweep_limit,
+		boss_home_x + sweep_limit
+	)
 	_update_boss_sweep_marker()
 	if (
 		not boss_sweep_hit
@@ -2578,7 +2706,27 @@ func _update_boss_visual(delta: float) -> void:
 		BOSS_ANIMATION_FRAME_SIZE
 	)
 
-func take_hit(damage: int = 1) -> void:
+## Full stagger: a spider marked by a melee hit has just been stomped. It
+## freezes for stagger_time and every attack it had going is cancelled.
+func _proc_stagger() -> void:
+	melee_stagger_armed = false
+	stagger_hits = 0
+	stagger_timer = stagger_time
+	squad_attack_active = false
+	charger_state = ChargerState.NONE
+	_set_charger_contact_enabled(true)
+	ambush_state = AmbushState.NONE
+	large_attack_state = LargeAttackState.NONE
+	_cancel_ambush_for_stagger()
+	if is_instance_valid(ambush_warning):
+		ambush_warning.visible = false
+	if is_instance_valid(charger_warning):
+		charger_warning.visible = false
+	velocity = Vector2.ZERO
+	_update_spider_name("Staggered!")
+
+
+func take_hit(damage: int = 1, from_melee: bool = false) -> void:
 	if _dead:
 		return
 	# Still rising out of the ground: untouchable, no damage, no stagger.
@@ -2599,23 +2747,10 @@ func take_hit(damage: int = 1) -> void:
 	# Ten-hit rule: every hit on Dragon Lady removes exactly one point whatever
 	# the weapon. Difficulty still scales her maximum health.
 	var accepted_damage := 1 if boss else damage
-	if not boss:
-		stagger_hits += 1
-		if stagger_hits >= stagger_hits_required:
-			stagger_hits = 0
-			stagger_timer = stagger_time
-			squad_attack_active = false
-			charger_state = ChargerState.NONE
-			_set_charger_contact_enabled(true)
-			ambush_state = AmbushState.NONE
-			large_attack_state = LargeAttackState.NONE
-			_cancel_ambush_for_stagger()
-			if is_instance_valid(ambush_warning):
-				ambush_warning.visible = false
-			if is_instance_valid(charger_warning):
-				charger_warning.visible = false
-			velocity = Vector2.ZERO
-			_update_spider_name("Staggered!")
+	# Stagger rule: only a melee hit that actually lands marks the spider for
+	# the stomp follow-up. Milk shots and blocked hits never do.
+	if not boss and from_melee:
+		melee_stagger_armed = true
 	_dead = hp <= accepted_damage
 	var previous_phase := boss_phase
 	hp -= accepted_damage
@@ -2707,13 +2842,19 @@ func _on_contact_body_entered(body: Node2D) -> void:
 	if body.is_in_group("player"):
 		var player_above_enemy := body.global_position.y < global_position.y - 32.0
 		if not boss and hp < 5 and player_above_enemy:
+			var stagger_ready := melee_stagger_armed
 			take_hit()
 			body.bounce_from_enemy()
-			stomp_flee_time = 1.2
-			stomp_flee_direction = signf(global_position.x - body.global_position.x)
-			if stomp_flee_direction == 0.0:
-				stomp_flee_direction = direction
-			direction = stomp_flee_direction
+			if stagger_ready and hp > 0:
+				# Marked by a melee hit: the stomp procs the stagger instead of
+				# letting it flee.
+				_proc_stagger()
+			else:
+				stomp_flee_time = 1.2
+				stomp_flee_direction = signf(global_position.x - body.global_position.x)
+				if stomp_flee_direction == 0.0:
+					stomp_flee_direction = direction
+				direction = stomp_flee_direction
 			$ContactDamage.set_deferred("monitoring", false)
 		else:
 			body.hurt(global_position, 0.0, _player_damage_kind())

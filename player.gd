@@ -52,6 +52,8 @@ const NORMAL_COLLISION_MASK := 13
 ## fully below it. The timeout is a safety net so a body can never stay ignored.
 const DROP_THROUGH_TIMEOUT := 1.0
 const MILK_BURST_CHARGE_TIME := 0.65
+## Half-angle in degrees of each side shot of a Bottle Charge volley.
+const MILK_VOLLEY_SPREAD_DEGREES := 15.0
 const ATTACK_COOLDOWN := 0.55
 const MELEE_ACTIVE_DURATION := 0.24
 const CHARGE_PARTICLE_COUNT := 4
@@ -890,9 +892,12 @@ func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 	if burst or not GameState.multi_shot_active():
 		_spawn_milk_projectile(burst, aim_direction)
 	else:
-		_spawn_milk_projectile(false, aim_direction, -6.0)
-		_spawn_milk_projectile(false, aim_direction)
-		_spawn_milk_projectile(false, aim_direction, 6.0)
+		# Bottle Charge: three shots at -15 / 0 / +15 degrees that share one hit
+		# record, so a target takes at most one point from the whole volley.
+		var volley_hits: Dictionary = {}
+		_spawn_milk_projectile(false, aim_direction, -MILK_VOLLEY_SPREAD_DEGREES, volley_hits)
+		_spawn_milk_projectile(false, aim_direction, 0.0, volley_hits)
+		_spawn_milk_projectile(false, aim_direction, MILK_VOLLEY_SPREAD_DEGREES, volley_hits)
 	shot_charge = 0.0
 	charging_shot = false
 	AudioManager.play_sfx("shoot")
@@ -909,7 +914,8 @@ func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 func _spawn_milk_projectile(
 	burst: bool,
 	aim_direction: Vector2,
-	spread_degrees: float = 0.0
+	spread_degrees: float = 0.0,
+	volley_hits = null
 ) -> void:
 	var projectile_direction := aim_direction.rotated(deg_to_rad(spread_degrees)).normalized()
 	var projectile = SHOT.instantiate()
@@ -927,8 +933,12 @@ func _spawn_milk_projectile(
 	projectile.direction = projectile_direction
 	projectile.rotation = projectile_direction.angle()
 	projectile.burst = burst
-	projectile.damage = 2 if burst else 1
+	# Milk Laser (charged burst) deals 3 to normal enemies; bosses still take
+	# one point per hit through the ten-hit rule in enemy.gd.
+	projectile.damage = 3 if burst else 1
 	projectile.speed = 1200.0 if burst else 640.0
+	if volley_hits != null:
+		projectile.volley_hit_targets = volley_hits
 
 
 func apply_combat_upgrade(upgrade: CombatUpgrade) -> void:
@@ -984,7 +994,7 @@ func _hit_melee_target(area: Area2D) -> void:
 	var enemy := area.get_parent()
 	var is_boss: bool = enemy.get("boss") == true
 	var boss_tired: bool = enemy.get("boss_tired") == true if is_boss else false
-	area.take_hit(2 if boss_tired else _melee_swing_damage)
+	area.take_hit(2 if boss_tired else _melee_swing_damage, true)
 
 
 func _set_melee_hitbox(attack_direction: Vector2) -> void:

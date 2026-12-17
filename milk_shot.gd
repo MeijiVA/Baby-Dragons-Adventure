@@ -11,6 +11,9 @@ var age := 0.0
 var hit_count := 0
 var hit_limit := 1
 var hit_targets: Dictionary = {}
+# Shared by the three shots of one Bottle Charge volley: a target hit by any
+# shot of the volley is recorded here, so the others vanish on touching it.
+var volley_hit_targets: Dictionary = {}
 var _flight_clock := 0.0
 var _flight_frame := -1
 
@@ -98,8 +101,13 @@ func _is_outside_camera_view() -> bool:
 func _on_body_entered(body: Node2D) -> void:
 	if hit_targets.has(body):
 		return
+	if volley_hit_targets.has(body):
+		# Another shot of this volley already hurt it: this one disappears.
+		queue_free()
+		return
 	if body.has_method("take_hit"):
 		hit_targets[body] = true
+		volley_hit_targets[body] = true
 		body.take_hit(damage)
 		hit_count += 1
 	if hit_count >= hit_limit:
@@ -108,8 +116,12 @@ func _on_body_entered(body: Node2D) -> void:
 func _on_area_entered(area: Area2D) -> void:
 	if hit_targets.has(area):
 		return
+	if volley_hit_targets.has(area):
+		queue_free()
+		return
 	if area.has_method("take_hit"):
 		hit_targets[area] = true
+		volley_hit_targets[area] = true
 		area.take_hit(damage)
 		hit_count += 1
 	if hit_count >= hit_limit:

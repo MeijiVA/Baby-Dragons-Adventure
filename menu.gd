@@ -50,6 +50,9 @@ var change_scene_on_navigation := true
 @onready var story_car: ColorRect = $Story/KidnappingVehicle
 @onready var mommy_reaction: ColorRect = $Story/MommyReaction
 var _binding_buttons: Dictionary = {}
+var _level_preview_frame: Panel
+var _level_preview_image: TextureRect
+var _level_preview_caption: Label
 var _rebinding_action := ""
 var _rebinding_device := ""
 var _story_animation_time := 0.0
@@ -367,18 +370,106 @@ func open_level_select() -> void:
 	controls_panel.visible = false
 	settings_panel.visible = false
 	level_select_panel.visible = true
+	_build_level_preview()
+	# The list gives up the right half of the panel to the large preview.
+	level_select_rows.position = Vector2(28.0, 80.0)
+	level_select_rows.size = Vector2(372.0, 440.0)
+	level_select_rows.add_theme_constant_override("separation", 4)
 	for child in level_select_rows.get_children():
 		child.queue_free()
-	for level_data in LEVEL_CATALOG.all_levels():
-		var button := Button.new()
-		button.custom_minimum_size = Vector2(520.0, 52.0)
-		button.text = level_data.level_name
-		button.disabled = not GameState.can_access_level(level_data.level_order)
-		button.pressed.connect(
-			_open_difficulty_picker.bind(PICKER_FROM_LEVEL_SELECT, level_data.level_order)
-		)
-		level_select_rows.add_child(button)
+	var levels := LEVEL_CATALOG.all_levels()
+	for level_data in levels:
+		level_select_rows.add_child(_build_level_row(level_data))
+	if not levels.is_empty():
+		_show_level_preview(levels[0])
 	_focus_first_level_button()
+
+
+## One level row: hero art thumbnail beside the level name.
+func _build_level_row(level_data: LevelData) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(372.0, 66.0)
+	button.text = level_data.level_name
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.expand_icon = true
+	button.icon_max_width = 104
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var hero_path := _level_hero_path(level_data)
+	if not hero_path.is_empty():
+		button.icon = load(hero_path) as Texture2D
+	button.disabled = not GameState.can_access_level(level_data.level_order)
+	# Locked rows keep their art, darkened, beside the disabled button look.
+	button.add_theme_color_override("icon_disabled_color", Color(0.34, 0.36, 0.4, 0.85))
+	button.add_theme_color_override("icon_normal_color", Color.WHITE)
+	button.focus_entered.connect(_show_level_preview.bind(level_data))
+	button.pressed.connect(
+		_open_difficulty_picker.bind(PICKER_FROM_LEVEL_SELECT, level_data.level_order)
+	)
+	return button
+
+
+func _level_hero_path(level_data: LevelData) -> String:
+	if level_data == null:
+		return ""
+	if not level_data.area_backdrop_path.is_empty():
+		return level_data.area_backdrop_path
+	if not level_data.background_paths.is_empty():
+		return level_data.background_paths[0]
+	return ""
+
+
+## The big picture beside the list. Built once in code so the scene keeps only
+## the list and the Back button; it follows whichever row has focus.
+func _build_level_preview() -> void:
+	if is_instance_valid(_level_preview_frame):
+		return
+	_level_preview_frame = Panel.new()
+	_level_preview_frame.name = "Preview"
+	_level_preview_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_level_preview_frame.position = Vector2(418.0, 80.0)
+	_level_preview_frame.size = Vector2(334.0, 190.0)
+	_level_preview_frame.add_theme_stylebox_override("panel", UiTheme.panel_style())
+	level_select_panel.add_child(_level_preview_frame)
+	_level_preview_image = TextureRect.new()
+	_level_preview_image.name = "Image"
+	_level_preview_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_level_preview_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_level_preview_image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_level_preview_image.clip_contents = true
+	_level_preview_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_level_preview_image.position = Vector2(12.0, 12.0)
+	_level_preview_image.size = Vector2(310.0, 166.0)
+	_level_preview_frame.add_child(_level_preview_image)
+	_level_preview_caption = Label.new()
+	_level_preview_caption.name = "Caption"
+	_level_preview_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_level_preview_caption.position = Vector2(418.0, 278.0)
+	_level_preview_caption.size = Vector2(334.0, 64.0)
+	_level_preview_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level_preview_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_level_preview_caption.add_theme_font_override("font", UiTheme.title_font())
+	_level_preview_caption.add_theme_font_size_override("font_size", 20)
+	_level_preview_caption.add_theme_color_override("font_color", UiTheme.GOLD)
+	level_select_panel.add_child(_level_preview_caption)
+
+
+func _show_level_preview(level_data: LevelData) -> void:
+	if not is_instance_valid(_level_preview_image):
+		return
+	var hero_path := _level_hero_path(level_data)
+	_level_preview_image.texture = (
+		load(hero_path) as Texture2D if not hero_path.is_empty() else null
+	)
+	var unlocked := GameState.can_access_level(level_data.level_order)
+	_level_preview_image.modulate = (
+		Color.WHITE if unlocked else Color(0.42, 0.45, 0.5, 1.0)
+	)
+	_level_preview_image.visible = _level_preview_image.texture != null
+	_level_preview_caption.text = "%d. %s%s" % [
+		level_data.level_order,
+		level_data.level_name,
+		"" if unlocked else "\nLocked"
+	]
 
 
 func close_level_select() -> void:
