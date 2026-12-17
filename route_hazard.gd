@@ -58,3 +58,6 @@ func _set_active(active: bool) -> void:
 	var thorns := get_node_or_null("HazardThorns") as Node2D
 	if thorns:
 		thorns.scale.y = 1.0 if active else 0.2
+	var glow := get_node_or_null("HazardRedGlow") as CanvasItem
+	if glow:
+		glow.modulate = Color.WHITE if active else Color(0.45, 0.45, 0.55, 0.35)

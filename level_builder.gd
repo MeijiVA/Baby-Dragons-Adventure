@@ -29,12 +29,17 @@ const AMBUSH_ROLE_VARIANTS := {
 	"armored": 3,
 	"lunger": 4
 }
-## Spike hazards. The thorns sheet is one cluster row on transparent ground; the
-## opaque rows measured from its alpha channel are kept so the art fills the
-## hazard footprint. The full sheet width stays in the region so texture_repeat
-## tiles the clusters evenly across wide hazards.
+## Spike hazards. The painted thorn clusters are cropped from the forest thorns
+## sheet at runtime and tiled across the hazard span at HAZARD_VISUAL_HEIGHT so
+## they read as rooted in the terrain; the hitbox stays the low HAZARD_HEIGHT.
 const HAZARD_DEFAULT_WIDTH := 64.0
 const HAZARD_HEIGHT := 26.0
+const HAZARD_THORNS_SHEET_PATH := "res://assets/backgrounds/forest_thorns_pixelated.png"
+## Opaque art bounds inside the 1536x1024 sheet (measured from its alpha).
+const HAZARD_THORNS_ART_RECT := Rect2i(156, 54, 1212, 880)
+const HAZARD_VISUAL_HEIGHT := 84.0
+const HAZARD_VISUAL_SINK := 8.0
+const HAZARD_RED_GLOW_COLOR := Color(1.0, 0.2, 0.08, 0.28)
 ## Player movement copied from player.gd and combat_upgrades/dash_boost.tres so
 ## long spike spans are sized against the real numbers.
 const PLAYER_RUN_SPEED := 180.0
@@ -68,6 +73,7 @@ var _bridge_encounters: Dictionary = {}
 var _hazard_sign_index := 0
 var _sign_textures: Array[Texture2D] = []
 var _bridge_sign_texture: Texture2D
+static var _thorns_art_texture: Texture2D
 
 
 func setup(gameplay_owner: Node2D, data: LevelData) -> void:
@@ -947,18 +953,20 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	var is_timed := StringName(str(definition.get("type", "static"))) == &"timed"
 	# Built first so a missing sheet leaves the polygon visible as the fallback.
 	var thorns := _create_hazard_thorns(hazard_width)
+	# Red highlight behind the thorns marks every spike field as dangerous;
+	# route_hazard dims it while a timed hazard is inactive.
 	var warning_glow := Polygon2D.new()
+	warning_glow.name = "HazardRedGlow"
 	var glow_points := PackedVector2Array()
-	var glow_half_width := maxf(42.0, hazard_width * 0.45)
-	for point_index in range(16):
-		var angle := TAU * float(point_index) / 16.0
-		glow_points.append(Vector2(cos(angle) * glow_half_width, sin(angle) * 5.0))
+	var glow_half_width := maxf(42.0, hazard_width * 0.5)
+	for point_index in range(20):
+		var angle := TAU * float(point_index) / 20.0
+		glow_points.append(Vector2(cos(angle) * glow_half_width, sin(angle) * 14.0))
 	warning_glow.polygon = glow_points
-	warning_glow.position = Vector2(0, -1)
-	warning_glow.color = Color(0.78, 0.48, 0.18, 0.12)
+	warning_glow.position = Vector2(0, -6)
+	warning_glow.color = HAZARD_RED_GLOW_COLOR
 	warning_glow.z_index = 0
-	if is_timed:
-		hazard.add_child(warning_glow)
+	hazard.add_child(warning_glow)
 	# Timed hazards recolour this node through route_hazard.gd, so the shape
 	# doubles as the active/inactive indicator and stays visible behind the
 	# thorns. Every other hazard hides it and is drawn by the thorns sprite.
@@ -1043,95 +1051,95 @@ func _add_bridge_warning_sign(ground_x: float, ground_y: float, bridge_center_x:
 	add_child(sign_sprite)
 
 
-## Low-profile, ground-rooted thorn clusters use restrained biome palettes so
-## they read as part of the terrain instead of tall floating warning props.
+## Painted thorn clusters that read as part of the terrain: the forest thorns
+## sheet is cropped at runtime, tiled across the span at HAZARD_VISUAL_HEIGHT
+## and sunk a little so the biome-coloured ground lip blends the roots into the
+## surface. Falls back to flat spikes only when the sheet is missing.
 func _create_hazard_thorns(hazard_width: float) -> Node2D:
 	var thorns := Node2D.new()
 	thorns.name = "HazardThorns"
 	thorns.z_index = 1
 	var palette := _hazard_palette()
-	var pitch := float(palette["pitch"])
-	var spike_width := float(palette["spike_width"])
-	var base_color: Color = palette["base"]
-	var main_color: Color = palette["main"]
-	var highlight: Color = palette["highlight"]
-	var style := int(palette["style"])
 	var tint := level_data.ground_tint
-	base_color = _tint_hazard_color(base_color, tint)
-	main_color = _tint_hazard_color(main_color, tint)
-	highlight = _tint_hazard_color(highlight, tint)
-	_add_hazard_polygon(
-		thorns,
-		PackedVector2Array([
-			Vector2(-hazard_width * 0.5, 1),
-			Vector2(hazard_width * 0.5, 1),
-			Vector2(hazard_width * 0.5, 6),
-			Vector2(-hazard_width * 0.5, 6)
-		]),
-		base_color
-	)
-	# A soft earth-colored lip overlaps the roots and hides tiny seams between
-	# the hazard art and the route's top texture.
-	var ground_lip := Polygon2D.new()
-	ground_lip.name = "GroundLip"
-	ground_lip.polygon = PackedVector2Array([
-		Vector2(-hazard_width * 0.5, 2.0),
-		Vector2(-hazard_width * 0.38, -1.0),
-		Vector2(-hazard_width * 0.25, 2.0),
-		Vector2(-hazard_width * 0.08, -2.0),
-		Vector2(hazard_width * 0.05, 2.0),
-		Vector2(hazard_width * 0.25, -1.0),
-		Vector2(hazard_width * 0.38, 2.0),
-		Vector2(hazard_width * 0.5, 0.0),
-		Vector2(hazard_width * 0.5, 7.0),
-		Vector2(-hazard_width * 0.5, 7.0)
-	])
-	ground_lip.color = _tint_hazard_color(Color(0.36, 0.31, 0.22, 1.0), tint)
-	ground_lip.z_index = 2
-	thorns.add_child(ground_lip)
-	var spike_count := maxi(2, ceili(hazard_width / pitch))
-	var actual_pitch := hazard_width / float(spike_count)
-	for index in range(spike_count):
-		var center_x := -hazard_width * 0.5 + actual_pitch * (float(index) + 0.5)
-		var height := 20.0 + float((index * 7 + style * 3) % 3) * 3.0
-		var half_width := minf(spike_width * 0.5, actual_pitch * 0.48)
-		var tip_x := center_x + (actual_pitch * 0.16 if index % 2 == 0 else -actual_pitch * 0.16)
-		var points := PackedVector2Array([
-			Vector2(center_x - half_width, 3.0),
-			Vector2(tip_x, -height),
-			Vector2(center_x + half_width, 3.0)
-		])
-		_add_hazard_polygon(thorns, points, main_color)
-		var outline := Line2D.new()
-		outline.name = "SpikeOutline"
-		outline.points = PackedVector2Array([
-			Vector2(center_x - half_width, 3.0),
-			Vector2(tip_x, -height),
-			Vector2(center_x + half_width, 3.0)
-		])
-		outline.width = 2.0
-		outline.default_color = Color("2b1b14")
-		outline.closed = true
-		thorns.add_child(outline)
-		var facet := PackedVector2Array([
-			Vector2(center_x - half_width * 0.48, -6.0),
-			Vector2(tip_x, -height + height * 0.22),
-			Vector2(tip_x + half_width * 0.12, -11.0)
-		])
-		_add_hazard_polygon(thorns, facet, highlight)
-		if style == 4:
-			# Prison stakes have crossbars, unlike the organic and crystal shapes.
+	var base_color := _tint_hazard_color(palette["base"], tint)
+	var main_color := _tint_hazard_color(palette["main"], tint)
+	var texture := _hazard_thorns_texture()
+	if texture != null:
+		var art_scale := HAZARD_VISUAL_HEIGHT / float(HAZARD_THORNS_ART_RECT.size.y)
+		var sprite := Sprite2D.new()
+		sprite.name = "ThornArt"
+		sprite.texture = texture
+		sprite.centered = true
+		sprite.region_enabled = true
+		sprite.region_rect = Rect2(
+			0.0,
+			0.0,
+			hazard_width / art_scale,
+			float(HAZARD_THORNS_ART_RECT.size.y)
+		)
+		sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sprite.scale = Vector2(art_scale, art_scale)
+		sprite.position = Vector2(
+			0.0,
+			HAZARD_VISUAL_SINK - HAZARD_VISUAL_HEIGHT * 0.5
+		)
+		# Pull the painted art toward the biome's spike colour so the thorns sit
+		# in the terrain instead of popping off it.
+		sprite.modulate = Color.WHITE.lerp(main_color, 0.30)
+		thorns.add_child(sprite)
+	else:
+		# Sheet missing: a row of flat spikes keeps the hazard readable.
+		var spike_count := maxi(2, ceili(hazard_width / 22.0))
+		var pitch := hazard_width / float(spike_count)
+		for index in range(spike_count):
+			var center_x := -hazard_width * 0.5 + pitch * (float(index) + 0.5)
 			_add_hazard_polygon(
 				thorns,
 				PackedVector2Array([
-					Vector2(center_x - half_width * 0.7, -height * 0.48),
-					Vector2(center_x + half_width * 0.7, -height * 0.48),
-					Vector2(center_x + half_width * 0.7, -height * 0.32),
-					Vector2(center_x - half_width * 0.7, -height * 0.32)
+					Vector2(center_x - pitch * 0.42, 3.0),
+					Vector2(center_x, -HAZARD_VISUAL_HEIGHT * 0.7),
+					Vector2(center_x + pitch * 0.42, 3.0)
 				]),
-				base_color
+				main_color
 			)
+	# A soft biome-coloured strip overlaps the roots and hides the seam between
+	# the thorns and the route's top texture.
+	var ground_lip := Polygon2D.new()
+	ground_lip.name = "GroundLip"
+	var lip_points := PackedVector2Array()
+	var lip_segments := 8
+	for step in range(lip_segments + 1):
+		var lip_t := float(step) / float(lip_segments)
+		var lip_x := lerpf(-hazard_width * 0.5, hazard_width * 0.5, lip_t)
+		var lip_bump := 1.6 if step % 2 == 0 else -0.8
+		lip_points.append(Vector2(lip_x, -2.0 + lip_bump))
+	lip_points.append(Vector2(hazard_width * 0.5, HAZARD_VISUAL_SINK + 4.0))
+	lip_points.append(Vector2(-hazard_width * 0.5, HAZARD_VISUAL_SINK + 4.0))
+	ground_lip.polygon = lip_points
+	ground_lip.color = base_color
+	ground_lip.z_index = 2
+	thorns.add_child(ground_lip)
 	return thorns
+
+
+## The thorns sheet cropped to its opaque art once, cached for every hazard.
+static func _hazard_thorns_texture() -> Texture2D:
+	if _thorns_art_texture != null and is_instance_valid(_thorns_art_texture):
+		return _thorns_art_texture
+	var file := FileAccess.open(HAZARD_THORNS_SHEET_PATH, FileAccess.READ)
+	if file == null:
+		return null
+	var image := Image.new()
+	if image.load_png_from_buffer(file.get_buffer(file.get_length())) != OK:
+		return null
+	if image.is_empty():
+		return null
+	var cropped := image.get_region(HAZARD_THORNS_ART_RECT)
+	if cropped == null or cropped.is_empty():
+		return null
+	_thorns_art_texture = ImageTexture.create_from_image(cropped)
+	return _thorns_art_texture
 
 
 func _tint_hazard_color(color: Color, tint: Color) -> Color:
