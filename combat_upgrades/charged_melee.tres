@@ -5,8 +5,8 @@
 [resource]
 script = ExtResource("1")
 id = &"charged_melee"
-display_name = "Charged Melee"
-description = "Melee hits deal 2 damage and break armor."
+display_name = "Charged Attack"
+description = "Charge a melee strike to deal 2 damage."
 cost = 10
 kind = &"charged_melee"
 value = 2.0

@@ -1,26 +1,76 @@
 extends Node2D
 
 const ENEMY := preload("res://enemy.tscn")
+const TUTORIAL_DIRECTOR := preload("res://tutorial_director.gd")
+const TUTORIAL_LEVEL := preload("res://levels/tutorial.tres")
 const CAGE_ART := preload("res://assets/characters/Four-Frame Chibi Cage Expressions.png")
 const DADDY_IDLE := preload("res://assets/sprites/characters/daddy_dragon_idle.png")
 const DADDY_WALK := preload("res://assets/sprites/characters/daddy_dragon_walk.png")
 const DADDY_RUN := preload("res://assets/sprites/characters/daddy_dragon_run.png")
 const DADDY_RESCUED := preload("res://assets/sprites/characters/daddy_dragon_rescued.png")
-const THORN_ART := preload("res://assets/backgrounds/forest_thorns.png")
 const STORY_NPCS := preload("res://assets/characters/story_npcs.png")
-const SHOP_STALL_ART := preload("res://assets/characters/ate_mj_shop_stall.png")
+const COIN_SPIN_ATLAS := preload("res://assets/sprites/pickups/dragon_coin_spin.png")
+const COIN_SPIN_FRAME_COUNT := 12
+const COIN_SPIN_FRAME_TIME := 0.08
+const SHOP_STALL_BACK_PATH := "res://assets/characters/ate_mj_shop_back.png"
+const SHOP_STALL_FRONT_PATH := "res://assets/characters/ate_mj_shop_front.png"
 const FLAT := preload("res://flat_visuals.gd")
 const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
 # Flat shapes keep the size the artwork used to occupy (its visual bounds).
 const NPC_PORTRAIT_CELL := 724.0
-const NPC_PORTRAIT_SCALE := 0.32
+const NPC_VISUAL_HEIGHT := 143.0
+const NPC_GROUND_NUDGE := 3.0
+const NPC_PORTRAIT_SCALE := NPC_VISUAL_HEIGHT / NPC_PORTRAIT_CELL
+const MJ_IDLE_FRAME_SIZE := Vector2(528.0, 746.0)
+const MJ_IDLE_CYCLE_DURATION := 3.1
+const NATNAT_IDLE_FRAME_SIZE := Vector2(519.0, 758.0)
+const NATNAT_RUN_FRAME_SIZE := Vector2(520.0, 756.0)
+const NATNAT_INTRO_FLAG := &"natnat_intro_cutscene_seen"
+const NATNAT_INTRO_TALK_FRAME_TIME := 0.45
+const NATNAT_INTRO_REVEAL_DURATION := 2.0
+const NATNAT_INTRO_FADE_DURATION := 0.55
+const NATNAT_IDLE_ONCE_FRAME_TIME := 0.24
+const NATNAT_RUN_FRAME_TIME := 0.12
 const CAGE_FRAME_SIZE := Vector2(543.0, 724.0)
 const CAGE_SCALE := 0.46
-const SHOP_STALL_SIZE := Vector2(512.0, 384.0)
-const SHOP_STALL_SCALE := 0.34
+const SHOP_STALL_SCALE := 0.56
+const SHOP_STALL_ART_BOTTOM := 658.0
+## Pixel chibi Daddy Dragon atlas (pixelated from the supplied ChatGPT
+## atlases, 52x72 native cells at 6 px blocks): row 0 standing (2 frames),
+## row 1 walking (4 frames), row 2 celebrating (4 frames).
+const DADDY_SHEET_PATH := "res://assets/sprites/characters/daddy_dragon_pixelated.png"
+const DADDY_CAGE_PATH := "res://assets/sprites/characters/daddy_dragon_cage_pixelated.png"
+const DADDY_CELL_SIZE := Vector2(312.0, 432.0)
+const DADDY_SPRITE_SCALE := 0.40
+const DADDY_ROW_STAND := 0
+const DADDY_ROW_WALK := 1
+const DADDY_ROW_CELEBRATE := 2
+const DADDY_FOLLOW_OFFSET := Vector2(-200.0, -75.0)
+## Prison cage atlas: 6 expression frames (60x124 native cells at 6 px blocks).
+const DADDY_CAGE_FRAME_SIZE := Vector2(360.0, 744.0)
+const DADDY_CAGE_FRAMES := 6
+const DADDY_CAGE_FRAME_TIME := 1.6
+## Fallback flat body size, used only when the sprite sheet cannot be loaded.
 const DADDY_FRAME_SIZE := Vector2(131.0, 251.0)
 const DADDY_SCALE := 1.1
 const DADDY_CELEBRATE_TIME := 0.8
+## Kuya Dion's pixelated sheet: row 0 holds 4 idle frames, row 1 holds 6 run
+## frames (built from the uploaded Chibi Hero Idle and Run sheet).
+const DION_SHEET_PATH := "res://assets/characters/kuya_dion_pixelated.png"
+const DION_FRAME_SIZE := Vector2(304.0, 424.0)
+const DION_IDLE_FRAME_COUNT := 4
+const DION_RUN_FRAME_COUNT := 6
+const DION_IDLE_FRAME_TIME := 0.45
+const DION_RUN_FRAME_TIME := 0.09
+const DION_ART_HEIGHT := 396.0
+const DION_START_OFFSET_X := 230.0
+const DION_RUN_AHEAD_SPEED := 430.0
+const DION_RUN_AHEAD_DURATION := 1.5
+## Dragon Lady's cutscene silhouette (black body, glowing purple gem).
+const DRAGON_LADY_SILHOUETTE := preload("res://dragon_lady_silhouette.gd")
+const BOSS_AREA_PROMPT := "Boss area! Dragon Lady is waiting ahead!"
+const DRAGON_LADY_SWOOP_DURATION := 1.7
+const DRAGON_LADY_RETREAT_DURATION := 1.6
 # The rescue panel owns the end of Daddy's Rescue. It opens near the cage, hides
 # under the story card that the rescue itself queues, then shows the reunion
 # line once that card is gone.
@@ -32,6 +82,7 @@ const COMBAT_UPGRADE_RESOURCES: Array[Resource] = [
 	preload("res://combat_upgrades/dash_boost.tres")
 ]
 const BACKGROUND_Y := 333.0
+const PLAYER_ATTACK_EFFECT_Z_INDEX := 25
 const CAMERA_LOOK_AHEAD_DISTANCE := 92.0
 const CAMERA_LOOK_AHEAD_RESPONSE := 420.0
 const DIALOGUE_BASE_CHARS_PER_SECOND := 42.0
@@ -50,9 +101,14 @@ const TOAST_NOTICE_CLEARANCE := 136.0
 const TOAST_TOUCH_BUTTON := 96.0
 # Shops and checkpoints are safe zones: nothing dangerous spawns inside them and
 # enemies neither chase into them nor step inside.
+const GEAR_SCREEN := preload("res://gear_screen.gd")
 const SHOP_SAFE_HALF := 420.0
 const CHECKPOINT_SAFE_HALF := 360.0
 const SAFE_ZONE_ENEMY_MARGIN := 40.0
+# Spider health climbs 25% per level past the first, applied together with the
+# difficulty multiplier in one roundi so level 1 stays exactly as it was and no
+# value is rounded twice. Bosses and debug/test spawns are never scaled.
+const HEALTH_PER_LEVEL := 0.25
 # Dragon Lady: the cutscene fires at the arena gate, teleports Baby Dragon in,
 # raises the walls, then hands control back for the fight.
 const BOSS_ARENA_IDLE := 0
@@ -62,10 +118,18 @@ const BOSS_CUTSCENE_TRIGGER_DISTANCE := 780.0
 const BOSS_ARENA_ENTRY_OFFSET := -380.0
 const BOSS_ARENA_WALL_MARGIN := 140.0
 const BOSS_ARENA_HALF_WIDTH_MIN := 700.0
+## The rescue only opens this long after she is gone, so a hit that lands on
+## her last frame cannot also end the level.
+const RESCUE_UNLOCK_DELAY := 1.2
+const RESCUE_LOCKED_HINT := "Defeat her first, then rescue Daddy Dragon."
 const INTERACT_BUBBLE_RANGE := 260.0
+const LIFE_LOSS_FADE_TO_BLACK_DURATION := 1.0
+const CHECKPOINT_FADE_IN_DURATION := 0.35
+const GAME_OVER_RETRY_FADE_DURATION := 0.25
 @export var blockout_test_mode := false
 @onready var player: CharacterBody2D = $Player
 @onready var player_camera: Camera2D = $Player/Camera2D
+@onready var death_transition: Node = get_node("/root/DeathTransition")
 @onready var actors: Node2D = $Actors
 @onready var hud: Label = $HUD/Info/Stats
 @onready var notice: Label = $HUD/Notice
@@ -104,6 +168,8 @@ const INTERACT_BUBBLE_RANGE := 260.0
 @onready var rescue_finish: Button = $HUD/Rescue/Finish
 @onready var debug_controller: Node = $DebugController
 @onready var level_builder: Node = $LevelBuilder
+var tutorial_mode := false
+var tutorial_director: Node
 var required := 0
 var cleared := 0
 var level_length := 0.0
@@ -115,15 +181,39 @@ var daddy_actor: Node2D
 var daddy_pose := ""
 var daddy_pose_clock := 0.0
 var daddy_celebrate_time := 0.0
+var daddy_cage_sprite: Sprite2D
+var daddy_cage_clock := 0.0
 var daddy_facing := 1.0
 var story_npc_actors: Dictionary = {}
+var _npc_bottom_row_cache: Dictionary = {}
+var mj_idle_clock := 0.0
+var coin_animation_clock := 0.0
+var coin_animation_frame := 0
+var natnat_idle_texture: Texture2D
+var natnat_runner_texture: Texture2D
+var natnat_home_position := Vector2.ZERO
+var natnat_intro_position := Vector2.ZERO
+var natnat_animation_state := "idle"
+var dion_idle_texture: Texture2D
+var dion_animation_state := "idle"
+var dion_animation_clock := 0.0
+var dion_home_position := Vector2.ZERO
+var dion_start_position := Vector2.ZERO
+var natnat_animation_clock := 0.0
 var escaping_npc: Node2D
 var escaping_npc_name := ""
 var escaping_npc_clock := 0.0
 var escaping_npc_base_y := 0.0
 var boss_defeat_transition_started := false
+var challenge_guardians_hint_shown := false
 var boss_arena_state := BOSS_ARENA_IDLE
 var boss_arena_half_width := BOSS_ARENA_HALF_WIDTH_MIN
+var bridge_encounter_active := false
+var bridge_encounter_rect := Rect2()
+var _bridge_camera_limits := Vector4i.ZERO
+var _bridge_camera_limit_smoothed := false
+# Seconds since her defeat finished, gating the rescue.
+var boss_defeat_clock := 0.0
 var boss_arena_trigger_x := 0.0
 var boss_actor: Node2D
 var safe_zone_centers: Array[Vector2] = []
@@ -138,12 +228,18 @@ var _dialogue_reveal_progress := 0.0
 var _toast_tween: Tween
 var _hit_stop_active := false
 var _camera_shake_time := 0.0
+var _camera_shake_duration := 0.12
 var _camera_shake_strength := 0.0
+var _debug_camera_zoom_index := 0
 var _notice_left := 0.0
 var _notice_owner := ""
+var _area_backdrop: Sprite2D
+var _area_backdrop_layer: CanvasLayer
 
 func _ready() -> void:
 	GameState.paused = false
+	tutorial_mode = GameState.tutorial_requested
+	GameState.tutorial_requested = false
 	$HUD/PausePanel/Resume.pressed.connect(_on_resume_pressed)
 	$HUD/PausePanel/Settings.pressed.connect(_on_pause_settings_pressed)
 	$HUD/PausePanel/Menu.pressed.connect(_on_menu_pressed)
@@ -171,25 +267,47 @@ func _ready() -> void:
 	story_card_skip.pressed.connect(_skip_boss_cutscene)
 	story_card_skip.visible = false
 	interact_bubble.visible = false
+	# One gold-and-forest pixel theme for every in-game dialog and HUD panel, so
+	# the story card, shop, tutorial, pause, game over, rescue and toast match.
+	UiTheme.apply_pixel_ui(story_card)
+	_apply_hud_theme()
 	if DisplayServer.is_touchscreen_available():
 		_last_input_device = "touch"
 	player.add_to_group("player")
 	ability_icons.setup(player)
 	player.changed.connect(update_hud)
 	player.defeated.connect(game_over)
-	$Floor/CollisionShape2D.set_deferred("disabled", true)
+	# Keep the scene's original floor enabled as a safety net. If a level resource
+	# or generated terrain texture fails to load, the player can still move and
+	# cannot fall through the world while setup reports the error.
 	$Floor/GroundVisual.visible = false
-	level_data = _find_level_data(GameState.level)
+	if tutorial_mode:
+		# Built before setup_level so it snapshots the real save state first and
+		# switches GameState into the disposable tutorial sandbox.
+		tutorial_director = TUTORIAL_DIRECTOR.new()
+		tutorial_director.name = "TutorialDirector"
+		tutorial_director.capture_and_enter_sandbox()
+		add_child(tutorial_director)
+		level_data = TUTORIAL_LEVEL
+	else:
+		level_data = _find_level_data(GameState.level)
 	if level_data == null:
 		push_error("No LevelData resource found for level order %d." % GameState.level)
 		return
-	# Flat shapes are the only rendering mode: no texture is ever displayed.
-	blockout_test_mode = true
-	_configure_blockout_test_mode()
+	_setup_area_backdrop()
+	# Block-out rendering is a debug view; normal play shows the sprite art.
+	if blockout_test_mode:
+		_configure_blockout_test_mode()
 	level_builder.setup(self, level_data)
+	level_builder.spawn_tree_scenery(route_surface_y)
 	level_builder.blockout_test_mode = blockout_test_mode
 	debug_controller.setup(self)
 	setup_level()
+	if tutorial_mode:
+		tutorial_director.start(self)
+		AudioManager.play_music(level_data.music_track)
+		update_hud()
+		return
 	if not GameState.tutorial_seen:
 		tutorial_panel.visible = true
 		GameState.paused = true
@@ -200,11 +318,36 @@ func _ready() -> void:
 		player.global_position.x = GameState.checkpoint_position
 	update_hud()
 	if GameState.lives <= 0:
+		player.disable_for_game_over()
 		_show_game_over()
 
+## Hands every HUD control the shared UiTheme and styles the dialog titles and
+## world-space HUD text, so all game dialogs share one palette.
+func _apply_hud_theme() -> void:
+	for hud_child in $HUD.get_children():
+		if hud_child is Control:
+			UiTheme.apply_pixel_ui(hud_child as Control)
+	var heading_sizes := {
+		"Info/Title": 28,
+		"Toast/Title": 20,
+		"StoryCard/Title": 28,
+		"ShopPanel/ShopTitle": 28,
+		"ShopPanel/UpgradeTitle": 18,
+		"PausePanel/PauseTitle": 28,
+		"GameOver/GameOverTitle": 30,
+	}
+	for path in heading_sizes:
+		var heading := $HUD.get_node_or_null(path) as Label
+		UiTheme.style_heading(heading, int(heading_sizes[path]))
+		UiTheme.outline_label(heading)
+	for path in ["Info/Stats", "Info/Objective", "Notice", "Toast/Text", "Rescue/Message"]:
+		var body := $HUD.get_node_or_null(path) as Label
+		UiTheme.outline_label(body)
+
 func setup_level() -> void:
-	GameState.level = level_data.level_order
-	GameState.begin_level_stats(level_data.level_order)
+	if not tutorial_mode:
+		GameState.level = level_data.level_order
+		GameState.begin_level_stats(level_data.level_order)
 	GameState.hearts = GameState.max_hearts
 	_level_completion_started = false
 	_rebuild_safe_zones()
@@ -279,7 +422,7 @@ func setup_level() -> void:
 			level_data.npc_name,
 			Vector2(
 				level_data.npc_x,
-				route_surface_y(level_data.npc_x) - 116.0
+				_npc_floor_anchor_y(level_data.npc_name, route_surface_y(level_data.npc_x))
 			),
 			level_data.npc_cell
 		)
@@ -308,6 +451,8 @@ func setup_level() -> void:
 	if level_data.has_daddy:
 		_refresh_rescue_panel()
 		spawn_daddy_prison()
+	# Runs after every spawn, so a failure here can never stop the level being built.
+	_apply_starting_milk()
 	for marker in level_data.markers:
 		add_level_marker(float(marker.get("x", 0.0)), str(marker.get("text", "")))
 	build_platform_route()
@@ -321,6 +466,8 @@ func setup_level() -> void:
 
 
 func _configure_blockout_test_mode() -> void:
+	if is_instance_valid(_area_backdrop):
+		_area_backdrop.visible = false
 	$Backdrop.visible = true
 	$Backdrop.color = FLAT.BACKGROUND
 	$Backdrop.position = Vector2(-1000.0, -1000.0)
@@ -331,6 +478,44 @@ func _configure_blockout_test_mode() -> void:
 	$Forest.visible = false
 	$Scenery.visible = false
 	player.set_blockout_test_mode(true)
+
+
+func _setup_area_backdrop() -> void:
+	$Backdrop.visible = false
+	var backdrop_path := level_data.area_backdrop_path
+	if backdrop_path.is_empty() and not level_data.background_paths.is_empty():
+		backdrop_path = level_data.background_paths[0]
+	var backdrop_texture := load(backdrop_path) as Texture2D
+	if backdrop_texture == null:
+		push_warning("Could not load area backdrop: %s" % backdrop_path)
+		return
+	_area_backdrop = Sprite2D.new()
+	_area_backdrop.name = "AreaBackdrop"
+	_area_backdrop.texture = backdrop_texture
+	_area_backdrop.z_index = -20
+	_area_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# Its own CanvasLayer: screen space, so no camera transform (pan, jump or
+	# zoom) can ever drag the backdrop around.
+	_area_backdrop_layer = CanvasLayer.new()
+	_area_backdrop_layer.layer = -10
+	add_child(_area_backdrop_layer)
+	_area_backdrop_layer.add_child(_area_backdrop)
+	_update_area_backdrop()
+
+
+func _update_area_backdrop() -> void:
+	if not is_instance_valid(_area_backdrop) or not is_instance_valid(player_camera):
+		return
+	var viewport_size := get_viewport_rect().size
+	var texture_size := _area_backdrop.texture.get_size()
+	# Centred in the viewport; a CanvasLayer ignores camera zoom, so the cover
+	# scale is worked out from the plain viewport size.
+	_area_backdrop.position = viewport_size * 0.5
+	var cover_scale := maxf(
+		viewport_size.x / maxf(texture_size.x, 1.0),
+		viewport_size.y / maxf(texture_size.y, 1.0)
+	)
+	_area_backdrop.scale = Vector2.ONE * cover_scale
 
 
 ## A single flat band marks the horizon so the backdrop does not read as empty.
@@ -426,6 +611,28 @@ func _rebuild_safe_zones() -> void:
 	if level_data.has_shop:
 		safe_zone_centers.append(Vector2(level_data.shop_x, SHOP_SAFE_HALF))
 	safe_zone_centers.append(Vector2(level_data.checkpoint_x, CHECKPOINT_SAFE_HALF))
+	if (
+		GameState.checkpoint == level_data.level_order
+		and GameState.checkpoint_position > 110.0
+	):
+		safe_zone_centers.append(
+			Vector2(GameState.checkpoint_position, CHECKPOINT_SAFE_HALF)
+		)
+
+
+func set_checkpoint_after_bridge(center_x: float, half_width: float) -> bool:
+	if level_data == null or GameState.checkpoint != level_data.level_order:
+		return false
+	var candidate_x := clampf(center_x + half_width + 120.0, 110.0, level_length - 110.0)
+	var safe_position: Vector2 = level_builder.find_nearest_safe_position(
+		Vector2(candidate_x, route_surface_y(candidate_x) + 2.0)
+	)
+	if safe_position.x <= GameState.checkpoint_position:
+		return false
+	GameState.checkpoint_position = safe_position.x
+	_rebuild_safe_zones()
+	AudioManager.play_sfx("checkpoint")
+	return true
 
 
 func is_inside_safe_zone(world_x: float) -> bool:
@@ -479,70 +686,32 @@ func _find_level_data(level_order: int) -> LevelData:
 	return LevelCatalog.get_level(level_order)
 
 func spawn_hazard(x: float, y: float) -> void:
-	var hazard := Area2D.new()
-	hazard.add_to_group("spike_hazards")
-	# Keep the hazard origin on the platform surface so both art and hitbox share a clear ground anchor.
-	hazard.position = Vector2(x, y)
-	hazard.collision_layer = 0
-	hazard.collision_mask = 1
-	var warning_glow := Polygon2D.new()
-	var glow_points := PackedVector2Array()
-	for point_index in range(16):
-		var angle := TAU * float(point_index) / 16.0
-		glow_points.append(Vector2(cos(angle) * 49.0, sin(angle) * 11.0))
-	warning_glow.polygon = glow_points
-	warning_glow.position = Vector2(0, -4)
-	warning_glow.color = Color(1.0, 0.24, 0.05, 0.62)
-	warning_glow.z_index = 0
-	hazard.add_child(warning_glow)
-	var hitbox_block := Polygon2D.new()
-	hitbox_block.name = "HazardVisual"
-	hitbox_block.position = Vector2(0.0, -25.0)
-	hitbox_block.polygon = PackedVector2Array([
-		Vector2(-32.0, -25.0),
-		Vector2(32.0, -25.0),
-		Vector2(32.0, 25.0),
-		Vector2(-32.0, 25.0)
-	])
-	hitbox_block.color = FLAT.HAZARD
-	hitbox_block.z_index = 1
-	hazard.add_child(hitbox_block)
-	var warning_sign := Node2D.new()
-	warning_sign.position = Vector2(0, -126)
-	warning_sign.z_index = 2
-	var sign_border := Polygon2D.new()
-	sign_border.polygon = PackedVector2Array([Vector2(0, -22), Vector2(25, 18), Vector2(-25, 18)])
-	sign_border.color = Color(0.47, 0.07, 0.04, 1.0)
-	warning_sign.add_child(sign_border)
-	var sign_face := Polygon2D.new()
-	sign_face.polygon = PackedVector2Array([Vector2(0, -16), Vector2(18, 13), Vector2(-18, 13)])
-	sign_face.color = Color(1.0, 0.78, 0.08, 1.0)
-	warning_sign.add_child(sign_face)
-	var warning_mark := Label.new()
-	warning_mark.text = "!"
-	warning_mark.position = Vector2(-10, -8)
-	warning_mark.size = Vector2(20, 26)
-	warning_mark.add_theme_font_size_override("font_size", 22)
-	warning_mark.add_theme_color_override("font_color", Color(0.28, 0.06, 0.03, 1.0))
-	warning_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	warning_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	warning_sign.add_child(warning_mark)
-	hazard.add_child(warning_sign)
-	var collision := CollisionShape2D.new()
-	var shape := RectangleShape2D.new()
-	shape.size = Vector2(64, 50)
-	collision.position.y = -25.0
-	collision.shape = shape
-	hazard.add_child(collision)
-	hazard.body_entered.connect(_on_hazard_body.bind(hazard))
-	actors.add_child(hazard)
+	level_builder.spawn_hazard(x, y)
 
 func _on_hazard_body(body: Node2D, hazard: Area2D) -> void:
 	if body.is_in_group("player") and body.has_method("hit_by_hazard"):
+		if (
+			body.has_method("try_bounce_from_spike_melee")
+			and bool(body.call("try_bounce_from_spike_melee", hazard))
+		):
+			return
 		body.hit_by_hazard(hazard.global_position, false)
 
 func find_nearest_safe_position(origin: Vector2) -> Vector2:
 	return level_builder.find_nearest_safe_position(origin)
+
+## The one place a spider's health is decided. Level 1 keeps its old value; each
+## later level multiplies base health by HEALTH_PER_LEVEL, composed with the
+## difficulty multiplier inside a single roundi. Bosses (is_boss) and debug/test
+## spawns (is_test_spawn) are never scaled by the level.
+func scaled_enemy_health(
+	base_hp: int, is_boss: bool, is_test_spawn: bool, is_summon: bool = false
+) -> int:
+	var level_scale := 1.0
+	if not is_boss and not is_test_spawn and not is_summon and level_data != null:
+		level_scale += HEALTH_PER_LEVEL * float(level_data.level_order - 1)
+	return maxi(1, roundi(float(base_hp) * level_scale * GameSettings.enemy_health_multiplier()))
+
 
 func spawn_enemy(
 	at: Vector2,
@@ -551,14 +720,16 @@ func spawn_enemy(
 	spider_variant: int = 0,
 	counts_for_clear: bool = true,
 	is_test_spawn: bool = false,
-	persistent_id: StringName = &""
+	persistent_id: StringName = &"",
+	is_summon: bool = false
 ) -> Node:
 	var e = ENEMY.instantiate()
 	e.position = at
-	e.hp = maxi(1, roundi(float(hp) * GameSettings.enemy_health_multiplier()))
+	e.hp = scaled_enemy_health(hp, is_boss, is_test_spawn, is_summon)
 	e.boss = is_boss
 	e.spider_variant = spider_variant
 	e.debug_test_spawn = is_test_spawn
+	e.is_summon = is_summon
 	e.blockout_test_mode = blockout_test_mode
 	e.patrol = not is_boss
 	if is_test_spawn:
@@ -575,11 +746,17 @@ func spawn_coin(at: Vector2, coin_id: StringName) -> void:
 		return
 	var c := Area2D.new()
 	c.position = at
+	c.collision_layer = 0
+	c.collision_mask = 16
 	c.set_meta("coin_id", coin_id)
 	c.add_to_group("coins")
-	var visual := Polygon2D.new()
-	visual.polygon = PackedVector2Array([Vector2(0,-30),Vector2(22,-14),Vector2(22,14),Vector2(0,30),Vector2(-22,14),Vector2(-22,-14)])
-	visual.color = FLAT.PICKUP
+	var visual := Sprite2D.new()
+	visual.name = "CoinSprite"
+	visual.texture = COIN_SPIN_ATLAS
+	visual.hframes = COIN_SPIN_FRAME_COUNT
+	visual.frame = coin_animation_frame
+	visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	visual.scale = Vector2(2.0, 2.0)
 	c.add_child(visual)
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
@@ -590,12 +767,29 @@ func spawn_coin(at: Vector2, coin_id: StringName) -> void:
 	actors.add_child(c)
 
 
+func _update_coin_animation(delta: float) -> void:
+	coin_animation_clock += delta
+	var frame_advanced := false
+	while coin_animation_clock >= COIN_SPIN_FRAME_TIME:
+		coin_animation_clock -= COIN_SPIN_FRAME_TIME
+		coin_animation_frame = (coin_animation_frame + 1) % COIN_SPIN_FRAME_COUNT
+		frame_advanced = true
+	if not frame_advanced:
+		return
+	for coin in get_tree().get_nodes_in_group("coins"):
+		if not is_instance_valid(coin) or coin.is_queued_for_deletion():
+			continue
+		var sprite := coin.get_node_or_null("CoinSprite") as Sprite2D
+		if is_instance_valid(sprite):
+			sprite.frame = coin_animation_frame
+
+
 func spawn_secret_collectible(at: Vector2, secret_id: StringName) -> void:
 	var collectible := Area2D.new()
 	collectible.name = "SecretScale_%s" % str(secret_id)
 	collectible.position = at
 	collectible.collision_layer = 0
-	collectible.collision_mask = 1
+	collectible.collision_mask = 16
 	collectible.add_to_group("secret_collectibles")
 	var outer := Polygon2D.new()
 	outer.polygon = PackedVector2Array([
@@ -644,13 +838,34 @@ func _on_secret_collectible_body(
 func spawn_shop(at: Vector2) -> void:
 	var shop := Area2D.new()
 	shop.position = at
-	var stall_size := SHOP_STALL_SIZE * SHOP_STALL_SCALE
-	var stall := Polygon2D.new()
-	stall.name = "ShopStall"
-	stall.polygon = FLAT.rect_points(stall_size, -stall_size * 0.5)
-	stall.position = Vector2(0, -32)
-	stall.color = FLAT.PROP
-	shop.add_child(stall)
+	shop.collision_layer = 0
+	shop.collision_mask = 16
+	var back_texture := _load_image_texture(SHOP_STALL_BACK_PATH)
+	var front_texture := _load_image_texture(SHOP_STALL_FRONT_PATH)
+	if back_texture == null or front_texture == null:
+		push_warning("Unable to load Ate MJ's shop stall artwork.")
+		return
+	var ground_offset := route_surface_y(at.x) - at.y
+	var back := Sprite2D.new()
+	back.name = "ShopStallBack"
+	back.texture = back_texture
+	back.scale = Vector2.ONE * SHOP_STALL_SCALE
+	back.position.y = ground_offset - (
+		SHOP_STALL_ART_BOTTOM - back_texture.get_height() * 0.5
+	) * SHOP_STALL_SCALE
+	back.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	back.z_index = -2
+	shop.add_child(back)
+	var front := Sprite2D.new()
+	front.name = "ShopStallFront"
+	front.texture = front_texture
+	front.scale = Vector2.ONE * SHOP_STALL_SCALE
+	front.position.y = ground_offset - (
+		SHOP_STALL_ART_BOTTOM - front_texture.get_height() * 0.5
+	) * SHOP_STALL_SCALE
+	front.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	front.z_index = 2
+	shop.add_child(front)
 	# The interact prompt is the HUD bubble above Ate MJ, which follows the
 	# active device and rebounds; the stall no longer carries its own label.
 	var shape := CollisionShape2D.new()
@@ -660,7 +875,28 @@ func spawn_shop(at: Vector2) -> void:
 	shop.add_child(shape)
 	shop.body_entered.connect(_on_shop_body)
 	actors.add_child(shop)
-	spawn_story_npc("Ate MJ", Vector2(at.x - 400.0, route_surface_y(at.x) - 116.0), 0)
+	spawn_story_npc(
+		"Ate MJ",
+		Vector2(at.x, _npc_floor_anchor_y("Ate MJ", route_surface_y(at.x))),
+		0
+	)
+
+
+func _load_image_texture(path: String) -> Texture2D:
+	var texture := ResourceLoader.load(path) as Texture2D
+	if texture == null:
+		push_warning("Unable to load image: %s" % path)
+		return null
+	return texture
+
+
+func _npc_floor_anchor_y(character_name: String, floor_y: float) -> float:
+	var frame_height := NPC_PORTRAIT_CELL
+	if character_name == "Ate MJ":
+		frame_height = MJ_IDLE_FRAME_SIZE.y
+	elif character_name == "Kuya Natnat":
+		frame_height = NATNAT_IDLE_FRAME_SIZE.y
+	return floor_y - minf(frame_height * NPC_PORTRAIT_SCALE, NPC_VISUAL_HEIGHT) * 0.5 + NPC_GROUND_NUDGE
 
 func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	var npc := Node2D.new()
@@ -668,30 +904,168 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	npc.position = at
 	npc.z_index = 1
 	var portrait_size := Vector2(NPC_PORTRAIT_CELL, NPC_PORTRAIT_CELL)
-	var portrait := Polygon2D.new()
-	portrait.polygon = FLAT.rect_points(portrait_size * NPC_PORTRAIT_SCALE, -portrait_size * NPC_PORTRAIT_SCALE * 0.5)
-	portrait.color = FLAT.NPC
+	var portrait: Node2D
+	var portrait_base_scale := NPC_PORTRAIT_SCALE
+	if character_name == "Ate MJ":
+		var mj_sprite := Sprite2D.new()
+		mj_sprite.texture = ResourceLoader.load(
+			"res://assets/characters/ate_mj_shopkeeper_animation.png"
+		) as Texture2D
+		mj_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		mj_sprite.region_enabled = true
+		mj_sprite.region_rect = Rect2(Vector2.ZERO, MJ_IDLE_FRAME_SIZE)
+		portrait_base_scale = NPC_VISUAL_HEIGHT / MJ_IDLE_FRAME_SIZE.y
+		mj_sprite.scale = Vector2.ONE * portrait_base_scale
+		# The NPC origin is already half a portrait-height above the floor.
+		mj_sprite.position = Vector2.ZERO
+		portrait = mj_sprite
+		mj_idle_clock = 0.0
+	elif character_name == "Kuya Natnat":
+		if natnat_idle_texture == null:
+			natnat_idle_texture = _load_npc_sheet_texture(
+				"res://assets/characters/kuya_natnat_idle_pixelated.png"
+			)
+		var natnat_sprite := Sprite2D.new()
+		if natnat_idle_texture != null:
+			natnat_sprite.texture = natnat_idle_texture
+		natnat_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		natnat_sprite.region_enabled = true
+		natnat_sprite.region_rect = Rect2(Vector2.ZERO, NATNAT_IDLE_FRAME_SIZE)
+		portrait_base_scale = NPC_VISUAL_HEIGHT / NATNAT_IDLE_FRAME_SIZE.y
+		natnat_sprite.scale = Vector2.ONE * portrait_base_scale
+		natnat_sprite.position = Vector2.ZERO
+		portrait = natnat_sprite
+		natnat_home_position = at
+		natnat_animation_state = "idle"
+		natnat_animation_clock = 0.0
+	elif character_name == "Kuya Dion":
+		if dion_idle_texture == null:
+			dion_idle_texture = _load_npc_sheet_texture(DION_SHEET_PATH)
+		var dion_sprite := Sprite2D.new()
+		if dion_idle_texture != null:
+			dion_sprite.texture = dion_idle_texture
+		dion_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		dion_sprite.region_enabled = true
+		dion_sprite.region_rect = Rect2(Vector2.ZERO, DION_FRAME_SIZE)
+		portrait_base_scale = NPC_VISUAL_HEIGHT / DION_ART_HEIGHT
+		dion_sprite.scale = Vector2.ONE * portrait_base_scale
+		dion_sprite.position = Vector2.ZERO
+		portrait = dion_sprite
+		dion_home_position = at
+		dion_animation_state = "idle"
+		dion_animation_clock = 0.0
+	else:
+		var flat_portrait := Polygon2D.new()
+		flat_portrait.polygon = FLAT.rect_points(portrait_size * NPC_PORTRAIT_SCALE, -portrait_size * NPC_PORTRAIT_SCALE * 0.5)
+		flat_portrait.color = FLAT.NPC
+		portrait = flat_portrait
 	portrait.name = "Portrait"
 	npc.add_child(portrait)
+	npc.set_meta("ground_y", route_surface_y(at.x))
+	if portrait is Sprite2D:
+		_align_npc_sprite_to_floor(npc, portrait as Sprite2D)
+	npc.set_meta("portrait_base_scale", portrait_base_scale)
 	var name_label := Label.new()
 	name_label.name = "Name"
 	name_label.text = character_name
-	name_label.position = Vector2(-110.0, -245.0)
+	name_label.position = Vector2(-110.0, -NPC_VISUAL_HEIGHT * 0.5 - 30.0)
 	name_label.size = Vector2(220.0, 32.0)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.add_theme_font_override("font", UiTheme.title_font())
 	name_label.add_theme_font_size_override("font_size", 26)
-	name_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.78))
+	name_label.add_theme_color_override("font_color", UiTheme.GOLD)
+	UiTheme.outline_label(name_label, 6)
 	npc.add_child(name_label)
 	actors.add_child(npc)
 	story_npc_actors[character_name] = npc
 
+func _load_npc_sheet_texture(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	var texture := ResourceLoader.load(path) as Texture2D
+	if texture == null:
+		push_warning("Unable to load NPC sprite sheet: %s" % path)
+		return null
+	return texture
+
+
+func _align_npc_sprite_to_floor(npc: Node2D, sprite: Sprite2D) -> void:
+	if (
+		not is_instance_valid(npc)
+		or not is_instance_valid(sprite)
+		or sprite.texture == null
+		or escaping_npc == npc
+	):
+		return
+	var frame_rect := sprite.region_rect if sprite.region_enabled else Rect2(
+		Vector2.ZERO,
+		sprite.texture.get_size()
+	)
+	var frame_width := maxi(roundi(frame_rect.size.x), 1)
+	var frame_height := maxi(roundi(frame_rect.size.y), 1)
+	var cache_key := "%d:%d:%d:%d:%d" % [
+		sprite.texture.get_instance_id(),
+		roundi(frame_rect.position.x),
+		roundi(frame_rect.position.y),
+		frame_width,
+		frame_height
+	]
+	if not _npc_bottom_row_cache.has(cache_key):
+		var image := sprite.texture.get_image()
+		if image == null or image.is_empty():
+			return
+		var origin := Vector2i(frame_rect.position)
+		if image.get_width() <= frame_width and image.get_height() <= frame_height:
+			origin = Vector2i.ZERO
+		var bottom_row := frame_height - 1
+		for y in range(frame_height - 1, -1, -1):
+			var found_pixel := false
+			for x in range(frame_width):
+				var pixel_x := origin.x + x
+				var pixel_y := origin.y + y
+				if (
+					pixel_x < image.get_width()
+					and pixel_y < image.get_height()
+					and image.get_pixel(pixel_x, pixel_y).a > 0.05
+				):
+					bottom_row = y
+					found_pixel = true
+					break
+			if found_pixel:
+				break
+		_npc_bottom_row_cache[cache_key] = bottom_row
+	var cached_bottom_row := int(_npc_bottom_row_cache[cache_key])
+	var local_bottom := (
+		sprite.position.y
+		+ sprite.offset.y * sprite.scale.y
+		+ (float(cached_bottom_row) + 0.5 - float(frame_height) * 0.5) * sprite.scale.y
+	)
+	var floor_y := float(npc.get_meta("ground_y", route_surface_y(npc.position.x)))
+	npc.position.y = floor_y - local_bottom + NPC_GROUND_NUDGE
+
 func spawn_daddy_prison() -> void:
-	var cage_size := CAGE_FRAME_SIZE * CAGE_SCALE
-	var cage := Polygon2D.new()
-	cage.polygon = FLAT.rect_points(cage_size, -cage_size * 0.5)
-	cage.color = FLAT.CAGE
 	var cage_x := level_length - 620.0
-	cage.position = Vector2(cage_x, route_surface_y(cage_x) - 166.0)
+	var cage_center := Vector2(cage_x, route_surface_y(cage_x) - 166.0)
+	var cage_texture := _load_npc_sheet_texture(DADDY_CAGE_PATH)
+	var cage: Node2D
+	if cage_texture != null:
+		var sprite := Sprite2D.new()
+		sprite.texture = cage_texture
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sprite.region_enabled = true
+		sprite.region_rect = Rect2(Vector2.ZERO, DADDY_CAGE_FRAME_SIZE)
+		var target_height := CAGE_FRAME_SIZE.y * CAGE_SCALE
+		sprite.scale = Vector2.ONE * (target_height / DADDY_CAGE_FRAME_SIZE.y)
+		cage = sprite
+		daddy_cage_sprite = sprite
+		daddy_cage_clock = 0.0
+	else:
+		var cage_size := CAGE_FRAME_SIZE * CAGE_SCALE
+		var flat := Polygon2D.new()
+		flat.polygon = FLAT.rect_points(cage_size, -cage_size * 0.5)
+		flat.color = FLAT.CAGE
+		cage = flat
+	cage.position = cage_center
 	cage.name = "DaddyCage"
 	add_child(cage)
 
@@ -699,22 +1073,38 @@ func show_rescued_daddy() -> void:
 	var cage := get_node_or_null("DaddyCage")
 	if cage:
 		cage.visible = false
+	daddy_cage_sprite = null
 	if daddy_actor == null:
-		var body_size := DADDY_FRAME_SIZE * DADDY_SCALE
-		var body := Polygon2D.new()
-		body.name = "DaddyDragon"
-		body.polygon = FLAT.rect_points(body_size, -body_size * 0.5)
-		body.color = FLAT.NPC
-		var facing_mark := Polygon2D.new()
-		facing_mark.name = "Facing"
-		var mark_size := Vector2(16.0, 52.0)
-		facing_mark.polygon = FLAT.rect_points(mark_size, -mark_size * 0.5)
-		facing_mark.color = FLAT.PLAYER_DETAIL
-		body.add_child(facing_mark)
-		daddy_actor = body
-		add_child(daddy_actor)
+		var daddy_texture := _load_npc_sheet_texture(DADDY_SHEET_PATH)
+		if daddy_texture != null:
+			var sprite := Sprite2D.new()
+			sprite.name = "DaddyDragon"
+			sprite.texture = daddy_texture
+			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sprite.region_enabled = true
+			sprite.region_rect = Rect2(Vector2.ZERO, DADDY_CELL_SIZE)
+			sprite.scale = Vector2.ONE * DADDY_SPRITE_SCALE
+			daddy_actor = sprite
+			add_child(daddy_actor)
+		else:
+			var body_size := DADDY_FRAME_SIZE * DADDY_SCALE
+			var body := Polygon2D.new()
+			body.name = "DaddyDragon"
+			body.polygon = FLAT.rect_points(body_size, -body_size * 0.5)
+			body.color = FLAT.NPC
+			var facing_mark := Polygon2D.new()
+			facing_mark.name = "Facing"
+			var mark_size := Vector2(16.0, 52.0)
+			facing_mark.polygon = FLAT.rect_points(mark_size, -mark_size * 0.5)
+			facing_mark.color = FLAT.PLAYER_DETAIL
+			body.add_child(facing_mark)
+			daddy_actor = body
+			add_child(daddy_actor)
 		_set_daddy_facing(1.0)
-	daddy_actor.position = Vector2(player.position.x + 180.0, player.position.y - 120.0)
+	daddy_actor.position = Vector2(
+		player.position.x - DADDY_FOLLOW_OFFSET.x * 0.9,
+		player.position.y + DADDY_FOLLOW_OFFSET.y
+	)
 	daddy_pose = ""
 	daddy_pose_clock = 0.0
 	daddy_celebrate_time = DADDY_CELEBRATE_TIME
@@ -723,12 +1113,49 @@ func show_rescued_daddy() -> void:
 
 ## Flat replacement for the old sprite poses: a pulse during the rescue
 ## celebration and a light bob while Daddy follows Baby Dragon.
+## The prison cage sheet carries six faces for Daddy trapped inside; they play
+## in order as a slow loop while he waits to be freed.
+func _update_daddy_cage_animation(delta: float) -> void:
+	if daddy_rescued or not is_instance_valid(daddy_cage_sprite):
+		return
+	daddy_cage_clock += delta
+	var frame := int(daddy_cage_clock / DADDY_CAGE_FRAME_TIME) % DADDY_CAGE_FRAMES
+	daddy_cage_sprite.region_rect = Rect2(
+		Vector2(float(frame) * DADDY_CAGE_FRAME_SIZE.x, 0.0),
+		DADDY_CAGE_FRAME_SIZE
+	)
+
+
 func _animate_daddy(motion: String, delta: float) -> void:
 	if motion != daddy_pose:
 		daddy_pose = motion
 		daddy_pose_clock = 0.0
 	else:
 		daddy_pose_clock += delta
+	var sprite := daddy_actor as Sprite2D
+	if is_instance_valid(sprite):
+		var row := DADDY_ROW_STAND
+		var frame_count := 2
+		var fps := 3.0
+		match daddy_pose:
+			"rescued":
+				row = DADDY_ROW_CELEBRATE
+				frame_count = 4
+				fps = 10.0
+			"walk":
+				row = DADDY_ROW_WALK
+				frame_count = 4
+				fps = 7.0
+			"run":
+				row = DADDY_ROW_WALK
+				frame_count = 4
+				fps = 12.0
+		var frame := int(daddy_pose_clock * fps) % frame_count
+		sprite.region_rect = Rect2(
+			Vector2(float(frame) * DADDY_CELL_SIZE.x, float(row) * DADDY_CELL_SIZE.y),
+			DADDY_CELL_SIZE
+		)
+		return
 	var body := daddy_actor as Polygon2D
 	if not is_instance_valid(body):
 		return
@@ -750,6 +1177,10 @@ func _set_daddy_facing(direction: float) -> void:
 	if direction == 0.0 or not is_instance_valid(daddy_actor):
 		return
 	daddy_facing = 1.0 if direction > 0.0 else -1.0
+	var sprite := daddy_actor as Sprite2D
+	if is_instance_valid(sprite):
+		sprite.flip_h = daddy_facing < 0.0
+		return
 	var facing_mark := daddy_actor.get_node_or_null("Facing") as Polygon2D
 	if is_instance_valid(facing_mark):
 		facing_mark.position.x = daddy_facing * (DADDY_FRAME_SIZE.x * DADDY_SCALE * 0.5 - 8.0)
@@ -775,6 +1206,19 @@ func _on_shop_body(body: Node2D) -> void:
 				InputSettings.binding_label("interact")
 			)
 		)
+
+## Ate MJ introduces herself the first time Baby Dragon talks to her at a shop.
+## Returns true when the greeting card was queued, so the shop opens on the next
+## Interact press once the card is dismissed.
+func _show_ate_mj_greeting() -> bool:
+	if GameState.has_story_flag(&"ate_mj_shop_greeting_seen"):
+		return false
+	queue_dialogue(DIALOGUE_RESOURCE.create(
+		"Ate MJ",
+		"Welcome, Baby Dragon! I'm Ate MJ. Bring me the magic coins you find and I'll refill your milk bottle and help you with special upgrades along the way.",
+		&"ate_mj_shop_greeting_seen"
+	))
+	return true
 
 func _open_shop() -> void:
 	_update_shop_ui()
@@ -802,7 +1246,7 @@ func _update_shop_ui() -> void:
 	_configure_shop_button(
 		shop_boots,
 		&"boots",
-		"Wind Boots",
+		"Double Jump Boots",
 		GameState.boots_cost,
 		GameState.boots_purchased,
 		recommended_item == &"boots"
@@ -810,7 +1254,7 @@ func _update_shop_ui() -> void:
 	_configure_shop_button(
 		shop_wing_boost,
 		&"wing_boost",
-		"Wing Boost",
+		"Glide Augment",
 		GameState.WING_BOOST_COST,
 		GameState.wing_boost_purchased,
 		recommended_item == &"wing_boost"
@@ -818,7 +1262,7 @@ func _update_shop_ui() -> void:
 	_configure_shop_button(
 		shop_wall_grips,
 		&"wall_grips",
-		"Wall Grips",
+		"Wall Climb Augment",
 		GameState.WALL_GRIPS_COST,
 		GameState.wall_grips_purchased,
 		recommended_item == &"wall_grips"
@@ -897,7 +1341,7 @@ func _configure_shop_button(
 	]
 	button.disabled = disabled
 	if recommended and not owned and GameState.can_access_shop_item(item_id):
-		button.add_theme_color_override("font_color", Color(1.0, 0.86, 0.46))
+		button.add_theme_color_override("font_color", UiTheme.GOLD)
 	else:
 		button.remove_theme_color_override("font_color")
 
@@ -942,6 +1386,39 @@ func _shop_item_owned(item_id: StringName) -> bool:
 
 ## Shows a one-off message in the bottom strip and starts (or restarts) the
 ## shared countdown that clears it again.
+## Used by the boss punishment system for its one-time guard hint. It rides the
+## same countdown as shop and pickup notices, so it always clears itself.
+## Level entry tops the bottle up to the level's loadout instead of handing
+## over whatever the last level left behind. It never takes milk away.
+func _apply_starting_milk() -> void:
+	if level_data == null or level_data.starting_milk <= 0:
+		return
+	GameState.milk = mini(50, maxi(GameState.milk, level_data.starting_milk))
+
+
+var gear_screen: Control
+
+
+## The gear screen pauses the game itself and clears this reference on close.
+func _open_gear_screen() -> void:
+	if is_instance_valid(gear_screen):
+		return
+	var overlay := GEAR_SCREEN.new() as Control
+	overlay.name = "GearScreen"
+	gear_screen = overlay
+	overlay.closed.connect(_on_gear_screen_closed.bind(overlay), CONNECT_ONE_SHOT)
+	$HUD.add_child(overlay)
+
+
+func _on_gear_screen_closed(overlay: Control) -> void:
+	if gear_screen == overlay:
+		gear_screen = null
+
+
+func show_hint(message: String) -> void:
+	_show_purchase_notice(message)
+
+
 func _show_purchase_notice(message: String) -> void:
 	notice.text = message
 	_notice_owner = message
@@ -980,18 +1457,18 @@ func _purchase_shop_refill() -> void:
 func _purchase_boots() -> void:
 	if GameState.buy_boots():
 		_show_purchase_notice(
-			"Ate MJ gave Baby Dragon Wind Boots. Sprint and jump height increased."
+		"Double Jump Boots purchased. Press Tab to choose your equipped augments."
 		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
 		_show_purchase_notice(
-			"Wind Boots are already owned."
+			"Double Jump Boots are already owned."
 			if GameState.boots_purchased
 			else (
-				"Wind Boots unlock in Stage %d." % GameState.shop_item_unlock_stage(&"boots")
+				"Double Jump Boots unlock in Stage %d." % GameState.shop_item_unlock_stage(&"boots")
 				if not GameState.can_access_shop_item(&"boots")
-				else "Wind Boots cost %d Dragon Coins." % GameState.boots_cost
+				else "Double Jump Boots cost %d Dragon Coins." % GameState.boots_cost
 			)
 		)
 	_update_shop_ui()
@@ -1000,17 +1477,17 @@ func _purchase_boots() -> void:
 
 func _purchase_wing_boost() -> void:
 	if GameState.buy_wing_boost():
-		_show_purchase_notice("Wing Boost unlocked. Hold Jump while falling to glide.")
+		_show_purchase_notice("Glide Augment purchased. Hold Jump while falling to glide.")
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
 		_show_purchase_notice(
-			"Wing Boost is already owned."
+			"Glide Augment is already owned."
 			if GameState.wing_boost_purchased
 			else (
-				"Wing Boost unlocks in Stage %d." % GameState.shop_item_unlock_stage(&"wing_boost")
+				"Glide Augment unlocks in Stage %d." % GameState.shop_item_unlock_stage(&"wing_boost")
 				if not GameState.can_access_shop_item(&"wing_boost")
-				else "Wing Boost costs %d Dragon Coins." % GameState.WING_BOOST_COST
+				else "Glide Augment costs %d Dragon Coins." % GameState.WING_BOOST_COST
 			)
 		)
 	_update_shop_ui()
@@ -1020,18 +1497,18 @@ func _purchase_wing_boost() -> void:
 func _purchase_wall_grips() -> void:
 	if GameState.buy_wall_grips():
 		_show_purchase_notice(
-			"Wall Grips unlocked. Hold toward a wall to cling and press Jump to kick off."
+			"Wall Climb purchased. Hold toward a wall to cling; press Jump to kick off."
 		)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
 		_show_purchase_notice(
-			"Wall Grips are already owned."
+			"Wall Climb Augment is already owned."
 			if GameState.wall_grips_purchased
 			else (
-				"Wall Grips unlock in Stage %d." % GameState.shop_item_unlock_stage(&"wall_grips")
+				"Wall Climb Augment unlocks in Stage %d." % GameState.shop_item_unlock_stage(&"wall_grips")
 				if not GameState.can_access_shop_item(&"wall_grips")
-				else "Wall Grips cost %d Dragon Coins." % GameState.WALL_GRIPS_COST
+				else "Wall Climb Augment costs %d Dragon Coins." % GameState.WALL_GRIPS_COST
 			)
 		)
 	_update_shop_ui()
@@ -1064,7 +1541,7 @@ func _purchase_heart_container() -> void:
 func _purchase_combat_upgrade(upgrade: CombatUpgrade) -> void:
 	if GameState.buy_combat_upgrade(upgrade):
 		player.apply_combat_upgrade(upgrade)
-		_show_purchase_notice("%s unlocked." % upgrade.display_name)
+		_show_purchase_notice("%s purchased. Press Tab to equip or switch augments." % upgrade.display_name)
 		AudioManager.play_sfx("shop")
 		GameState.save_progress()
 	else:
@@ -1096,13 +1573,54 @@ func _close_tutorial() -> void:
 
 func _show_level_intro() -> void:
 	var intro_flag := level_data.intro_flag
-	if GameState.has_story_flag(intro_flag):
+	var show_level_intro := not GameState.has_story_flag(intro_flag)
+	var show_natnat_intro := (
+		level_data.level_id == &"natnat"
+		and not GameState.has_story_flag(NATNAT_INTRO_FLAG)
+	)
+	if not show_level_intro and not show_natnat_intro:
 		return
-	queue_dialogue(DIALOGUE_RESOURCE.create(
-		level_data.intro_title,
-		level_data.intro_message,
-		intro_flag
-	))
+	if show_natnat_intro:
+		var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+		if is_instance_valid(natnat):
+			var natnat_x := player.global_position.x + 260.0
+			natnat.global_position = Vector2(
+				natnat_x,
+				_npc_floor_anchor_y("Kuya Natnat", route_surface_y(natnat_x))
+			)
+			natnat_intro_position = natnat.global_position
+			natnat.visible = false
+			natnat_animation_state = "intro_talk"
+			natnat_animation_clock = 0.0
+	# Level 2 opens with Kuya Dion striding up beside Baby Dragon to boast; the
+	# last of his lines carries the "dion_intro_run" reaction so he sprints off
+	# ahead once the cards close.
+	if show_level_intro and level_data.level_id == &"dion":
+		_place_dion_at_start()
+	if show_level_intro:
+		queue_dialogue(DIALOGUE_RESOURCE.create(
+			level_data.intro_title,
+			level_data.intro_message,
+			intro_flag
+		))
+		for line in level_data.intro_story_lines:
+			queue_dialogue(DIALOGUE_RESOURCE.create(
+				str(line.get("speaker", "")),
+				str(line.get("text", "")),
+				&"",
+				&"",
+				false,
+				StringName(str(line.get("reaction", "")))
+			))
+	if show_natnat_intro:
+		queue_dialogue(DIALOGUE_RESOURCE.create(
+			"Kuya Natnat",
+			"Baby Dragon! The spiders ahead have trapped my way home. Please clear them so I can get back to my family!",
+			NATNAT_INTRO_FLAG,
+			&"",
+			false,
+			&"natnat_intro_complete"
+		))
 
 
 func show_story_card(title: String, message: String) -> void:
@@ -1189,7 +1707,7 @@ func _close_story_card() -> void:
 	if _dialogue_queue.is_empty():
 		story_card.visible = false
 		story_card_skip.visible = false
-		GameState.paused = false
+		GameState.paused = natnat_animation_state == "intro_reveal"
 		_refresh_rescue_panel()
 		# The reunion panel only appears once the card is gone, so the focus
 		# moves to the button that finishes the level.
@@ -1209,11 +1727,21 @@ func _close_story_card() -> void:
 ## the cage, and never while a story card is up: the panel is wider than the
 ## card and its default mouse filter would eat clicks meant for the card, and
 ## its Finish button must not be reachable before the reunion is announced.
+func _boss_still_alive() -> bool:
+	return level_data != null and level_data.has_boss and is_instance_valid(boss_actor)
+
+
+## The rescue is allowed only when she is gone and the delay has passed.
+func _rescue_unlocked() -> bool:
+	return not _boss_still_alive() and boss_defeat_clock >= RESCUE_UNLOCK_DELAY
+
+
 func _refresh_rescue_panel() -> void:
 	if not is_instance_valid(rescue_panel) or level_data == null:
 		return
 	var at_rescue_point := (
 		level_data.has_daddy
+		and _rescue_unlocked()
 		and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
 	)
 	var show_panel := at_rescue_point and not story_card.visible
@@ -1244,10 +1772,26 @@ func _apply_dialogue_state(dialogue: DialogueResource) -> void:
 
 func _apply_dialogue_reaction(reaction: StringName) -> void:
 	match reaction:
+		&"natnat_intro_complete":
+			var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+			if is_instance_valid(natnat):
+				natnat.global_position = natnat_intro_position
+				natnat.visible = true
+				natnat.modulate = Color.WHITE
+				natnat_animation_state = "intro_reveal"
+				natnat_animation_clock = 0.0
 		&"natnat_escape":
 			_start_story_npc_escape("Kuya Natnat")
+			show_achievement_toast(
+				"Enemies cleared",
+				"%s\nYou can proceed." % level_data.encounter_clear_notice
+			)
 		&"dion_escape":
 			_start_story_npc_escape("Kuya Dion")
+		&"dion_intro_run":
+			_start_dion_run_ahead()
+		&"dragon_lady_swoop":
+			play_dragon_lady_swoop()
 
 
 func _show_near_story_npc_dialogue() -> bool:
@@ -1297,6 +1841,61 @@ func _show_near_story_npc_dialogue() -> bool:
 
 func _on_boss_health(value: int) -> void:
 	boss_bar.value = value
+	if (
+		level_data == null
+		or level_data.boss_break_floor_at_hp_fraction <= 0.0
+		or boss_defeat_transition_started
+		or value <= 0
+	):
+		return
+	var break_threshold := boss_bar.max_value * level_data.boss_break_floor_at_hp_fraction
+	if float(value) <= break_threshold:
+		_start_boss_floor_break()
+
+
+func _start_boss_floor_break() -> void:
+	if boss_defeat_transition_started:
+		return
+	boss_defeat_transition_started = true
+	if is_instance_valid(boss_actor):
+		boss_actor.set("boss_fight_active", false)
+		boss_actor.call("stop_boss_ring")
+	notice.text = "The skyway floor cracks beneath you!"
+	objective.text = "The ground breaks — falling into Crystal Caverns!"
+	_trigger_camera_shake(1.0)
+	_spawn_boss_floor_cracks()
+	await get_tree().create_timer(1.45).timeout
+	if is_inside_tree() and GameState.level == level_data.level_order:
+		_complete_level()
+
+
+func _spawn_boss_floor_cracks() -> void:
+	if not is_instance_valid(player) or not is_instance_valid(level_builder):
+		return
+	var floor_y := route_surface_y(player.global_position.x) - 8.0
+	var cracks := [
+		PackedVector2Array([Vector2(-460, 0), Vector2(-330, -18), Vector2(-250, 10), Vector2(-135, -28), Vector2(-20, 0), Vector2(115, -22), Vector2(250, 14), Vector2(375, -12), Vector2(470, 0)]),
+		PackedVector2Array([Vector2(-205, 0), Vector2(-165, 62), Vector2(-105, 85)]),
+		PackedVector2Array([Vector2(130, -4), Vector2(175, 50), Vector2(235, 76)])
+	]
+	for points in cracks:
+		var crack := Line2D.new()
+		crack.name = "SkywayGroundBreak"
+		crack.points = points
+		crack.width = 11.0
+		crack.default_color = Color(0.20, 0.12, 0.10, 1.0)
+		crack.z_index = PLAYER_ATTACK_EFFECT_Z_INDEX
+		crack.global_position = Vector2(player.global_position.x, floor_y)
+		level_builder.add_child(crack)
+		var fade := crack.create_tween()
+		fade.tween_property(crack, "modulate:a", 0.0, 1.2)
+		fade.tween_callback(crack.queue_free)
+
+
+## While her spawnlings are alive the bar must read as locked rather than as
+## damage the player is failing to deal.
+func set_boss_bar_locked(locked: bool) -> void:
+	boss_bar.modulate = UiTheme.LOCKED if locked else Color.WHITE
 
 func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 	if enemy_id != &"" and not GameState.record_enemy_defeat(enemy_id):
@@ -1313,26 +1912,55 @@ func on_enemy_defeated(enemy_id: StringName = &"") -> void:
 			GameState.set_story_flag(level_data.boss_defeat_flag)
 		AudioManager.play_sfx("boss_defeat")
 		notice.text = level_data.boss_defeat_notice
-		await get_tree().create_timer(1.4).timeout
+		if level_data.level_id == &"dragon_lady":
+			# She flees the Dark Castle as a silhouette and returns in Level 4.
+			_play_dragon_lady_retreat()
+			await get_tree().create_timer(DRAGON_LADY_RETREAT_DURATION + 0.5).timeout
+		else:
+			await get_tree().create_timer(1.4).timeout
 		if not is_inside_tree() or GameState.level != level_data.level_order:
 			return
 		_complete_level()
 	elif cleared >= required:
-		# The old blocking dialogue is now a popup, but every side effect it
-		# carried (story flag, quest, save, NPC escape) still fires at once.
+		var natnat_clear_cutscene := level_data.level_id == &"natnat"
 		if not level_data.encounter_clear_speaker.is_empty():
-			_apply_dialogue_state(DIALOGUE_RESOURCE.create(
-				level_data.encounter_clear_speaker,
-				level_data.encounter_clear_text,
-				StringName("%s_encounter_cleared" % level_data.level_id),
-				level_data.encounter_clear_quest,
-				true,
-				level_data.encounter_clear_reaction
-			))
-		show_achievement_toast(
-			"Enemies cleared",
-			"%s\nYou can proceed." % level_data.encounter_clear_notice
-		)
+			var clear_flag := StringName("%s_encounter_cleared" % level_data.level_id)
+			var lines: Array = []
+			if not level_data.encounter_clear_lines.is_empty():
+				lines = level_data.encounter_clear_lines
+			else:
+				lines = [{
+					"speaker": level_data.encounter_clear_speaker,
+					"text": level_data.encounter_clear_text
+				}]
+			var cards: Array = []
+			for index in range(lines.size()):
+				var line: Dictionary = lines[index]
+				var is_last := index == lines.size() - 1
+				cards.append(DIALOGUE_RESOURCE.create(
+					str(line.get("speaker", level_data.encounter_clear_speaker)),
+					str(line.get("text", "")),
+					clear_flag if index == 0 else &"",
+					level_data.encounter_clear_quest if index == 0 else &"",
+					index == 0,
+					level_data.encounter_clear_reaction if is_last else &""
+				))
+			if natnat_clear_cutscene:
+				var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+				if is_instance_valid(natnat):
+					natnat.visible = true
+					natnat.modulate = Color.WHITE
+				natnat_animation_state = "idle_once"
+				natnat_animation_clock = 0.0
+				for card in cards:
+					queue_dialogue(card)
+			else:
+				_apply_dialogue_state(cards[0])
+		if not natnat_clear_cutscene:
+			show_achievement_toast(
+				"Enemies cleared",
+				"%s\nYou can proceed." % level_data.encounter_clear_notice
+			)
 	update_hud()
 
 
@@ -1377,14 +2005,20 @@ func kill_all_entities() -> void:
 			on_enemy_defeated()
 
 func _process(_delta: float) -> void:
+	_update_area_backdrop()
 	_update_dialogue_reveal(_delta)
 	_update_interact_bubble()
+	_update_coin_animation(_delta)
+	_update_mj_idle_animation(_delta)
+	_update_natnat_animation(_delta)
+	_update_dion_animation(_delta)
+	_update_daddy_cage_animation(_delta)
+	if tutorial_mode and is_instance_valid(tutorial_director):
+		tutorial_director.tick(_delta)
 	if GameState.paused:
 		return
 	_tick_notice(_delta)
 	GameState.advance_play_time(_delta)
-	_update_camera_lookahead(_delta)
-	_update_camera_shake(_delta)
 	_update_boss_arena()
 	_update_story_npc_escape(_delta)
 	if level_data.has_daddy and daddy_rescued and daddy_actor:
@@ -1393,7 +2027,7 @@ func _process(_delta: float) -> void:
 			daddy_celebrate_time = maxf(0.0, daddy_celebrate_time - _delta)
 			_animate_daddy("rescued", _delta)
 		else:
-			var daddy_target := player.position + Vector2(-200.0, -120.0)
+			var daddy_target := player.position + DADDY_FOLLOW_OFFSET
 			var before := daddy_actor.position
 			daddy_actor.position = daddy_actor.position.move_toward(daddy_target, 190.0 * _delta)
 			var follow_delta := daddy_actor.position.x - before.x
@@ -1405,11 +2039,22 @@ func _process(_delta: float) -> void:
 				)
 			else:
 				_animate_daddy("idle", _delta)
+	if level_data != null and level_data.has_boss:
+		if _boss_still_alive():
+			boss_defeat_clock = 0.0
+		else:
+			boss_defeat_clock += _delta
+			# Her walls come down with her, so the arena opens onto the cage.
+			if boss_arena_state == BOSS_ARENA_FIGHT and _boss_arena_walls_active():
+				_set_boss_arena_walls_active(false)
 	if Input.is_action_just_pressed("interact"):
 		if shop_panel.visible:
 			_purchase_shop_refill()
 		elif level_data.has_shop and player.global_position.distance_to(shop_position) < 290:
-			_open_shop()
+			# Ate MJ introduces herself once before the shop opens; after that the
+			# same Interact press goes straight to her wares.
+			if not _show_ate_mj_greeting():
+				_open_shop()
 		elif _show_near_story_npc_dialogue():
 			pass
 		elif (
@@ -1417,7 +2062,11 @@ func _process(_delta: float) -> void:
 			and not daddy_rescued
 			and player.global_position.x >= level_length - RESCUE_TRIGGER_DISTANCE
 		):
-			daddy_rescued = true
+			if not _rescue_unlocked():
+				_show_purchase_notice(RESCUE_LOCKED_HINT)
+				daddy_pose_clock += 0.0
+			else:
+				daddy_rescued = true
 			AudioManager.play_sfx("cage_release")
 			show_rescued_daddy()
 			_refresh_rescue_panel()
@@ -1434,6 +2083,8 @@ func _process(_delta: float) -> void:
 	if level_data.has_daddy:
 		_refresh_rescue_panel()
 	if player.position.x >= $Goal.position.x:
+		if tutorial_mode:
+			return
 		if level_data.has_daddy:
 			return
 		if cleared >= required:
@@ -1525,7 +2176,76 @@ func _update_boss_arena() -> void:
 		return
 	if player.global_position.x < boss_arena_trigger_x:
 		return
+	if level_data.level_order in [5, 6] and cleared < required:
+		player.global_position.x = boss_arena_trigger_x - 2.0
+		player.velocity.x = 0.0
+		if not challenge_guardians_hint_shown:
+			challenge_guardians_hint_shown = true
+			show_hint("Defeat every spider and sentry before facing Dragon Lady.")
+		return
 	_start_boss_arena_arrival()
+
+
+func begin_bridge_encounter(center_x: float, half_width: float) -> void:
+	if bridge_encounter_active:
+		return
+	_bridge_camera_limits = Vector4i(
+		player_camera.limit_left,
+		player_camera.limit_top,
+		player_camera.limit_right,
+		player_camera.limit_bottom
+	)
+	_bridge_camera_limit_smoothed = player_camera.limit_smoothed
+	var viewport_size := get_viewport().get_visible_rect().size / player_camera.zoom.abs()
+	var camera_center := player_camera.get_screen_center_position()
+	bridge_encounter_rect = Rect2(
+		Vector2(center_x - half_width, camera_center.y - viewport_size.y * 0.5),
+		Vector2(half_width * 2.0, viewport_size.y)
+	)
+	bridge_encounter_active = true
+	player_camera.limit_left = floori(bridge_encounter_rect.position.x)
+	player_camera.limit_right = ceili(bridge_encounter_rect.end.x)
+	player_camera.limit_top = floori(bridge_encounter_rect.position.y)
+	player_camera.limit_bottom = ceili(bridge_encounter_rect.end.y)
+	player_camera.limit_smoothed = false
+	player_camera.position.x = 0.0
+	player.reset_physics_interpolation()
+
+
+func end_bridge_encounter() -> void:
+	if not bridge_encounter_active:
+		return
+	bridge_encounter_active = false
+	player_camera.limit_left = _bridge_camera_limits.x
+	player_camera.limit_top = _bridge_camera_limits.y
+	player_camera.limit_right = _bridge_camera_limits.z
+	player_camera.limit_bottom = _bridge_camera_limits.w
+	player_camera.limit_smoothed = _bridge_camera_limit_smoothed
+	bridge_encounter_rect = Rect2()
+	_update_camera_lookahead(1.0)
+
+
+func bridge_enemy_x_bounds() -> Vector2:
+	if not bridge_encounter_active:
+		return Vector2.ZERO
+	return Vector2(bridge_encounter_rect.position.x, bridge_encounter_rect.end.x)
+
+
+func enemy_arena_bounds(
+	is_boss_enemy: bool = false,
+	is_bridge_enemy: bool = false
+) -> Rect2:
+	if bridge_encounter_active and is_bridge_enemy:
+		return bridge_encounter_rect
+	if is_boss_enemy and _boss_arena_walls_active():
+		return Rect2(
+			Vector2(level_data.boss_x - boss_arena_half_width, player_camera.limit_top),
+			Vector2(
+				boss_arena_half_width * 2.0,
+				player_camera.limit_bottom - player_camera.limit_top
+			)
+		)
+	return Rect2()
 
 
 func _start_boss_arena_arrival() -> void:
@@ -1539,6 +2259,13 @@ func _start_boss_arena_arrival() -> void:
 	if skip_cutscene:
 		_start_boss_fight()
 		return
+	# Entering a boss area: a HUD prompt, a screen-shaking thwomp and Dragon
+	# Lady's silhouette swooping past before the cutscene cards play.
+	_show_purchase_notice(BOSS_AREA_PROMPT)
+	_trigger_camera_shake(1.0, 0.45)
+	play_dragon_lady_swoop(true, DRAGON_LADY_SWOOP_DURATION)
+	if is_instance_valid(boss_actor):
+		boss_actor.visible = false
 	boss_arena_state = BOSS_ARENA_CUTSCENE
 	var lines := level_data.boss_cutscene_lines
 	for index in range(lines.size()):
@@ -1553,6 +2280,7 @@ func _start_boss_arena_arrival() -> void:
 func _teleport_player_into_arena() -> void:
 	var target_x := level_data.boss_x + BOSS_ARENA_ENTRY_OFFSET
 	player.global_position = Vector2(target_x, route_surface_y(target_x) - 60.0)
+	player.reset_physics_interpolation()
 	player.call("reset_for_arena_entry")
 	_update_camera_lookahead(1.0)
 
@@ -1572,7 +2300,8 @@ func _set_boss_arena_walls_active(active: bool) -> void:
 	for wall in get_tree().get_nodes_in_group("boss_arena_walls"):
 		if not is_instance_valid(wall):
 			continue
-		(wall as CanvasItem).visible = active
+		# Keep arena barriers invisible while their collision is enabled.
+		(wall as CanvasItem).visible = false
 		# Deferred because enabling physics bodies is unsafe mid-flush.
 		var wall_shape := wall.get_node_or_null("CollisionShape2D") as CollisionShape2D
 		if wall_shape:
@@ -1594,7 +2323,70 @@ func _start_boss_fight() -> void:
 	boss_arena_state = BOSS_ARENA_FIGHT
 	story_card_skip.visible = false
 	if is_instance_valid(boss_actor):
+		boss_actor.visible = true
 		boss_actor.set("boss_fight_active", true)
+
+
+## Dragon Lady crosses the sky as a dark silhouette with a glowing purple gem,
+## attached to the camera so the cutscene plays while the game is paused.
+func play_dragon_lady_swoop(from_left: bool = true, duration: float = 1.7) -> void:
+	if not is_instance_valid(player_camera):
+		return
+	var view := get_viewport_rect().size / player_camera.zoom.abs()
+	var direction := 1.0 if from_left else -1.0
+	var mover := Node2D.new()
+	mover.name = "DragonLadySwoop"
+	player_camera.add_child(mover)
+	mover.position = Vector2(
+		-direction * (view.x * 0.5 + 140.0),
+		-view.y * 0.5 + 140.0
+	)
+	var silhouette := DRAGON_LADY_SILHOUETTE.new()
+	silhouette.flip_h = direction < 0.0
+	silhouette.rotation = -0.14 * direction
+	mover.add_child(silhouette)
+	var finish := Vector2(
+		direction * (view.x * 0.5 + 160.0),
+		-view.y * 0.5 + 70.0
+	)
+	var tween := mover.create_tween()
+	tween.tween_property(mover, "position", finish, maxf(duration, 0.1)).set_trans(
+		Tween.TRANS_SINE
+	).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_callback(mover.queue_free)
+
+
+## After the Dark Castle fight she flees the arena as the same silhouette,
+## climbing up and off-screen to return in Daddy's Rescue.
+func _play_dragon_lady_retreat() -> void:
+	if not is_instance_valid(player_camera):
+		return
+	if is_instance_valid(boss_actor):
+		boss_actor.visible = false
+	var view := get_viewport_rect().size / player_camera.zoom.abs()
+	var from_world := Vector2(
+		level_data.boss_x,
+		route_surface_y(level_data.boss_x) - 120.0
+	)
+	var mover := Node2D.new()
+	mover.name = "DragonLadyRetreat"
+	player_camera.add_child(mover)
+	mover.position = player_camera.to_local(from_world)
+	var silhouette := DRAGON_LADY_SILHOUETTE.new()
+	silhouette.flip_h = true
+	mover.add_child(silhouette)
+	var finish := Vector2(
+		mover.position.x + view.x * 0.7,
+		-view.y * 0.5 - 260.0
+	)
+	var tween := mover.create_tween()
+	tween.tween_property(mover, "position", finish, DRAGON_LADY_RETREAT_DURATION).set_trans(
+		Tween.TRANS_QUAD
+	).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(
+		mover, "scale", Vector2(0.6, 0.6), DRAGON_LADY_RETREAT_DURATION
+	)
+	tween.tween_callback(mover.queue_free)
 
 
 func _skip_boss_cutscene() -> void:
@@ -1610,6 +2402,8 @@ func _skip_boss_cutscene() -> void:
 
 
 func _compute_boss_arena_half_width() -> float:
+	if level_data != null and level_data.boss_arena_half_width > 0.0:
+		return level_data.boss_arena_half_width
 	var view_width := get_viewport().get_visible_rect().size.x
 	var view_zoom := maxf(player_camera.zoom.x, 0.01)
 	var half_view := view_width * 0.5 / view_zoom
@@ -1621,7 +2415,7 @@ func _compute_boss_arena_half_width() -> float:
 
 func _update_camera_lookahead(delta: float) -> void:
 	var target_offset := 0.0
-	if boss_arena_state != BOSS_ARENA_FIGHT:
+	if boss_arena_state != BOSS_ARENA_FIGHT and not bridge_encounter_active:
 		target_offset = clampf(
 			player.velocity.x * 0.24,
 			-CAMERA_LOOK_AHEAD_DISTANCE,
@@ -1642,6 +2436,26 @@ func _start_story_npc_escape(character_name: String) -> void:
 	escaping_npc_name = character_name
 	escaping_npc_clock = 0.0
 	escaping_npc_base_y = npc.position.y
+	if character_name == "Kuya Natnat":
+		if natnat_runner_texture == null:
+			natnat_runner_texture = _load_npc_sheet_texture(
+				"res://assets/characters/kuya_natnat_runner_pixelated.png"
+			)
+		var portrait := npc.get_node_or_null("Portrait") as Sprite2D
+		if is_instance_valid(portrait) and natnat_runner_texture != null:
+			portrait.texture = natnat_runner_texture
+			portrait.region_rect = Rect2(Vector2.ZERO, NATNAT_RUN_FRAME_SIZE)
+		natnat_animation_state = "runner"
+		natnat_animation_clock = 0.0
+	elif character_name == "Kuya Dion":
+		if dion_idle_texture == null:
+			dion_idle_texture = _load_npc_sheet_texture(DION_SHEET_PATH)
+		var dion_portrait := npc.get_node_or_null("Portrait") as Sprite2D
+		if is_instance_valid(dion_portrait) and dion_idle_texture != null:
+			dion_portrait.texture = dion_idle_texture
+			dion_portrait.region_rect = Rect2(Vector2(0.0, DION_FRAME_SIZE.y), DION_FRAME_SIZE)
+		dion_animation_state = "escape_run"
+		dion_animation_clock = 0.0
 
 func _update_story_npc_escape(delta: float) -> void:
 	if not is_instance_valid(escaping_npc):
@@ -1653,12 +2467,154 @@ func _update_story_npc_escape(delta: float) -> void:
 	var portrait := escaping_npc.get_node_or_null("Portrait") as Node2D
 	if is_instance_valid(portrait):
 		portrait.rotation = sin(escaping_npc_clock * 18.0) * 0.035
-		portrait.scale = Vector2(1.0 + bounce * 0.025, 1.0 - bounce * 0.025)
+		var portrait_base_scale := float(
+			escaping_npc.get_meta("portrait_base_scale", 1.0)
+		)
+		portrait.scale = Vector2.ONE * portrait_base_scale * Vector2(1.0 + bounce * 0.025, 1.0 - bounce * 0.025)
 	if escaping_npc_clock >= 2.8:
 		story_npc_actors.erase(escaping_npc_name)
 		escaping_npc.queue_free()
 		escaping_npc = null
 		escaping_npc_name = ""
+
+## Places Dion beside Baby Dragon at the start of Level 2 for his cutscene.
+func _place_dion_at_start() -> void:
+	var dion := story_npc_actors.get("Kuya Dion") as Node2D
+	if not is_instance_valid(dion):
+		return
+	var start_x := player.global_position.x + DION_START_OFFSET_X
+	dion.position = Vector2(start_x, _npc_floor_anchor_y("Kuya Dion", route_surface_y(start_x)))
+	dion.visible = true
+	dion.modulate = Color.WHITE
+	dion_start_position = dion.position
+	dion_home_position = Vector2(level_data.npc_x, route_surface_y(level_data.npc_x))
+	dion_animation_state = "intro_talk"
+	dion_animation_clock = 0.0
+	var portrait := dion.get_node_or_null("Portrait") as Sprite2D
+	if is_instance_valid(portrait):
+		portrait.flip_h = false
+		portrait.rotation = 0.0
+		portrait.region_rect = Rect2(Vector2.ZERO, DION_FRAME_SIZE)
+		_align_npc_sprite_to_floor(dion, portrait)
+
+
+## After his start cutscene, Dion runs off ahead and reappears at his post.
+func _start_dion_run_ahead() -> void:
+	var dion := story_npc_actors.get("Kuya Dion") as Node2D
+	if not is_instance_valid(dion):
+		return
+	dion_animation_state = "run_ahead"
+	dion_animation_clock = 0.0
+	dion_start_position = dion.position
+	dion.visible = true
+
+
+func _update_dion_animation(delta: float) -> void:
+	var dion := story_npc_actors.get("Kuya Dion") as Node2D
+	if not is_instance_valid(dion):
+		return
+	var portrait := dion.get_node_or_null("Portrait") as Sprite2D
+	if not is_instance_valid(portrait):
+		return
+	dion_animation_clock += delta
+	if escaping_npc == dion:
+		var escape_frame := int(dion_animation_clock / DION_RUN_FRAME_TIME) % DION_RUN_FRAME_COUNT
+		portrait.region_rect = Rect2(
+			Vector2(escape_frame * DION_FRAME_SIZE.x, DION_FRAME_SIZE.y),
+			DION_FRAME_SIZE
+		)
+		return
+	if dion_animation_state == "run_ahead":
+		dion.position.x = dion_start_position.x + DION_RUN_AHEAD_SPEED * dion_animation_clock
+		var run_frame := int(dion_animation_clock / DION_RUN_FRAME_TIME) % DION_RUN_FRAME_COUNT
+		portrait.region_rect = Rect2(
+			Vector2(run_frame * DION_FRAME_SIZE.x, DION_FRAME_SIZE.y),
+			DION_FRAME_SIZE
+		)
+		if dion_animation_clock >= DION_RUN_AHEAD_DURATION:
+			_finish_dion_run_ahead(dion, portrait)
+		return
+	var idle_frame := int(dion_animation_clock / DION_IDLE_FRAME_TIME) % DION_IDLE_FRAME_COUNT
+	portrait.region_rect = Rect2(Vector2(idle_frame * DION_FRAME_SIZE.x, 0.0), DION_FRAME_SIZE)
+	_align_npc_sprite_to_floor(dion, portrait)
+
+
+func _finish_dion_run_ahead(dion: Node2D, portrait: Sprite2D) -> void:
+	dion_animation_state = "idle"
+	dion_animation_clock = 0.0
+	dion.position = dion_home_position
+	portrait.region_rect = Rect2(Vector2.ZERO, DION_FRAME_SIZE)
+	portrait.flip_h = false
+	_align_npc_sprite_to_floor(dion, portrait)
+
+
+func _update_mj_idle_animation(delta: float) -> void:
+	var mj := story_npc_actors.get("Ate MJ") as Node2D
+	if not is_instance_valid(mj):
+		return
+	var portrait := mj.get_node_or_null("Portrait") as Sprite2D
+	if not is_instance_valid(portrait):
+		return
+	mj_idle_clock = fposmod(mj_idle_clock + delta, MJ_IDLE_CYCLE_DURATION)
+	var frame := 0
+	if mj_idle_clock >= 2.2:
+		frame = 1
+	if mj_idle_clock >= 2.36:
+		frame = 2
+	if mj_idle_clock >= 2.66:
+		frame = 3
+	portrait.region_rect = Rect2(Vector2(frame * MJ_IDLE_FRAME_SIZE.x, 0.0), MJ_IDLE_FRAME_SIZE)
+	_align_npc_sprite_to_floor(mj, portrait)
+
+func _update_natnat_animation(delta: float) -> void:
+	var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
+	if not is_instance_valid(natnat):
+		return
+	var portrait := natnat.get_node_or_null("Portrait") as Sprite2D
+	if not is_instance_valid(portrait):
+		return
+	var frame_size := NATNAT_IDLE_FRAME_SIZE
+	var frame := 0
+	match natnat_animation_state:
+		"intro_talk":
+			natnat_animation_clock += delta
+			frame = int(natnat_animation_clock / NATNAT_INTRO_TALK_FRAME_TIME) % 2
+		"intro_reveal":
+			natnat_animation_clock += delta
+			frame = int(natnat_animation_clock / NATNAT_INTRO_TALK_FRAME_TIME) % 2
+			if natnat_animation_clock >= NATNAT_INTRO_REVEAL_DURATION:
+				natnat_animation_state = "intro_fade"
+				natnat_animation_clock = 0.0
+				frame = 0
+		"intro_fade":
+			natnat_animation_clock += delta
+			frame = int(natnat_animation_clock / NATNAT_INTRO_TALK_FRAME_TIME) % 2
+			natnat.modulate = Color(
+				1.0,
+				1.0,
+				1.0,
+				clampf(1.0 - natnat_animation_clock / NATNAT_INTRO_FADE_DURATION, 0.0, 1.0)
+			)
+			if natnat_animation_clock >= NATNAT_INTRO_FADE_DURATION:
+				natnat.visible = false
+				natnat.modulate = Color.WHITE
+				natnat.position = natnat_home_position
+				natnat_animation_state = "idle"
+				natnat_animation_clock = 0.0
+				GameState.paused = false
+		"idle_once":
+			natnat_animation_clock += delta
+			frame = mini(floori(natnat_animation_clock / NATNAT_IDLE_ONCE_FRAME_TIME), 3)
+			if natnat_animation_clock >= NATNAT_IDLE_ONCE_FRAME_TIME * 4.0:
+				natnat_animation_state = "idle"
+				natnat_animation_clock = 0.0
+				frame = 0
+		"runner":
+			natnat_animation_clock += delta
+			frame_size = NATNAT_RUN_FRAME_SIZE
+			frame = int(natnat_animation_clock / NATNAT_RUN_FRAME_TIME) % 4
+	portrait.region_rect = Rect2(Vector2(frame * frame_size.x, 0.0), frame_size)
+	_align_npc_sprite_to_floor(natnat, portrait)
 
 func _update_optional_objectives(objective_type: String, amount: int) -> void:
 	if level_data == null:
@@ -1691,11 +2647,48 @@ func _update_optional_objectives(objective_type: String, amount: int) -> void:
 				)
 	update_hud()
 
+
+func _physics_process(delta: float) -> void:
+	# The boss-area thwomp plays while the arrival cutscene has the game paused.
+	_update_camera_shake(delta)
+	if GameState.paused:
+		return
+	_update_camera_lookahead(delta)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not OS.is_debug_build() or not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo:
+		return
+	match key_event.keycode:
+		KEY_F6:
+			_debug_camera_zoom_index = (_debug_camera_zoom_index + 1) % 2
+			var zoom_value := 1.0 if _debug_camera_zoom_index == 0 else 1.25
+			player_camera.zoom = Vector2.ONE * zoom_value
+			player_camera.reset_physics_interpolation()
+			get_viewport().set_input_as_handled()
+		KEY_F7:
+			get_tree().physics_interpolation = not get_tree().physics_interpolation
+			get_viewport().set_input_as_handled()
+		KEY_F8:
+			player_camera.position_smoothing_enabled = not player_camera.position_smoothing_enabled
+			get_viewport().set_input_as_handled()
+
 func update_hud() -> void:
 	if is_instance_valid(hud):
-		hud.text = "♥ %d/%d    Lives %d    Milk %d/50    Dragon coins %d    Enemies %d/%d" % [GameState.hearts, GameState.max_hearts, GameState.lives, GameState.milk, GameState.coins, cleared, required]
+		if tutorial_mode:
+			hud.text = "♥ %d/%d    Lives ∞    Milk %d/50    Dragon coins %d" % [GameState.hearts, GameState.max_hearts, GameState.milk, GameState.coins]
+		else:
+			hud.text = "♥ %d/%d    Lives %d    Milk %d/50    Dragon coins %d    Enemies %d/%d" % [GameState.hearts, GameState.max_hearts, GameState.lives, GameState.milk, GameState.coins, cleared, required]
 	if is_instance_valid(objective):
-		if level_data != null and level_data.has_boss:
+		if tutorial_mode:
+			if not is_instance_valid(tutorial_director) or not tutorial_director.has_method("objective_text"):
+				objective.text = level_data.objective
+			else:
+				objective.text = tutorial_director.objective_text()
+		elif level_data != null and level_data.has_boss:
 			objective.text = "%s — %d HP" % [level_data.objective, int(boss_bar.value)]
 		elif level_data != null and level_data.has_daddy:
 			objective.text = level_data.objective
@@ -1718,39 +2711,47 @@ func update_hud() -> void:
 
 
 func combat_feedback(
-	position: Vector2,
+	world_position: Vector2,
 	intensity: float,
 	color: Color,
 	particle_count: int
 ) -> void:
-	_spawn_combat_particles(position, color, particle_count)
+	_spawn_combat_particles(world_position, color, particle_count)
 	_trigger_camera_shake(intensity)
 	_trigger_hit_stop(intensity)
 
 
-func spawn_dust(position: Vector2) -> void:
-	_spawn_combat_particles(position, Color(0.72, 0.62, 0.48, 1.0), 7, 70.0, 0.26)
+func spawn_dust(world_position: Vector2) -> void:
+	_spawn_combat_particles(world_position, Color(0.72, 0.62, 0.48, 1.0), 7, 70.0, 0.26)
 
 
 func spawn_player_effect(
-	position: Vector2,
+	world_position: Vector2,
 	color: Color,
 	particle_count: int,
 	velocity: float,
 	lifetime: float
 ) -> void:
-	_spawn_combat_particles(position, color, particle_count, velocity, lifetime)
+	_spawn_combat_particles(
+		world_position,
+		color,
+		particle_count,
+		velocity,
+		lifetime,
+	PLAYER_ATTACK_EFFECT_Z_INDEX
+	)
 
 
 func _spawn_combat_particles(
-	position: Vector2,
+	world_position: Vector2,
 	color: Color,
 	particle_count: int,
 	velocity: float = 260.0,
-	lifetime: float = 0.42
+	lifetime: float = 0.42,
+	effect_z_index: int = 10
 ) -> void:
 	var particles := CPUParticles2D.new()
-	particles.position = position
+	particles.position = world_position
 	particles.amount = particle_count
 	particles.lifetime = lifetime
 	particles.one_shot = true
@@ -1765,17 +2766,18 @@ func _spawn_combat_particles(
 	particles.scale_amount_min = 2.0
 	particles.scale_amount_max = 5.0
 	particles.color = color
-	particles.z_index = 10
+	particles.z_index = effect_z_index
 	particles.finished.connect(particles.queue_free)
 	actors.add_child(particles)
 	particles.emitting = true
 
 
-func _trigger_camera_shake(intensity: float) -> void:
+func _trigger_camera_shake(intensity: float, duration: float = 0.12) -> void:
 	if GameSettings.reduced_flash or not GameSettings.screen_shake_enabled:
 		return
-	_camera_shake_time = 0.12
-	_camera_shake_strength = clampf(intensity * 18.0, 2.0, 12.0)
+	_camera_shake_duration = maxf(duration, 0.05)
+	_camera_shake_time = _camera_shake_duration
+	_camera_shake_strength = clampf(intensity * 18.0, 2.0, 14.0)
 
 
 func _update_camera_shake(delta: float) -> void:
@@ -1783,7 +2785,7 @@ func _update_camera_shake(delta: float) -> void:
 		player_camera.offset = Vector2.ZERO
 		return
 	_camera_shake_time = maxf(0.0, _camera_shake_time - delta)
-	var shake := _camera_shake_strength * (_camera_shake_time / 0.12)
+	var shake := _camera_shake_strength * (_camera_shake_time / _camera_shake_duration)
 	player_camera.offset = Vector2(
 		randf_range(-shake, shake),
 		randf_range(-shake, shake)
@@ -1843,6 +2845,8 @@ func _on_resume_pressed() -> void:
 	toggle_pause()
 
 func _on_menu_pressed() -> void:
+	if tutorial_mode and is_instance_valid(tutorial_director):
+		tutorial_director.restore_sandbox()
 	GameState.paused = false
 	get_tree().change_scene_to_file("res://menu.tscn")
 
@@ -1850,12 +2854,23 @@ func _on_retry_pressed() -> void:
 	retry()
 
 func _on_finish_pressed() -> void:
+	if level_data != null and int(level_data.next_level) == 0:
+		GameState.save_progress()
+		get_tree().change_scene_to_file("res://results.tscn")
+		return
 	_complete_level()
 
 func game_over() -> void:
+	if tutorial_mode:
+		# Infinite lives: the tutorial simply puts Baby Dragon back at the
+		# current lesson instead of starting the life-loss / game-over flow.
+		if is_instance_valid(tutorial_director):
+			tutorial_director.on_player_defeated()
+		return
 	if _game_over_active:
 		return
 	_game_over_active = true
+	level_builder.cancel_bridge_encounters()
 	GameState.record_death()
 	var can_retry := GameState.consume_life()
 	GameState.paused = false
@@ -1863,24 +2878,37 @@ func game_over() -> void:
 	if is_instance_valid(boss_actor) and boss_actor.has_method("stop_boss_ring"):
 		boss_actor.call("stop_boss_ring")
 	await player.play_life_loss_animation()
+	if not can_retry:
+		player.disable_for_game_over()
+	await death_transition.call("fade_to_black", LIFE_LOSS_FADE_TO_BLACK_DURATION)
 	GameState.save_progress()
 	if can_retry:
-		get_tree().reload_current_scene()
+		await death_transition.call("reload_current_scene_and_fade_in", CHECKPOINT_FADE_IN_DURATION)
 		return
 	_show_game_over()
+	await death_transition.call("fade_from_black", CHECKPOINT_FADE_IN_DURATION)
 
 
 func _show_game_over() -> void:
 	GameState.paused = true
+	player.disable_for_game_over()
 	$HUD/GameOver.visible = true
 
 func retry() -> void:
 	GameState.prepare_checkpoint_retry()
-	GameState.paused = false
+	player.restore_after_game_over()
+	$HUD/GameOver.visible = false
 	GameState.save_progress()
-	get_tree().reload_current_scene()
+	await death_transition.call("fade_to_black", GAME_OVER_RETRY_FADE_DURATION)
+	GameState.paused = false
+	await death_transition.call("reload_current_scene_and_fade_in", CHECKPOINT_FADE_IN_DURATION)
 
 func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("gear"):
+		var key_event := event as InputEventKey
+		if key_event == null or not key_event.echo:
+			_toggle_gear_screen()
+			get_viewport().set_input_as_handled()
 	# Remember which device the player last touched so prompts can name the
 	# right button, including rebound keys.
 	if event is InputEventKey:
@@ -1889,6 +2917,21 @@ func _input(event: InputEvent) -> void:
 		_last_input_device = "gamepad"
 	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
 		_last_input_device = "touch"
+
+
+func _toggle_gear_screen() -> void:
+	if is_instance_valid(gear_screen):
+		gear_screen.call("close")
+		return
+	if (
+		GameState.paused
+		or shop_panel.visible
+		or story_card.visible
+		or pause_settings.visible
+		or $HUD/GameOver.visible
+	):
+		return
+	_open_gear_screen()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1908,4 +2951,3 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		toggle_pause()
-

@@ -5,8 +5,8 @@
 [resource]
 script = ExtResource("1")
 id = &"multi_shot"
-display_name = "Multi-Shot Milk"
-description = "Normal milk shots fire three parallel projectiles."
+display_name = "Split Shot"
+description = "Three wider-spread milk shots share one damage per enemy and fire 10% faster."
 cost = 10
 kind = &"multi_shot"
 value = 3.0

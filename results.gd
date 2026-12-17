@@ -19,6 +19,10 @@ var _reunion_clock := 0.0
 
 
 func _ready() -> void:
+	UiTheme.apply_pixel_ui(self)
+	UiTheme.style_panel($Panel as Control)
+	UiTheme.style_heading(title, 34)
+	UiTheme.style_heading(reunion_caption, 22)
 	AudioManager.play_menu_music()
 	continue_button.pressed.connect(_continue)
 	credits_button.pressed.connect(_show_credits)

@@ -3,7 +3,7 @@ extends Node
 const SETTINGS_PATH := "user://input_settings.cfg"
 const BINDINGS_SECTION := "bindings"
 const LAYOUT_SECTION := "layout"
-const CONTROL_LAYOUT_VERSION := 8
+const CONTROL_LAYOUT_VERSION := 9
 const DEFAULT_BINDINGS := {
 	"move_left": KEY_LEFT,
 	"move_right": KEY_RIGHT,
@@ -12,7 +12,7 @@ const DEFAULT_BINDINGS := {
 	"drop_down": KEY_DOWN,
 	"crouch": KEY_S,
 	"shoot": KEY_X,
-	"dash": KEY_SHIFT,
+	"dash": KEY_ALT,
 	"run": KEY_C,
 	"melee": KEY_Z,
 	"interact": KEY_E,
@@ -50,13 +50,22 @@ func _ready() -> void:
 		_apply_all_bindings()
 		return
 	var saved_version := int(_config.get_value(LAYOUT_SECTION, "version", 0))
-	if saved_version != CONTROL_LAYOUT_VERSION:
+	if saved_version == 8:
+		# Shift is now the always-available sprint modifier, so migrate the
+		# previous default dash binding without discarding the player's other keys.
+		if int(_config.get_value(BINDINGS_SECTION, "dash", KEY_SHIFT)) == KEY_SHIFT:
+			_bindings["dash"] = KEY_ALT
+		elif _config.has_section_key(BINDINGS_SECTION, "dash"):
+			_bindings["dash"] = int(_config.get_value(BINDINGS_SECTION, "dash"))
+	elif saved_version != CONTROL_LAYOUT_VERSION:
 		push_warning("Saved input bindings use an outdated layout; restoring defaults.")
 		reset_bindings()
 		return
 	for action in DEFAULT_BINDINGS:
 		if _config.has_section_key(BINDINGS_SECTION, action):
-			_bindings[action] = int(_config.get_value(BINDINGS_SECTION, action))
+			var saved_keycode := int(_config.get_value(BINDINGS_SECTION, action))
+			if not (saved_version == 8 and action == "dash" and saved_keycode == KEY_SHIFT):
+				_bindings[action] = saved_keycode
 		var gamepad_key := "%s_gamepad" % action
 		if _config.has_section_key(BINDINGS_SECTION, gamepad_key):
 			var saved_gamepad: Variant = _config.get_value(BINDINGS_SECTION, gamepad_key)
@@ -73,13 +82,62 @@ func _ready() -> void:
 
 func binding_label(action: String) -> String:
 	var keycode := int(_bindings.get(action, 0))
-	return OS.get_keycode_string(keycode) if keycode > 0 else "Unassigned"
+	if keycode <= 0:
+		return "Shift" if action == "run" else "Unassigned"
+	var label := OS.get_keycode_string(keycode)
+	return "Shift / %s" % label if action == "run" and keycode != KEY_SHIFT else label
 
 
 func gamepad_binding_label(action: String) -> String:
 	var binding: Dictionary = _gamepad_bindings.get(action, {})
-	var event := _event_from_gamepad_binding(binding)
-	return event.as_text() if event != null else "Unassigned"
+	if binding.is_empty():
+		return "Unassigned"
+	if str(binding.get("kind", "")) == "axis":
+		var direction := float(binding.get("value", 1.0))
+		match int(binding.get("index", -1)):
+			JOY_AXIS_LEFT_X:
+				return "Left Stick ←" if direction < 0.0 else "Left Stick →"
+			JOY_AXIS_LEFT_Y:
+				return "Left Stick ↑" if direction < 0.0 else "Left Stick ↓"
+			JOY_AXIS_RIGHT_X:
+				return "Right Stick ←" if direction < 0.0 else "Right Stick →"
+			JOY_AXIS_RIGHT_Y:
+				return "Right Stick ↑" if direction < 0.0 else "Right Stick ↓"
+			_:
+				return "Axis %d %s" % [int(binding.get("index", -1)), "−" if direction < 0.0 else "+"]
+	if str(binding.get("kind", "")) == "button":
+		match int(binding.get("index", -1)):
+			JOY_BUTTON_A:
+				return "A / Cross"
+			JOY_BUTTON_B:
+				return "B / Circle"
+			JOY_BUTTON_X:
+				return "X / Square"
+			JOY_BUTTON_Y:
+				return "Y / Triangle"
+			JOY_BUTTON_LEFT_SHOULDER:
+				return "L1 / LB"
+			JOY_BUTTON_RIGHT_SHOULDER:
+				return "R1 / RB"
+			JOY_BUTTON_LEFT_STICK:
+				return "L3"
+			JOY_BUTTON_RIGHT_STICK:
+				return "R3"
+			JOY_BUTTON_START:
+				return "Start"
+			JOY_BUTTON_BACK:
+				return "Back / View"
+			JOY_BUTTON_DPAD_UP:
+				return "D-pad ↑"
+			JOY_BUTTON_DPAD_DOWN:
+				return "D-pad ↓"
+			JOY_BUTTON_DPAD_LEFT:
+				return "D-pad ←"
+			JOY_BUTTON_DPAD_RIGHT:
+				return "D-pad →"
+			_:
+				return "Button %d" % int(binding.get("index", -1))
+	return "Unassigned"
 
 
 func is_key_available(keycode: int, except_action: String) -> bool:
@@ -90,7 +148,12 @@ func is_key_available(keycode: int, except_action: String) -> bool:
 
 
 func set_binding(action: String, keycode: int) -> bool:
-	if not DEFAULT_BINDINGS.has(action) or keycode <= 0 or not is_key_available(keycode, action):
+	if (
+		not DEFAULT_BINDINGS.has(action)
+		or keycode <= 0
+		or (keycode == KEY_SHIFT and action != "run")
+		or not is_key_available(keycode, action)
+	):
 		return false
 	var previous_keycode := int(_bindings[action])
 	_bindings[action] = keycode
@@ -202,11 +265,11 @@ func _event_from_gamepad_binding(binding: Dictionary) -> InputEvent:
 	match str(binding.get("kind", "")):
 		"button":
 			var button_event := InputEventJoypadButton.new()
-			button_event.button_index = int(binding.get("index", 0))
+			button_event.button_index = int(binding.get("index", 0)) as JoyButton
 			return button_event
 		"axis":
 			var motion_event := InputEventJoypadMotion.new()
-			motion_event.axis = int(binding.get("index", 0))
+			motion_event.axis = int(binding.get("index", 0)) as JoyAxis
 			motion_event.axis_value = float(binding.get("value", 1.0))
 			return motion_event
 	return null
@@ -224,11 +287,11 @@ func _apply_binding(action: String) -> void:
 	var preserved_events: Array[InputEvent] = []
 	for event in InputMap.action_get_events(action):
 		if event is InputEventKey:
-			var key_event := event as InputEventKey
+			var preserved_key_event := event as InputEventKey
 			if (
 				action == "jump"
 				and int(_bindings[action]) != KEY_SPACE
-				and key_event.physical_keycode == KEY_SPACE
+				and preserved_key_event.physical_keycode == KEY_SPACE
 			):
 				preserved_events.append(event)
 		elif not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
@@ -236,9 +299,13 @@ func _apply_binding(action: String) -> void:
 	InputMap.action_erase_events(action)
 	for event in preserved_events:
 		InputMap.action_add_event(action, event)
-	var key_event := InputEventKey.new()
-	key_event.physical_keycode = int(_bindings[action])
-	InputMap.action_add_event(action, key_event)
+	var new_key_event := InputEventKey.new()
+	new_key_event.physical_keycode = int(_bindings[action]) as Key
+	InputMap.action_add_event(action, new_key_event)
+	if action == "run" and int(_bindings[action]) != KEY_SHIFT:
+		var sprint_event := InputEventKey.new()
+		sprint_event.physical_keycode = KEY_SHIFT
+		InputMap.action_add_event(action, sprint_event)
 	var gamepad_event := _event_from_gamepad_binding(_gamepad_bindings[action])
 	if gamepad_event != null:
 		InputMap.action_add_event(action, gamepad_event)

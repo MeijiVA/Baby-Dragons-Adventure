@@ -88,8 +88,10 @@ func _create_action_button(action: String, label: String, position: Vector2) -> 
 		BASE_BUTTON_SIZE * GameSettings.touch_sensitivity,
 		BASE_BUTTON_SIZE * GameSettings.touch_sensitivity
 	)
-	button.modulate.a = 0.72
+	button.modulate.a = 0.78
 	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 14)
+	UiTheme.apply_pixel_ui(button)
 	button.set_meta("touch_action", action)
 	button.button_down.connect(_on_action_pressed.bind(action))
 	button.button_up.connect(_on_action_released.bind(action))
@@ -102,8 +104,10 @@ func _create_pause_button(position: Vector2) -> void:
 	button.text = "Pause"
 	button.position = position
 	button.size = Vector2(BASE_BUTTON_SIZE * GameSettings.touch_sensitivity, 64.0)
-	button.modulate.a = 0.72
+	button.modulate.a = 0.78
 	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 16)
+	UiTheme.apply_pixel_ui(button)
 	button.set_meta("touch_pause", true)
 	button.pressed.connect(_on_pause_pressed)
 	add_child(button)

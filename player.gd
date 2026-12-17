@@ -13,7 +13,6 @@ const GLIDE_GRAVITY_SCALE := 0.24
 const GLIDE_FALL_SPEED := 145.0
 const GLIDE_HORIZONTAL_SPEED := 210.0
 const GLIDE_HORIZONTAL_ACCELERATION := 720.0
-const GLIDE_SPRITE_SCALE := Vector2(1.14, 0.94)
 const WALL_SLIDE_SPEED := 112.0
 const WALL_GRAB_SLIDE_SPEED := 52.0
 const WALL_JUMP_HORIZONTAL_SPEED := 380.0
@@ -27,31 +26,39 @@ const CROUCHING_COLLISION_POSITION := Vector2(0.0, -44.0)
 const SHOT := preload("res://milk_shot.tscn")
 const FLAT := preload("res://flat_visuals.gd")
 const HURT_TINT := Color(1.0, 0.35, 0.25, 1.0)
-const ANIMATION_TEXTURE: Texture2D = preload("res://assets/characters/baby_dragon_all_animations.png")
-const ANIMATION_FRAME_WIDTH := 256
-const ANIMATION_FRAME_HEIGHT := 224
+const BABY_DRAGON_ATLAS_PATH := "res://assets/sprites/baby_dragon/baby_dragon_atlas.png"
+const ATLAS_CELL_SIZE := Vector2(552.0, 472.0)
+const ATLAS_FEET_OFFSET := Vector2(0.0, -184.0)
+const ATLAS_CHARACTER_HEIGHT := 400.0
+const CHARACTER_RENDER_HEIGHT := 143.0
+const SPRITE_GROUND_NUDGE := 3.0
 const SHOOT_ANIMATION_DURATION := 0.36
 const SHOOT_FRAME_DURATION := 0.06
+const MELEE_ANIMATION_DURATION := 0.42
 const WALK_FRAME_COUNT := 8
-const RUN_FRAME_COUNT := 8
+const MELEE_FRAME_COUNT := 4
 const WALK_STRIDE_LENGTH := 128.0
+const WALK_FRAME_STEP_DISTANCE := WALK_STRIDE_LENGTH / WALK_FRAME_COUNT * 0.8
 const DASH_DURATION := 0.42
 const DASH_FRAME_DURATION := 0.05
-const DASH_SPRITE_SCALE := 0.92
 const DASH_COOLDOWN := 0.85
 const DASH_ACCELERATION_DURATION := 0.08
 const DASH_RECOVERY_DURATION := 0.10
 const DASH_SPEED := 460.0
 const DASH_BOOST_UPGRADE: CombatUpgrade = preload("res://combat_upgrades/dash_boost.tres") as CombatUpgrade
-const BOOT_SPEED := 220.0
-const BOOT_JUMP_VELOCITY := -715.0
 const NORMAL_COLLISION_MASK := 13
+const DAMAGEABLE_TARGET_COLLISION_LAYER := 1
 ## Down ignores only the PLATFORM body under Baby Dragon, and only until he is
 ## fully below it. The timeout is a safety net so a body can never stay ignored.
 const DROP_THROUGH_TIMEOUT := 1.0
 const MILK_BURST_CHARGE_TIME := 0.65
+## Half-angle in degrees of each side shot of a Split Shot volley.
+const MILK_VOLLEY_SPREAD_DEGREES := 18.0
 const ATTACK_COOLDOWN := 0.55
+const MULTI_SHOT_SPEED_MULTIPLIER := 1.1
+const MULTI_SHOT_COOLDOWN_MULTIPLIER := 0.9
 const MELEE_ACTIVE_DURATION := 0.24
+const SPIKE_MELEE_BOUNCE_VELOCITY := -420.0
 const CHARGE_PARTICLE_COUNT := 4
 const FOOT_ORIGIN_OFFSET := Vector2(0.0, 46.0)
 const MUZZLE_HORIZONTAL_OFFSET := Vector2(48.0, -54.0)
@@ -66,15 +73,9 @@ const CHARGE_DOWN_OFFSET := Vector2(0.0, -8.0)
 const DASH_TRAIL_OFFSET := Vector2(58.0, -32.0)
 const HURT_EFFECT_OFFSET := Vector2(0.0, -54.0)
 const LIFE_LOSS_FALL_DURATION := 0.72
-const LIFE_LOSS_SETTLE_DURATION := 0.28
+const LIFE_LOSS_ANIMATION_DURATION := 2.0
+const LIFE_LOSS_DAMAGE_ROW_DURATION := 0.64
 const LIFE_LOSS_KNOCKBACK := Vector2(210.0, -340.0)
-const IDLE_SPRITE_SCALE := 1.026
-const IDLE_FRAME_OFFSETS := [Vector2(-5.5, -95.0), Vector2(1.0, -95.0), Vector2(-1.0, -95.0), Vector2(0.0, -95.0)]
-const WALK_FRAME_OFFSETS := [Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(0, -94.5), Vector2(2, -94.5)]
-const JUMP_FRAME_OFFSETS := [Vector2(-10.5, -86), Vector2(-0.5, -86), Vector2(-2.5, -86), Vector2(5.5, -89)]
-const HURT_FRAME_OFFSETS := [Vector2(-2, -76.5), Vector2(0, -75.5), Vector2(-1.5, -75.5), Vector2(0, -75.5)]
-const SHOOT_FRAME_OFFSETS := [Vector2(0, -84), Vector2(0, -83), Vector2(0, -80), Vector2(0, -80), Vector2(0, -82), Vector2(0, -83)]
-const DASH_FRAME_OFFSETS := [Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100), Vector2(0, -100)]
 var facing := 1
 var invulnerable := 0.0
 var attack_cooldown := 0.0
@@ -85,8 +86,11 @@ var last_attack_direction := Vector2.RIGHT
 var animation_state := ""
 var animation_clock := 0.0
 var idle_clock := 0.0
+var hurt_animation_active := false
 var shoot_animation_active := false
 var shoot_animation_clock := 0.0
+var melee_animation_active := false
+var melee_animation_clock := 0.0
 var hurt_flash := 0.0
 var walk_distance := 0.0
 var dash_active := false
@@ -97,6 +101,9 @@ var dash_start_velocity := 0.0
 var dash_duration := DASH_DURATION
 var _base_sprite_scale := Vector2.ONE
 var _animation_frames: Dictionary = {}
+var _player_sprite_frames := SpriteFrames.new()
+var _atlas_texture: Texture2D
+var _normalized_sprite_scale := Vector2.ONE
 var double_jump_available := false
 var is_gliding := false
 var is_wall_grabbing := false
@@ -123,35 +130,56 @@ var coyote_time := 0.0
 var knockback_time := 0.0
 var melee_charge := 0.0
 var melee_area: Area2D
-var melee_indicator: Line2D
 var charge_particles: Node2D
 var effect_markers: Dictionary = {}
 var charge_particle_orbs: Array[Polygon2D] = []
 var charge_particle_clock := 0.0
 var life_loss_animation_active := false
 var life_loss_animation_time := 0.0
-var life_loss_settle_time := 0.0
-var life_loss_landed := false
+var _normal_collision_layer := 1
+var _invulnerability_collision_suppressed := false
+var _life_loss_collision_layer := 0
+var _life_loss_collision_mask := 0
+var _life_loss_collision_disabled := false
 var blockout_body_visual: Polygon2D
 var blockout_test_mode := false
 var _melee_hit_targets: Dictionary = {}
 var _melee_swing_damage := 1
 var debug_flight := false
 var debug_invulnerable := false
+var ground_alignment_debug := false
+var _opaque_bottom_row_cache: Dictionary = {}
 @onready var sprite: Sprite2D = $Sprite2D
 
 func _ready() -> void:
 	sprite.position = Vector2.ZERO
-	_base_sprite_scale = sprite.scale
-	_animation_frames["idle"] = _build_atlas_row(0, 4)
-	_animation_frames["walk"] = _build_atlas_row(1, WALK_FRAME_COUNT)
-	_animation_frames["run"] = _build_atlas_row(2, 8)
-	_animation_frames["jump"] = _build_atlas_row(3, 4)
-	_animation_frames["hurt"] = _build_atlas_row(4, 4)
-	_animation_frames["shoot"] = _build_atlas_row(5, 6)
-	_animation_frames["dash"] = _build_atlas_row(6, 6)
+	# The atlas is pixel art; nearest keeps the pixels crisp when scaled.
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_base_sprite_scale = Vector2.ONE
+	_player_sprite_frames.remove_animation("default")
+	_animation_frames["walk"] = _build_atlas_frames("walk", 0, 8, true, 12.0)
+	_animation_frames["idle"] = _build_atlas_frames("idle", 1, 4, true, 4.0)
+	_animation_frames["glide"] = _build_atlas_frames("glide", 2, 4, true, 8.0)
+	_animation_frames["dash"] = _build_atlas_frames("dash", 3, 6, false, 14.0)
+	_animation_frames["hurt_damage"] = _build_atlas_frames("hurt_damage", 4, 4, false, 10.0)
+	_animation_frames["hurt_knockdown"] = _build_atlas_frames("hurt_knockdown", 5, 5, false, 10.0)
+	_animation_frames["hurt"] = _animation_frames["hurt_damage"] + _animation_frames["hurt_knockdown"]
+	var life_loss_frames: Array = _animation_frames["hurt_damage"].duplicate()
+	life_loss_frames.append(_animation_frames["hurt_knockdown"][4])
+	_animation_frames["life_loss"] = life_loss_frames
+	_animation_frames["melee"] = _build_atlas_frames("melee", 6, 4, false, 14.0)
+	_animation_frames["melee_charged"] = _build_atlas_frames("melee_charged", 7, 3, true, 8.0)
+	_animation_frames["shoot"] = _build_atlas_frames("shoot", 8, 4, false, 12.0)
+	_animation_frames["shoot_charged"] = _build_atlas_frames("shoot_charged", 9, 4, false, 10.0)
+	_animation_frames["melee_charge"] = _animation_frames["melee_charged"]
+	_animation_frames["shoot_charge"] = _animation_frames["shoot_charged"]
+	_animation_frames["run"] = _animation_frames["walk"]
+	_animation_frames["jump"] = _animation_frames["glide"]
 	sprite.region_enabled = false
 	_collision_shape = $CollisionShape2D
+	_normal_collision_layer = collision_layer
+	_life_loss_collision_layer = collision_layer
+	_life_loss_collision_mask = collision_mask
 	_standing_capsule = (_collision_shape.shape as CapsuleShape2D).duplicate() as CapsuleShape2D
 	_standing_capsule.height = STANDING_CAPSULE_HEIGHT
 	_crouching_capsule = _standing_capsule.duplicate() as CapsuleShape2D
@@ -162,23 +190,145 @@ func _ready() -> void:
 	_create_melee_area()
 	_create_effect_markers()
 	_create_charge_particle_effect()
-	if GameState.has_combat_upgrade(&"dash_boost"):
+	if GameState.dash_active():
 		dash_duration = DASH_BOOST_UPGRADE.value
 	update_animation(0.0)
+	reset_physics_interpolation()
 
-func _build_atlas_row(row: int, frame_count: int) -> Array[Texture2D]:
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not OS.is_debug_build() or not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo:
+		return
+	if key_event.keycode == KEY_F10:
+		ground_alignment_debug = not ground_alignment_debug
+		queue_redraw()
+		get_viewport().set_input_as_handled()
+	elif key_event.keycode == KEY_F9:
+		sprite.texture_filter = (
+			CanvasItem.TEXTURE_FILTER_LINEAR
+			if sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+			else CanvasItem.TEXTURE_FILTER_NEAREST
+		)
+		get_viewport().set_input_as_handled()
+
+
+func _draw() -> void:
+	if not ground_alignment_debug or not is_instance_valid(sprite):
+		return
+	var collision_bottom := _collision_bottom_local_y()
+	var sprite_bottom := _sprite_bottom_local_y()
+	draw_line(
+		Vector2(-52.0, collision_bottom),
+		Vector2(52.0, collision_bottom),
+		Color(0.22, 1.0, 0.40, 0.95),
+		2.0
+	)
+	draw_line(
+		Vector2(-52.0, sprite_bottom),
+		Vector2(52.0, sprite_bottom),
+		Color(1.0, 0.28, 0.22, 0.95),
+		2.0
+	)
+	draw_string(
+		ThemeDB.fallback_font,
+		Vector2(-124.0, minf(collision_bottom, sprite_bottom) - 10.0),
+		"Sprite/shape gap: %.1f px" % (collision_bottom - sprite_bottom),
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1.0,
+		14,
+		Color.WHITE
+	)
+
+
+func _collision_bottom_local_y() -> float:
+	if not is_instance_valid(_collision_shape) or _collision_shape.shape == null:
+		return 0.0
+	return (
+		_collision_shape.position.y
+		+ _collision_shape.shape.get_rect().end.y * absf(_collision_shape.scale.y)
+	)
+
+
+func _sprite_bottom_local_y() -> float:
+	if sprite.texture == null:
+		return sprite.position.y
+	var frame_size := sprite.texture.get_size()
+	var pixel_row := _lowest_opaque_row(sprite.texture)
+	var pixel_offset := float(pixel_row) + 0.5 - frame_size.y * 0.5
+	return sprite.position.y + sprite.offset.y * sprite.scale.y + pixel_offset * sprite.scale.y
+
+
+func _lowest_opaque_row(texture: Texture2D) -> int:
+	var texture_id := texture.get_instance_id()
+	if _opaque_bottom_row_cache.has(texture_id):
+		return int(_opaque_bottom_row_cache[texture_id])
+	var image := texture.get_image()
+	if image == null or image.is_empty():
+		return maxi(roundi(texture.get_size().y) - 1, 0)
+	var size := texture.get_size()
+	var region_origin := Vector2i.ZERO
+	if texture is AtlasTexture:
+		var atlas_texture := texture as AtlasTexture
+		if image.get_width() > size.x or image.get_height() > size.y:
+			region_origin = Vector2i(atlas_texture.region.position)
+	for y in range(roundi(size.y) - 1, -1, -1):
+		for x in range(roundi(size.x)):
+			var pixel_x := region_origin.x + x
+			var pixel_y := region_origin.y + y
+			if pixel_x < image.get_width() and pixel_y < image.get_height():
+				if image.get_pixel(pixel_x, pixel_y).a > 0.05:
+					_opaque_bottom_row_cache[texture_id] = y
+					return y
+	var fallback_row := maxi(roundi(size.y) - 1, 0)
+	_opaque_bottom_row_cache[texture_id] = fallback_row
+	return fallback_row
+
+
+func _align_sprite_to_collision_bottom() -> void:
+	if not is_instance_valid(sprite) or sprite.texture == null:
+		return
+	sprite.position.y += _collision_bottom_local_y() - _sprite_bottom_local_y() + SPRITE_GROUND_NUDGE
+
+func _build_atlas_frames(
+	animation_name: String,
+	row: int,
+	frame_count: int,
+	loop: bool,
+	fps: float
+) -> Array[Texture2D]:
 	var frames: Array[Texture2D] = []
+	if frame_count <= 0:
+		return []
+	if _atlas_texture == null:
+		var atlas_file := FileAccess.open(BABY_DRAGON_ATLAS_PATH, FileAccess.READ)
+		if atlas_file == null:
+			push_warning("Could not open player animation atlas: %s" % BABY_DRAGON_ATLAS_PATH)
+			return []
+		var atlas_image := Image.new()
+		var image_error := atlas_image.load_png_from_buffer(
+			atlas_file.get_buffer(atlas_file.get_length())
+		)
+		if image_error != OK:
+			push_warning("Could not decode player animation atlas PNG (error %d)" % image_error)
+			return []
+		_atlas_texture = ImageTexture.create_from_image(atlas_image)
+	var atlas := _atlas_texture
+	_player_sprite_frames.add_animation(animation_name)
+	_player_sprite_frames.set_animation_loop(animation_name, loop)
+	_player_sprite_frames.set_animation_speed(animation_name, fps)
 	for index in range(frame_count):
 		var frame := AtlasTexture.new()
-		frame.atlas = ANIMATION_TEXTURE
+		frame.atlas = atlas
 		frame.region = Rect2(
-			float(index * ANIMATION_FRAME_WIDTH),
-			float(row * ANIMATION_FRAME_HEIGHT),
-			ANIMATION_FRAME_WIDTH,
-			ANIMATION_FRAME_HEIGHT
+			Vector2(float(index) * ATLAS_CELL_SIZE.x, float(row) * ATLAS_CELL_SIZE.y),
+			ATLAS_CELL_SIZE
 		)
 		frame.filter_clip = true
 		frames.append(frame)
+		_player_sprite_frames.add_frame(animation_name, frame)
 	return frames
 
 func _create_melee_area() -> void:
@@ -193,20 +343,6 @@ func _create_melee_area() -> void:
 	collision.shape = _melee_shape
 	collision.name = "CollisionShape2D"
 	melee_area.add_child(collision)
-	melee_indicator = Line2D.new()
-	melee_indicator.name = "MeleeIndicator"
-	melee_indicator.points = PackedVector2Array([
-		Vector2(-82.0, -59.0),
-		Vector2(82.0, -59.0),
-		Vector2(82.0, 59.0),
-		Vector2(-82.0, 59.0),
-		Vector2(-82.0, -59.0)
-	])
-	melee_indicator.width = 3.0
-	melee_indicator.default_color = Color(1.0, 0.18, 0.08, 0.88)
-	melee_indicator.visible = false
-	melee_indicator.z_index = 4
-	melee_area.add_child(melee_indicator)
 	melee_area.area_entered.connect(_on_melee_area_entered)
 	add_child(melee_area)
 
@@ -432,7 +568,7 @@ func _perform_wall_jump(wall_normal: Vector2) -> void:
 	_ledge_wall_normal = Vector2.ZERO
 	_wall_grab_normal = Vector2.ZERO
 	wall_grab_lockout = WALL_GRAB_LOCKOUT
-	double_jump_available = GameState.boots_purchased
+	double_jump_available = GameState.double_jump_active()
 	coyote_time = 0.0
 	dash_active = false
 	AudioManager.play_sfx("jump")
@@ -455,7 +591,7 @@ func _get_grabbable_wall_normal() -> Vector2:
 
 func _can_enter_wall_grab(wall_normal: Vector2, axis: float) -> bool:
 	return (
-		GameState.wall_grips_purchased
+		GameState.wall_grips_active()
 		and wall_grab_lockout <= 0.0
 		and absf(wall_normal.x) >= 0.5
 		and axis * wall_normal.x < -0.05
@@ -465,7 +601,7 @@ func _can_enter_wall_grab(wall_normal: Vector2, axis: float) -> bool:
 func _begin_wall_grab(wall_normal: Vector2) -> void:
 	is_wall_grabbing = true
 	_wall_grab_normal = wall_normal
-	double_jump_available = GameState.boots_purchased
+	double_jump_available = GameState.double_jump_active()
 	facing = 1 if wall_normal.x < 0.0 else -1
 	sprite.flip_h = facing < 0
 	velocity.x = 0.0
@@ -473,12 +609,12 @@ func _begin_wall_grab(wall_normal: Vector2) -> void:
 
 
 func _can_double_jump() -> bool:
-	return GameState.boots_purchased and double_jump_available and not is_on_floor()
+	return GameState.double_jump_active() and double_jump_available and not is_on_floor()
 
 
 func _can_glide(jump_held: bool) -> bool:
 	return (
-		GameState.wing_boost_purchased
+		GameState.wings_active()
 		and jump_held
 		and not is_on_floor()
 		and not is_ledge_grabbing
@@ -565,7 +701,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if GameState.paused:
 		return
+	dash_duration = DASH_BOOST_UPGRADE.value if GameState.dash_active() else DASH_DURATION
 	invulnerable = maxf(0.0, invulnerable - delta)
+	if invulnerable <= 0.0:
+		_set_invulnerability_collision_suppressed(false)
 	hurt_flash = maxf(0.0, hurt_flash - delta)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	wall_grab_lockout = maxf(0.0, wall_grab_lockout - delta)
@@ -578,6 +717,10 @@ func _physics_process(delta: float) -> void:
 		shoot_animation_clock += delta
 		if shoot_animation_clock >= SHOOT_ANIMATION_DURATION:
 			shoot_animation_active = false
+	if melee_animation_active:
+		melee_animation_clock += delta
+		if melee_animation_clock >= MELEE_ANIMATION_DURATION:
+			melee_animation_active = false
 	var shoot_down := Input.is_action_pressed("shoot")
 	var shoot_pressed := shoot_down and not shoot_was_down
 	var shoot_released := not shoot_down and shoot_was_down
@@ -626,7 +769,7 @@ func _physics_process(delta: float) -> void:
 	_update_crouching(crouch_requested)
 	if is_on_floor():
 		coyote_time = 0.12
-		double_jump_available = GameState.boots_purchased
+		double_jump_available = GameState.double_jump_active()
 	else:
 		coyote_time = maxf(0.0, coyote_time - delta)
 
@@ -657,7 +800,7 @@ func _physics_process(delta: float) -> void:
 		var wall_normal := get_wall_normal()
 		var grabbable_wall_normal := _get_grabbable_wall_normal()
 		if (
-			GameState.wall_grips_purchased
+			GameState.wall_grips_active()
 			and grabbable_wall_normal != Vector2.ZERO
 			and _can_enter_wall_grab(grabbable_wall_normal, axis)
 		):
@@ -674,11 +817,7 @@ func _physics_process(delta: float) -> void:
 				else:
 					wall_slide_active = true
 
-	var current_speed := (
-		BOOT_SPEED
-		if GameState.boots_purchased and Input.is_action_pressed("run")
-		else SPEED
-	)
+	var current_speed := SPEED * (1.22 if Input.is_action_pressed("run") else 1.0)
 	if is_crouching:
 		current_speed *= 0.42
 	if absf(axis) > 0.05 and not dash_active and not is_ledge_grabbing:
@@ -767,10 +906,10 @@ func _physics_process(delta: float) -> void:
 		is_gliding = false
 	elif jump_buffer_time > 0.0 and not is_crouching:
 		if coyote_time > 0.0:
-			velocity.y = BOOT_JUMP_VELOCITY if GameState.boots_purchased else JUMP_VELOCITY
+			velocity.y = JUMP_VELOCITY
 			jump_buffer_time = 0.0
 			coyote_time = 0.0
-			double_jump_available = GameState.boots_purchased
+			double_jump_available = GameState.double_jump_active()
 			is_ledge_grabbing = false
 			is_gliding = false
 			AudioManager.play_sfx("jump")
@@ -793,7 +932,7 @@ func _physics_process(delta: float) -> void:
 	if melee_pressed:
 		melee_charge = 0.0
 		if (
-			GameState.has_combat_upgrade(&"charged_melee")
+			GameState.claw_charge_active()
 			and attack_cooldown <= 0.0
 			and not charging_shot
 		):
@@ -803,7 +942,7 @@ func _physics_process(delta: float) -> void:
 	melee_was_down = melee_down
 	if (
 		melee_pressed
-		and not GameState.has_combat_upgrade(&"charged_melee")
+		and not GameState.claw_charge_active()
 		and attack_cooldown <= 0.0
 		and not charging_shot
 	):
@@ -843,15 +982,23 @@ func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 		MUZZLE_DOWN_OFFSET
 	)
 	GameState.milk -= milk_cost
-	attack_cooldown = ATTACK_COOLDOWN
+	attack_cooldown = ATTACK_COOLDOWN * (
+		MULTI_SHOT_COOLDOWN_MULTIPLIER
+		if GameState.multi_shot_active() and not burst
+		else 1.0
+	)
 	shoot_animation_active = true
 	shoot_animation_clock = 0.0
-	if burst or not GameState.has_combat_upgrade(&"multi_shot"):
+	melee_animation_active = false
+	if burst or not GameState.multi_shot_active():
 		_spawn_milk_projectile(burst, aim_direction)
 	else:
-		_spawn_milk_projectile(false, aim_direction, -6.0)
-		_spawn_milk_projectile(false, aim_direction)
-		_spawn_milk_projectile(false, aim_direction, 6.0)
+		# Split Shot: three wider-angle projectiles share one hit record, so an
+		# enemy takes only one damage from the complete volley.
+		var volley_hits: Dictionary = {}
+		_spawn_milk_projectile(false, aim_direction, -MILK_VOLLEY_SPREAD_DEGREES, volley_hits)
+		_spawn_milk_projectile(false, aim_direction, 0.0, volley_hits)
+		_spawn_milk_projectile(false, aim_direction, MILK_VOLLEY_SPREAD_DEGREES, volley_hits)
 	shot_charge = 0.0
 	charging_shot = false
 	AudioManager.play_sfx("shoot")
@@ -868,10 +1015,13 @@ func fire(burst: bool = false, aim_direction: Vector2 = Vector2.ZERO) -> void:
 func _spawn_milk_projectile(
 	burst: bool,
 	aim_direction: Vector2,
-	spread_degrees: float = 0.0
+	spread_degrees: float = 0.0,
+	volley_hits = null
 ) -> void:
 	var projectile_direction := aim_direction.rotated(deg_to_rad(spread_degrees)).normalized()
 	var projectile = SHOT.instantiate()
+	# Render milk shots and their glow above the player and world terrain.
+	projectile.z_index = 20
 	get_tree().current_scene.add_child(projectile)
 	_position_directional_marker(
 		"MuzzleOrigin",
@@ -884,13 +1034,21 @@ func _spawn_milk_projectile(
 	projectile.direction = projectile_direction
 	projectile.rotation = projectile_direction.angle()
 	projectile.burst = burst
-	projectile.damage = 2 if burst else 1
-	projectile.speed = 1200.0 if burst else 640.0
+	# Milk Laser (charged burst) deals 3 to normal enemies; bosses still take
+	# one point per hit through the ten-hit rule in enemy.gd.
+	projectile.damage = 3 if burst else 1
+	projectile.speed = (
+		1200.0
+		if burst
+		else 640.0 * (MULTI_SHOT_SPEED_MULTIPLIER if volley_hits != null else 1.0)
+	)
+	if volley_hits != null:
+		projectile.volley_hit_targets = volley_hits
 
 
 func apply_combat_upgrade(upgrade: CombatUpgrade) -> void:
 	if upgrade.kind == &"dash_boost":
-		dash_duration = upgrade.value
+		dash_duration = upgrade.value if GameState.dash_active() else DASH_DURATION
 
 
 func perform_melee(
@@ -905,25 +1063,62 @@ func perform_melee(
 	_set_melee_hitbox(attack_direction)
 	attack_cooldown = ATTACK_COOLDOWN
 	charging_melee = false
-	shoot_animation_active = true
-	shoot_animation_clock = 0.0
+	melee_animation_active = true
+	melee_animation_clock = 0.0
+	shoot_animation_active = false
 	_melee_hit_targets.clear()
 	_melee_swing_damage = 2 if charged else 1
 	melee_area.monitoring = true
-	melee_indicator.visible = true
+	_spawn_melee_swoosh(last_attack_direction)
 	_spawn_player_effect(
 		"MeleeOrigin",
-		Color(1.0, 0.48, 0.18, 1.0),
-		8,
-		210.0,
-		0.16
+		Color(0.28, 0.78, 1.0, 1.0),
+		12,
+		230.0,
+		0.2
 	)
 	await get_tree().physics_frame
 	for area in melee_area.get_overlapping_areas():
 		_hit_melee_target(area)
 	await get_tree().create_timer(MELEE_ACTIVE_DURATION).timeout
 	melee_area.monitoring = false
-	melee_indicator.visible = false
+
+
+func _spawn_melee_swoosh(attack_direction: Vector2) -> void:
+	var current_scene := get_tree().current_scene
+	if not is_instance_valid(current_scene):
+		return
+	var swoosh := Node2D.new()
+	swoosh.name = "MeleeSwoosh"
+	swoosh.global_position = melee_area.global_position
+	swoosh.global_rotation = attack_direction.angle() - 0.28
+	swoosh.z_index = 21
+	var arc_points := PackedVector2Array()
+	for index in range(9):
+		var angle := lerpf(-0.82, 0.82, float(index) / 8.0)
+		arc_points.append(Vector2(cos(angle), sin(angle)) * 86.0)
+	var glow := Line2D.new()
+	glow.name = "BlueBladeGlow"
+	glow.points = arc_points
+	glow.width = 18.0
+	glow.default_color = Color(0.12, 0.55, 1.0, 0.38)
+	glow.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	glow.end_cap_mode = Line2D.LINE_CAP_ROUND
+	swoosh.add_child(glow)
+	var blade := Line2D.new()
+	blade.name = "BlueBladeSwoosh"
+	blade.points = arc_points
+	blade.width = 8.0
+	blade.default_color = Color(0.65, 0.94, 1.0, 0.95)
+	blade.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	blade.end_cap_mode = Line2D.LINE_CAP_ROUND
+	swoosh.add_child(blade)
+	current_scene.add_child(swoosh)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(swoosh, "global_rotation", attack_direction.angle() + 0.3, 0.18)
+	tween.tween_property(swoosh, "modulate:a", 0.0, 0.2)
+	tween.tween_callback(swoosh.queue_free).set_delay(0.21)
 
 
 func _on_melee_area_entered(area: Area2D) -> void:
@@ -931,7 +1126,15 @@ func _on_melee_area_entered(area: Area2D) -> void:
 
 
 func _hit_melee_target(area: Area2D) -> void:
-	if not is_instance_valid(area) or not area.has_method("take_hit"):
+	if not is_instance_valid(area):
+		return
+	if area.is_in_group("web_projectiles"):
+		area.queue_free()
+		return
+	if area.is_in_group("spike_hazards"):
+		try_bounce_from_spike_melee(area)
+		return
+	if not area.has_method("take_hit"):
 		return
 	var target_id := area.get_instance_id()
 	if _melee_hit_targets.has(target_id):
@@ -940,7 +1143,34 @@ func _hit_melee_target(area: Area2D) -> void:
 	var enemy := area.get_parent()
 	var is_boss: bool = enemy.get("boss") == true
 	var boss_tired: bool = enemy.get("boss_tired") == true if is_boss else false
-	area.take_hit(2 if boss_tired else _melee_swing_damage)
+	area.take_hit(2 if boss_tired else _melee_swing_damage, true)
+
+
+func try_bounce_from_spike_melee(spike: Area2D) -> bool:
+	if (
+		not is_instance_valid(spike)
+		or not spike.is_in_group("spike_hazards")
+		or not is_instance_valid(melee_area)
+		or not melee_area.monitoring
+		or last_attack_direction.y > -0.5
+		or global_position.y < spike.global_position.y - 8.0
+		or not melee_area.overlaps_area(spike)
+	):
+		return false
+	var spike_id := spike.get_instance_id()
+	if _melee_hit_targets.has(spike_id):
+		return true
+	_melee_hit_targets[spike_id] = true
+	velocity.y = SPIKE_MELEE_BOUNCE_VELOCITY
+	jump_buffer_time = 0.0
+	coyote_time = 0.0
+	is_ledge_grabbing = false
+	is_wall_grabbing = false
+	_wall_grab_normal = Vector2.ZERO
+	is_gliding = false
+	AudioManager.play_sfx("jump")
+	_spawn_dust(_marker_global_position("FootOrigin"))
+	return true
 
 
 func _set_melee_hitbox(attack_direction: Vector2) -> void:
@@ -953,17 +1183,12 @@ func _set_melee_hitbox(attack_direction: Vector2) -> void:
 		MELEE_DOWN_OFFSET
 	)
 	if absf(attack_direction.y) > 0.5:
-		hitbox_size = Vector2(118.0, 164.0)
+		hitbox_size = Vector2(
+			118.0,
+			196.0 if attack_direction.y < -0.5 else 164.0
+		)
 	melee_area.position = (effect_markers["MeleeOrigin"] as Marker2D).position
 	_melee_shape.size = hitbox_size
-	var half_size := hitbox_size * 0.5
-	melee_indicator.points = PackedVector2Array([
-		Vector2(-half_size.x, -half_size.y),
-		Vector2(half_size.x, -half_size.y),
-		Vector2(half_size.x, half_size.y),
-		Vector2(-half_size.x, half_size.y),
-		Vector2(-half_size.x, -half_size.y)
-	])
 
 
 ## Called when the boss arena teleports Baby Dragon; drops traversal state so
@@ -997,9 +1222,30 @@ func set_debug_flight(enabled: bool) -> void:
 	is_wall_grabbing = false
 	_wall_grab_normal = Vector2.ZERO
 	is_gliding = false
-	collision_layer = 0 if enabled else 1
+	_refresh_player_collision_layer()
 	collision_mask = 0 if enabled else NORMAL_COLLISION_MASK
 	velocity = Vector2.ZERO
+
+
+func is_damage_invulnerable() -> bool:
+	return life_loss_animation_active or debug_invulnerable or invulnerable > 0.0
+
+
+func _set_invulnerability_collision_suppressed(suppressed: bool) -> void:
+	_invulnerability_collision_suppressed = suppressed
+	_refresh_player_collision_layer()
+
+
+func _refresh_player_collision_layer() -> void:
+	collision_layer = (
+		0
+		if debug_flight or life_loss_animation_active or _life_loss_collision_disabled
+		else (
+			_normal_collision_layer & ~DAMAGEABLE_TARGET_COLLISION_LAYER
+			if _invulnerability_collision_suppressed
+			else _normal_collision_layer
+		)
+	)
 
 func set_debug_invulnerable(enabled: bool) -> void:
 	debug_invulnerable = OS.is_debug_build() and enabled
@@ -1019,10 +1265,24 @@ func _update_debug_flight(delta: float) -> void:
 	move_and_slide()
 	update_animation(delta)
 
-func hurt(from_position: Vector2 = Vector2.ZERO, knockback_scale: float = 1.0) -> void:
-	if debug_invulnerable or invulnerable > 0:
+# Spider hits shove Baby Dragon back a short way so a swarm cannot pin them.
+# Spiders already pass knockback_scale 0.0, so this replaces rather than
+# stacks with the normal knockback, and bosses never call it.
+const SPIDER_HOP_SPEED := 250.0
+const SPIDER_HOP_LIFT := 105.0
+const SPIDER_HOP_TIME := 0.12
+
+
+func hurt(
+	from_position: Vector2 = Vector2.ZERO,
+	knockback_scale: float = 1.0,
+	damage: int = 1
+) -> void:
+	if life_loss_animation_active or debug_invulnerable or invulnerable > 0:
 		return
-	_register_damage()
+	_register_damage(damage)
+	if life_loss_animation_active or GameState.hearts <= 0:
+		return
 	if from_position != Vector2.ZERO:
 		var knockback_direction := signf(global_position.x - from_position.x)
 		if knockback_direction == 0.0:
@@ -1030,6 +1290,17 @@ func hurt(from_position: Vector2 = Vector2.ZERO, knockback_scale: float = 1.0) -
 		velocity.x = knockback_direction * 340.0 * knockback_scale
 		velocity.y = -260.0 * knockback_scale
 		knockback_time = 0.24
+
+## A brief, small hop away from a spider. Velocity based, so walls and the
+## arena stop it exactly as they stop every other movement.
+func hop_back(from_x: float) -> void:
+	var away := signf(global_position.x - from_x)
+	if away == 0.0:
+		away = -facing
+	velocity.x = away * SPIDER_HOP_SPEED
+	velocity.y = -SPIDER_HOP_LIFT
+	knockback_time = SPIDER_HOP_TIME
+
 
 func bounce_from_enemy() -> void:
 	velocity.y = -420.0
@@ -1042,33 +1313,56 @@ func bounce_from_enemy() -> void:
 	AudioManager.play_sfx("stomp")
 
 func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false) -> void:
-	if debug_invulnerable:
+	if is_damage_invulnerable():
 		return
 	is_ledge_grabbing = false
 	is_wall_grabbing = false
 	_wall_grab_normal = Vector2.ZERO
 	is_gliding = false
+	var safe_position := Vector2(GameState.checkpoint_position, 550.0)
+	var current_scene := get_tree().current_scene
 	if invulnerable <= 0:
 		_register_damage()
+	# The defeated signal starts the loss animation immediately. If the lethal
+	# hit came from falling, move the animation back onto safe ground without
+	# cancelling its knockback or resetting its timer.
+	if life_loss_animation_active:
+		if is_fall:
+			if (
+				is_instance_valid(current_scene)
+				and current_scene.has_method("find_nearest_safe_position")
+			):
+				safe_position = current_scene.find_nearest_safe_position(global_position)
+			global_position = safe_position
+			reset_physics_interpolation()
+		return
 	if GameState.hearts <= 0:
+		if is_fall:
+			if (
+				is_instance_valid(current_scene)
+				and current_scene.has_method("find_nearest_safe_position")
+			):
+				safe_position = current_scene.find_nearest_safe_position(global_position)
+			global_position = safe_position
+			reset_physics_interpolation()
+			velocity = Vector2.ZERO
 		return
 	if not is_fall:
 		velocity.y = 0.0
 		return
-	var safe_position := Vector2(GameState.checkpoint_position, 550.0)
-	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("find_nearest_safe_position"):
 		safe_position = current_scene.find_nearest_safe_position(global_position)
 	global_position = safe_position
+	reset_physics_interpolation()
 	velocity = Vector2.ZERO
 	dash_active = false
 	dash_clock = 0.0
-	double_jump_available = GameState.boots_purchased
+	double_jump_available = GameState.double_jump_active()
 	jump_buffer_time = 0.0
 	coyote_time = 0.0
 	wall_grab_lockout = 0.0
 
-func _register_damage() -> void:
+func _register_damage(damage: int = 1) -> void:
 	dash_active = false
 	dash_clock = 0.0
 	is_ledge_grabbing = false
@@ -1078,10 +1372,15 @@ func _register_damage() -> void:
 	charging_shot = false
 	charging_melee = false
 	charge_particles.visible = false
-	GameState.hearts -= 1
+	# Boss 2's attacks take two hearts; the count never goes below zero and
+	# the run ends when it reaches it.
+	GameState.hearts = maxi(0, GameState.hearts - maxi(1, damage))
 	AudioManager.play_sfx("hurt")
 	invulnerable = GameSettings.hit_invulnerability_duration()
+	_set_invulnerability_collision_suppressed(invulnerable > 0.0)
 	hurt_flash = 0.3
+	hurt_animation_active = true
+	animation_clock = 0.0
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
 		current_scene.combat_feedback(
@@ -1095,17 +1394,17 @@ func _register_damage() -> void:
 	changed.emit()
 
 
-func _spawn_dust(position: Vector2) -> void:
+func _spawn_dust(dust_position: Vector2) -> void:
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("spawn_dust"):
-		current_scene.spawn_dust(position)
+		current_scene.spawn_dust(dust_position)
 
 
 func _spawn_player_effect(
 	marker_name: String,
 	color: Color,
 	particle_count: int,
-	velocity: float,
+	effect_velocity: float,
 	lifetime: float
 ) -> void:
 	var current_scene := get_tree().current_scene
@@ -1114,7 +1413,7 @@ func _spawn_player_effect(
 			_marker_global_position(marker_name),
 			color,
 			particle_count,
-			velocity,
+			effect_velocity,
 			lifetime
 		)
 
@@ -1123,9 +1422,11 @@ func play_life_loss_animation() -> void:
 	if life_loss_animation_active:
 		return
 	life_loss_animation_active = true
+	_refresh_player_collision_layer()
 	life_loss_animation_time = 0.0
-	life_loss_settle_time = 0.0
-	life_loss_landed = false
+	hurt_animation_active = false
+	hurt_flash = 0.0
+	invulnerable = 0.0
 	dash_active = false
 	is_wall_grabbing = false
 	is_ledge_grabbing = false
@@ -1134,64 +1435,96 @@ func play_life_loss_animation() -> void:
 	charging_melee = false
 	charge_particles.visible = false
 	velocity = Vector2(-facing * LIFE_LOSS_KNOCKBACK.x, LIFE_LOSS_KNOCKBACK.y)
-	while life_loss_animation_active:
+	animation_state = ""
+	update_animation(0.0)
+	while life_loss_animation_time < LIFE_LOSS_ANIMATION_DURATION:
 		await get_tree().physics_frame
 
 
 func _update_life_loss_animation(delta: float) -> void:
-	life_loss_animation_time += delta
-	if not life_loss_landed:
+	life_loss_animation_time = minf(
+		life_loss_animation_time + delta,
+		LIFE_LOSS_ANIMATION_DURATION
+	)
+	if life_loss_animation_time < LIFE_LOSS_FALL_DURATION:
 		if not is_on_floor():
 			velocity.y += GRAVITY * delta
 		else:
 			velocity.y = 0.0
-			life_loss_landed = true
-			life_loss_settle_time = LIFE_LOSS_SETTLE_DURATION
 		velocity.x = move_toward(velocity.x, 0.0, GROUND_FRICTION * delta)
 		move_and_slide()
-		update_animation(delta)
 		if is_on_floor() or life_loss_animation_time >= LIFE_LOSS_FALL_DURATION:
-			life_loss_landed = true
-			life_loss_settle_time = LIFE_LOSS_SETTLE_DURATION
 			velocity = Vector2.ZERO
-		var fall_progress := clampf(life_loss_animation_time / LIFE_LOSS_FALL_DURATION, 0.0, 1.0)
-		sprite.rotation = float(facing) * fall_progress * 0.32
-		if is_instance_valid(blockout_body_visual):
-			blockout_body_visual.rotation = sprite.rotation
 	else:
-		life_loss_settle_time -= delta
-		sprite.rotation = float(facing) * PI * 0.5
-		sprite.scale = _base_sprite_scale * Vector2(1.12, 0.62)
-		if is_instance_valid(blockout_body_visual):
-			blockout_body_visual.rotation = sprite.rotation
-			blockout_body_visual.scale = Vector2(1.12, 0.62)
-		if life_loss_settle_time <= 0.0:
-			life_loss_animation_active = false
-			sprite.rotation = 0.0
-			sprite.scale = _base_sprite_scale
-			if is_instance_valid(blockout_body_visual):
-				blockout_body_visual.rotation = 0.0
-				blockout_body_visual.scale = Vector2.ONE
+		velocity = Vector2.ZERO
+	update_animation(delta)
+
+
+func disable_for_game_over() -> void:
+	if _life_loss_collision_disabled:
+		return
+	_life_loss_collision_layer = _normal_collision_layer
+	_life_loss_collision_mask = collision_mask
+	_life_loss_collision_disabled = true
+	_refresh_player_collision_layer()
+	collision_mask = 0
+	if is_instance_valid(_collision_shape):
+		_collision_shape.set_deferred("disabled", true)
+	if is_instance_valid(melee_area):
+		melee_area.monitoring = false
+		melee_area.monitorable = false
+
+
+func restore_after_game_over() -> void:
+	if _life_loss_collision_disabled:
+		_life_loss_collision_disabled = false
+		collision_layer = _life_loss_collision_layer
+		collision_mask = _life_loss_collision_mask
+		if is_instance_valid(_collision_shape):
+			_collision_shape.set_deferred("disabled", false)
+		if is_instance_valid(melee_area):
+			melee_area.monitoring = false
+			melee_area.monitorable = true
+	_invulnerability_collision_suppressed = false
+	life_loss_animation_active = false
+	life_loss_animation_time = 0.0
+	hurt_animation_active = false
+	hurt_flash = 0.0
+	invulnerable = 0.0
+	_refresh_player_collision_layer()
+	velocity = Vector2.ZERO
+	sprite.rotation = 0.0
+	sprite.scale = _normalized_sprite_scale
+	animation_state = ""
+	update_animation(0.0)
 
 
 func update_animation(delta: float) -> void:
+	if animation_state == "hurt" and animation_clock >= 0.9 and not life_loss_animation_active:
+		hurt_animation_active = false
 	var next_state := "idle"
-	if life_loss_animation_active or hurt_flash > 0:
+	if life_loss_animation_active:
+		next_state = "life_loss"
+	elif hurt_flash > 0 or hurt_animation_active:
 		next_state = "hurt"
 	elif dash_active:
 		next_state = "dash"
+	elif charging_melee:
+		next_state = "melee_charge"
+	elif charging_shot:
+		next_state = "shoot_charge"
+	elif melee_animation_active:
+		next_state = "melee"
 	elif shoot_animation_active:
 		next_state = "shoot"
 	elif is_wall_grabbing:
 		next_state = "hurt"
+	elif is_gliding:
+		next_state = "glide"
 	elif not is_on_floor():
 		next_state = "jump"
 	elif absf(velocity.x) > 10:
-		next_state = (
-			"run"
-			if GameState.boots_purchased and Input.is_action_pressed("run")
-			else "walk"
-		)
+		next_state = "run" if Input.is_action_pressed("run") else "walk"
 	if next_state != animation_state:
 		animation_state = next_state
 		animation_clock = 0.0
@@ -1201,60 +1534,70 @@ func update_animation(delta: float) -> void:
 		animation_clock += delta
 
 	var frame_index := 0
-	var offsets: Array = IDLE_FRAME_OFFSETS
 	match animation_state:
 		"hurt":
-			offsets = HURT_FRAME_OFFSETS
-			frame_index = mini(int((0.3 - hurt_flash) / 0.075), 3)
+			frame_index = mini(int(animation_clock * 10.0), 8)
+		"life_loss":
+			frame_index = (
+				mini(
+					int(life_loss_animation_time / (LIFE_LOSS_DAMAGE_ROW_DURATION / 4.0)),
+					3
+				)
+				if life_loss_animation_time < LIFE_LOSS_DAMAGE_ROW_DURATION
+				else 4
+			)
 		"shoot":
-			offsets = SHOOT_FRAME_OFFSETS
-			frame_index = mini(int(shoot_animation_clock / SHOOT_FRAME_DURATION), 5)
+			frame_index = mini(int(shoot_animation_clock / SHOOT_FRAME_DURATION), 3)
+		"shoot_charge":
+			frame_index = mini(int(animation_clock * 8.0), 3)
+		"melee":
+			frame_index = mini(
+				int(melee_animation_clock / (MELEE_ANIMATION_DURATION / float(MELEE_FRAME_COUNT))),
+				MELEE_FRAME_COUNT - 1
+			)
+		"melee_charge":
+			frame_index = int(animation_clock * 6.0) % 3
 		"dash":
-			offsets = DASH_FRAME_OFFSETS
 			frame_index = mini(int(animation_clock / DASH_FRAME_DURATION), 5)
 		"jump":
-			offsets = JUMP_FRAME_OFFSETS
-			# Start on the airborne pose; the first sheet cell is a smaller takeoff pose.
-			frame_index = 1 if animation_clock < 0.12 else 2
+			frame_index = int(animation_clock * 8.0) % 4
+		"glide":
+			frame_index = int(animation_clock * 8.0) % 4
 		"walk":
-			offsets = WALK_FRAME_OFFSETS
 			# Advance the feet with traveled ground distance so they slow with movement.
-			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / WALK_FRAME_COUNT)) % WALK_FRAME_COUNT
+			frame_index = int(walk_distance / WALK_FRAME_STEP_DISTANCE) % WALK_FRAME_COUNT
 		"run":
-			offsets = WALK_FRAME_OFFSETS
-			frame_index = int(walk_distance / (WALK_STRIDE_LENGTH / RUN_FRAME_COUNT)) % RUN_FRAME_COUNT
+			frame_index = int(walk_distance / WALK_FRAME_STEP_DISTANCE) % WALK_FRAME_COUNT
 		"idle":
 			idle_clock += delta
-			var blink_phase := fmod(idle_clock, 3.8)
-			# Keep a stable centered pose; blink briefly every few seconds.
-			frame_index = 1 if blink_phase >= 3.66 else 0
+			# Hold the first idle pose until the existing idle clock reaches two seconds.
+			frame_index = 0 if idle_clock < 2.0 else int((idle_clock - 2.0) * 4.0) % 4
 
 	var frames: Array = _animation_frames[animation_state]
+	if frames.is_empty():
+		return
+	frame_index = clampi(frame_index, 0, frames.size() - 1)
 	sprite.texture = frames[frame_index]
 	sprite.modulate.a = (
 		1.0
 		if GameSettings.reduced_flash
 		else (0.45 if invulnerable > 0.0 and int(invulnerable * 12.0) % 2 == 0 else 1.0)
 	)
-	var anchor: Vector2 = offsets[frame_index]
-	# Mirror the small per-frame centering correction along with the character.
-	sprite.offset = Vector2(anchor.x * facing, anchor.y)
-	# Match idle's visible height and floor alignment to the dash's upright pose.
-	var animation_scale := IDLE_SPRITE_SCALE if animation_state == "idle" else 1.0
-	if animation_state == "dash":
-		animation_scale = DASH_SPRITE_SCALE
-	if animation_state == "jump":
-		animation_scale = 1.1
-	sprite.scale = (
-		_base_sprite_scale * GLIDE_SPRITE_SCALE
-		if is_gliding
-		else _base_sprite_scale * animation_scale
-	)
+	var normalized_scale := _base_sprite_scale * (CHARACTER_RENDER_HEIGHT / ATLAS_CHARACTER_HEIGHT)
+	sprite.offset = ATLAS_FEET_OFFSET
+	sprite.flip_h = facing < 0
+	sprite.scale = normalized_scale
 	if is_crouching:
 		sprite.scale.y *= 0.72
-		sprite.position.y = 18.0
+		sprite.position.y = 22.0
 	else:
-		sprite.position.y = 0.0
+		# Nudge the visible boots onto the terrain surface without moving the
+		# collision body or changing platforming physics.
+		sprite.position.y = 4.0
+	_align_sprite_to_collision_bottom()
+	_normalized_sprite_scale = sprite.scale
+	if ground_alignment_debug:
+		queue_redraw()
 	if is_instance_valid(blockout_body_visual):
 		# Hurt flash and invulnerability blink live on the sprite's modulate, so
 		# mirror both onto the flat body.

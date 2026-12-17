@@ -1,17 +1,21 @@
 extends Control
 
 const AREA_TEXTURES: Array[String] = [
-	"res://assets/backgrounds/areas/natnat_forest_01.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_02.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_03.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_04.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_05.jpg",
-	"res://assets/backgrounds/areas/natnat_forest_06.jpg"
+	"res://assets/backgrounds/areas/natnat_forest_01_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_02_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_03_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_04_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_05_pixelated.png",
+	"res://assets/backgrounds/areas/natnat_forest_06_pixelated.png"
 ]
 const FADE_RATIO := 0.22
 const SCROLL_SPEED := 36.0
 const SHADE := 0.45
 const STRIP_Z_BASE := -3000
+## Strips are ordered left to right so the fade edges overlap correctly. The
+## ordering is mapped into this many z steps: adding the raw x offset would run
+## past Godot's -4096 floor and the assignment would be silently dropped.
+const STRIP_Z_SPAN := 900
 const BASE_Z := -4000
 const FADE_SHADER := """
 shader_type canvas_item;
@@ -56,6 +60,7 @@ func _ready() -> void:
 		for copy in 2:
 			var strip := TextureRect.new()
 			strip.texture = texture
+			strip.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			strip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			strip.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -80,11 +85,12 @@ func _process(delta: float) -> void:
 	for index in _strips.size():
 		var strip := _strips[index]
 		var lane := float(index % count)
-		var wrap := 0.0 if index < count else -cycle
-		var x := fposmod(lane * step - offset, cycle) + wrap
+		var wrap_offset := 0.0 if index < count else -cycle
+		var x := fposmod(lane * step - offset, cycle) + wrap_offset
 		strip.visible = x <= span and x + span >= 0.0
 		if not strip.visible:
 			continue
-		strip.z_index = STRIP_Z_BASE + int(x)
+		var order := (x + cycle) / (cycle + span)
+		strip.z_index = STRIP_Z_BASE + int(order * float(STRIP_Z_SPAN))
 		strip.position = Vector2(x, 0.0)
 		strip.size = view_size

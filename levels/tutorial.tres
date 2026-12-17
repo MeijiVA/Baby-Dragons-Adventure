@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="LevelData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://level_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+level_name = "Tutorial"
+level_id = &"tutorial"
+level_order = 1
+next_level = 0
+music_track = 1
+objective = "Follow Daddy Dragon's lessons"
+intro_title = "Tutorial"
+intro_message = "Daddy Dragon is right behind you. Learn the controls together, one step at a time."
+intro_flag = &"tutorial_intro_seen"
+background_paths = Array[String](["res://assets/backgrounds/areas/natnat_forest_01_pixelated.png", "res://assets/backgrounds/areas/natnat_forest_02_pixelated.png", "res://assets/backgrounds/areas/natnat_forest_03_pixelated.png", "res://assets/backgrounds/areas/natnat_forest_04_pixelated.png", "res://assets/backgrounds/areas/natnat_forest_05_pixelated.png", "res://assets/backgrounds/areas/natnat_forest_06_pixelated.png"])
+area_backdrop_path = "res://assets/backgrounds/areas/natnat_forest_01_pixelated.png"
+ground_art_path = "res://assets/generated/backgrounds/five_cartoon_platform_terrain_tiles_pixelated.png"
+ground_art_row = 0
+platform_art_path = "res://assets/generated/backgrounds/world_platform_tiles-20261216-224430-119740041_pixelated.png"
+platform_art_row = 0
+ground_tint = Color(1, 1, 1, 1)
+route_length = 17600.0
+checkpoint_x = 0.0
+required = 0
+terrain_profile = Array[Dictionary]([{"start_x": 0.0, "end_x": 17600.0, "top_y": 650.0}])
+starting_milk = 50
+tree_scenery = true

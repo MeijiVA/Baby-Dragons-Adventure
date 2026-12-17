@@ -9,22 +9,23 @@ extends Control
 ## throwaway children, so a retry that reloads the scene leaves nothing behind.
 
 const PLAYER := preload("res://player.gd")
-const FLAT := preload("res://flat_visuals.gd")
 const ICON_SIZE := 64.0
 const ICON_GAP := 8.0
 const RING_WIDTH := 4.0
 const RING_POINTS := 48
 const GLYPH_FONT_SIZE := 26
-const ICON_BACKDROP := Color(0.09, 0.14, 0.18, 0.72)
-const ICON_RING_BASE := Color(0.36, 0.42, 0.48, 0.85)
-const GLYPH_COLOR := Color(0.95, 0.97, 1.0, 1.0)
-const ATTACK_READY := FLAT.PICKUP
-const ATTACK_RECHARGING := Color(0.72, 0.56, 0.10, 1.0)
-const DASH_READY := FLAT.PLAYER
-const DASH_RECHARGING := Color(0.16, 0.48, 0.62, 1.0)
-const JUMP_READY := FLAT.NPC
-const JUMP_ARMED := FLAT.PLAYER
-const JUMP_USED := Color(0.55, 0.58, 0.62, 1.0)
+# Shared UiTheme palette: night discs, cream glyphs, gold/cream ready states
+# and locked-tone recharging states, matching every other HUD element.
+const ICON_BACKDROP := Color(0.063, 0.125, 0.157, 0.85)
+const ICON_RING_BASE := Color(0.541, 0.506, 0.459, 0.85)
+const GLYPH_COLOR := Color(0.965, 0.906, 0.757, 1.0)
+const ATTACK_READY := Color(0.941, 0.706, 0.161, 1.0)
+const ATTACK_RECHARGING := Color(0.769, 0.518, 0.114, 1.0)
+const DASH_READY := Color(0.965, 0.906, 0.757, 1.0)
+const DASH_RECHARGING := Color(0.541, 0.506, 0.459, 1.0)
+const JUMP_READY := Color(0.965, 0.906, 0.757, 1.0)
+const JUMP_ARMED := Color(0.941, 0.706, 0.161, 1.0)
+const JUMP_USED := Color(0.541, 0.506, 0.459, 1.0)
 ## Jump icon states: ready on the ground, armed while the mid-air double jump is
 ## still available, used until landing once it is spent.
 const JUMP_STATE_READY := "ready"

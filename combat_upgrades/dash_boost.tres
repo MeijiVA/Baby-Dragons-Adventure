@@ -6,7 +6,7 @@
 script = ExtResource("1")
 id = &"dash_boost"
 display_name = "Long Dash"
-description = "Dash lasts longer and travels farther."
+description = "Extends dash distance. Equip in the boots slot."
 cost = 6
 kind = &"dash_boost"
 value = 0.62

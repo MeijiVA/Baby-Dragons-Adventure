@@ -111,13 +111,13 @@ Runs home crying after his spiders are defeated.
 Dragon Lady
 Final boss. Attacks Baby Dragon using a club.
 1 boss
-20 successful milk hits at her head
-Must be defeated while Baby Dragon dodges every club attack.
+10 successful milk hits during her vulnerable recovery windows
+Must be defeated while Baby Dragon dodges her club attacks.
 
 Spider damage rule: Each successful milk hit reduces a spider's life by one point. Natnat's spiders require three hits each; Dion's larger spiders require five hits each. Baby Dragon must avoid the spiders or shoot them with milk.
-Dragon Lady damage rule: Each successful milk hit reduces her life by one point. The player must balance attacking and dodging until her health reaches zero.
+Dragon Lady damage rule: Each successful milk hit during her vulnerable recovery window reduces her 10 health points by one. The player must balance attacking and dodging until her health reaches zero.
 Victory Conditions
-Defeat Kuya Natnat and his five spiders.
+Defeat Kuya Natnat and his seven spiders.
 Defeat Kuya Dion and his 10 larger spiders.
 Defeat Dragon Lady by landing ten successful milk hits.
 Rescue Daddy Dragon.

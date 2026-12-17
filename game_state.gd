@@ -33,9 +33,26 @@ var boots_purchased := false
 var boots_cost := BOOTS_COST
 var wing_boost_purchased := false
 var wall_grips_purchased := false
+# Gear: one equipment per slot, empty means nothing equipped. Strict slots --
+# equipping one item in a slot stands the other down, though both stay owned.
+var gear_boots := &""
+var gear_body := &""
+var gear_weapon := &""
+
+## Every item that can go in each slot, in display order.
+const GEAR_SLOTS := {
+	&"boots": [&"boots", &"dash_boost"],
+	&"body": [&"wing_boost", &"wall_grips"],
+	&"weapon": [&"charged_melee", &"multi_shot"],
+}
 var current_area_purchases: Dictionary = {}
 var purchase_area_level := 0
 var tutorial_seen := false
+## Tutorial sandbox: transient flags only, never written to the save file.
+var tutorial_requested := false
+var sandbox_active := false
+var start_story_requested := false
+var tutorial_completed := false
 var checkpoint := 1
 var checkpoint_position := 110.0
 var paused := false
@@ -82,6 +99,10 @@ func reset_game() -> void:
 	current_area_purchases.clear()
 	purchase_area_level = 1
 	tutorial_seen = false
+	tutorial_requested = false
+	sandbox_active = false
+	start_story_requested = false
+	tutorial_completed = false
 	checkpoint = 1
 	checkpoint_position = 110.0
 	paused = false
@@ -136,6 +157,7 @@ func buy_boots() -> bool:
 		return false
 	coins -= boots_cost
 	boots_purchased = true
+	_auto_equip_if_slot_empty(&"boots")
 	mark_area_purchase(&"boots")
 	return true
 
@@ -149,6 +171,7 @@ func buy_wing_boost() -> bool:
 		return false
 	coins -= WING_BOOST_COST
 	wing_boost_purchased = true
+	_auto_equip_if_slot_empty(&"wing_boost")
 	mark_area_purchase(&"wing_boost")
 	return true
 
@@ -162,6 +185,7 @@ func buy_wall_grips() -> bool:
 		return false
 	coins -= WALL_GRIPS_COST
 	wall_grips_purchased = true
+	_auto_equip_if_slot_empty(&"wall_grips")
 	mark_area_purchase(&"wall_grips")
 	return true
 
@@ -428,6 +452,7 @@ func buy_combat_upgrade(upgrade: CombatUpgrade) -> bool:
 		return false
 	coins -= upgrade.cost
 	combat_upgrades[str(upgrade.id)] = true
+	_auto_equip_if_slot_empty(upgrade.id)
 	mark_area_purchase(StringName("combat:%s" % upgrade.id))
 	return true
 
@@ -451,15 +476,20 @@ func remove_current_area_purchases() -> void:
 			"boots":
 				boots_purchased = false
 				boots_cost = BOOTS_COST
+				_clear_equipped_item(&"boots")
 			"wing_boost":
 				wing_boost_purchased = false
+				_clear_equipped_item(&"wing_boost")
 			"wall_grips":
 				wall_grips_purchased = false
+				_clear_equipped_item(&"wall_grips")
 			"heart_container":
 				max_hearts = maxi(3, max_hearts - quantity)
 			_:
 				if key.begins_with("combat:"):
-					combat_upgrades.erase(key.trim_prefix("combat:"))
+					var upgrade_id := StringName(key.trim_prefix("combat:"))
+					combat_upgrades.erase(String(upgrade_id))
+					_clear_equipped_item(upgrade_id)
 	current_area_purchases.clear()
 	hearts = mini(hearts, max_hearts)
 
@@ -468,6 +498,9 @@ func save_progress(
 	save_path: String = SAVE_PATH,
 	backup_path: String = SAVE_BACKUP_PATH
 ) -> bool:
+	# The tutorial runs on a sandboxed copy of the state; it must never write.
+	if sandbox_active:
+		return false
 	var config := ConfigFile.new()
 	config.set_value(SAVE_SECTION, "save_version", SAVE_VERSION)
 	config.set_value(SAVE_SECTION, "difficulty", difficulty)
@@ -485,10 +518,14 @@ func save_progress(
 	config.set_value(SAVE_SECTION, "boots_cost", boots_cost)
 	config.set_value(SAVE_SECTION, "wing_boost_purchased", wing_boost_purchased)
 	config.set_value(SAVE_SECTION, "wall_grips_purchased", wall_grips_purchased)
+	config.set_value(SAVE_SECTION, "gear_boots", String(gear_boots))
+	config.set_value(SAVE_SECTION, "gear_body", String(gear_body))
+	config.set_value(SAVE_SECTION, "gear_weapon", String(gear_weapon))
 	config.set_value(SAVE_SECTION, "current_area_purchases", current_area_purchases)
 	config.set_value(SAVE_SECTION, "purchase_area_level", purchase_area_level)
 	config.set_value(SAVE_SECTION, "lives", lives)
 	config.set_value(SAVE_SECTION, "tutorial_seen", tutorial_seen)
+	config.set_value(SAVE_SECTION, "tutorial_completed", tutorial_completed)
 	config.set_value(SAVE_SECTION, "story_flags", story_flags)
 	config.set_value(SAVE_SECTION, "quest_state", quest_state)
 	config.set_value(SAVE_SECTION, "objective_progress", objective_progress)
@@ -571,6 +608,10 @@ func _load_progress_from_paths(
 		{}
 	) as Dictionary
 	boots_purchased = bool(config.get_value(SAVE_SECTION, "boots_purchased", false))
+	gear_boots = StringName(String(config.get_value(SAVE_SECTION, "gear_boots", "")))
+	gear_body = StringName(String(config.get_value(SAVE_SECTION, "gear_body", "")))
+	gear_weapon = StringName(String(config.get_value(SAVE_SECTION, "gear_weapon", "")))
+	_migrate_gear_slots()
 	boots_cost = BOOTS_COST
 	wing_boost_purchased = bool(config.get_value(SAVE_SECTION, "wing_boost_purchased", false))
 	wall_grips_purchased = bool(config.get_value(SAVE_SECTION, "wall_grips_purchased", false))
@@ -581,6 +622,7 @@ func _load_progress_from_paths(
 	) as Dictionary
 	lives = clampi(int(config.get_value(SAVE_SECTION, "lives", 3)), 0, 3)
 	tutorial_seen = bool(config.get_value(SAVE_SECTION, "tutorial_seen", false))
+	tutorial_completed = bool(config.get_value(SAVE_SECTION, "tutorial_completed", false))
 	story_flags = config.get_value(SAVE_SECTION, "story_flags", {}) as Dictionary
 	quest_state = config.get_value(SAVE_SECTION, "quest_state", {}) as Dictionary
 	objective_progress = config.get_value(SAVE_SECTION, "objective_progress", {}) as Dictionary
@@ -659,3 +701,113 @@ func clear_save() -> void:
 		var save_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 		if save_error != OK and save_error != ERR_FILE_NOT_FOUND:
 			push_error("Could not clear saved progress: %s" % error_string(save_error))
+
+
+## The equipped item for a slot, or an empty name when nothing is equipped.
+func equipped_in(slot: StringName) -> StringName:
+	match slot:
+		&"boots":
+			return gear_boots
+		&"body":
+			return gear_body
+		&"weapon":
+			return gear_weapon
+	return &""
+
+
+## Strict slots: equipping an item stands the slot's other item down. Ownership
+## is never touched, so the shop stays honest and swapping back is free.
+func equip(slot: StringName, item_id: StringName) -> bool:
+	if not GEAR_SLOTS.has(slot):
+		return false
+	if item_id != &"" and not (GEAR_SLOTS[slot] as Array).has(item_id):
+		return false
+	if item_id != &"" and not owns_gear_item(item_id):
+		return false
+	match slot:
+		&"boots":
+			gear_boots = item_id
+		&"body":
+			gear_body = item_id
+		&"weapon":
+			gear_weapon = item_id
+	return true
+
+
+## Newly purchased augments activate immediately when their slot is empty.
+## Buying an alternative never silently replaces the player's current choice.
+func _auto_equip_if_slot_empty(item_id: StringName) -> void:
+	for slot_variant in GEAR_SLOTS:
+		var slot := StringName(slot_variant)
+		if (GEAR_SLOTS[slot] as Array).has(item_id) and equipped_in(slot) == &"":
+			equip(slot, item_id)
+			return
+
+
+func _clear_equipped_item(item_id: StringName) -> void:
+	for slot_variant in GEAR_SLOTS:
+		var slot := StringName(slot_variant)
+		if (GEAR_SLOTS[slot] as Array).has(item_id) and equipped_in(slot) == item_id:
+			equip(slot, &"")
+
+
+func is_equipped(item_id: StringName) -> bool:
+	return (
+		gear_boots == item_id or gear_body == item_id or gear_weapon == item_id
+	)
+
+
+## Whether the save owns an item. The three booleans are the older purchases;
+## the rest are recorded in the purchase list beside them.
+func owns_gear_item(item_id: StringName) -> bool:
+	match item_id:
+		&"boots":
+			return boots_purchased
+		&"wing_boost":
+			return wing_boost_purchased
+		&"wall_grips":
+			return wall_grips_purchased
+		&"":
+			return true
+	return bool(combat_upgrades.get(str(item_id), false))
+
+
+## Old saves predate the slots. Fill an empty slot from what is already owned so
+## nobody has to re-buy movement they had before Gear existed.
+func _migrate_gear_slots() -> void:
+	for slot in [&"boots", &"body", &"weapon"]:
+		var current_item := equipped_in(slot)
+		if current_item != &"" and not owns_gear_item(current_item):
+			equip(slot, &"")
+			current_item = &""
+		if current_item != &"":
+			continue
+		for item_id in GEAR_SLOTS[slot]:
+			if owns_gear_item(item_id):
+				equip(slot, item_id)
+				break
+
+
+## Abilities are live only while owned AND equipped. Slots auto-fill on load,
+## so an owned item stays active until the player deliberately swaps it out.
+func boots_active() -> bool:
+	return double_jump_active()
+
+
+func double_jump_active() -> bool:
+	return boots_purchased and is_equipped(&"boots")
+
+func dash_active() -> bool:
+	return has_combat_upgrade(&"dash_boost") and is_equipped(&"dash_boost")
+
+func wings_active() -> bool:
+	return wing_boost_purchased and is_equipped(&"wing_boost")
+
+func wall_grips_active() -> bool:
+	return wall_grips_purchased and is_equipped(&"wall_grips")
+
+func claw_charge_active() -> bool:
+	return has_combat_upgrade(&"charged_melee") and is_equipped(&"charged_melee")
+
+func multi_shot_active() -> bool:
+	return has_combat_upgrade(&"multi_shot") and is_equipped(&"multi_shot")

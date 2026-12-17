@@ -11,31 +11,48 @@ var age := 0.0
 var hit_count := 0
 var hit_limit := 1
 var hit_targets: Dictionary = {}
+# Shared by the three shots of one Bottle Charge volley: a target hit by any
+# shot of the volley is recorded here, so the others vanish on touching it.
+var volley_hit_targets: Dictionary = {}
 var _flight_clock := 0.0
 var _flight_frame := -1
 
 func _ready() -> void:
+	# Tagged so the boss fire hoop can burn shots that cross it.
+	add_to_group("player_projectiles")
 	hit_limit = 999 if burst else 1
 	if burst:
 		_configure_laser()
+	else:
+		_add_projectile_trail()
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
-	_add_hitbox_indicator()
 
-func _add_hitbox_indicator() -> void:
-	var indicator := Line2D.new()
-	indicator.name = "HitboxIndicator"
-	indicator.points = PackedVector2Array([
-		Vector2(-24.0, -24.0),
-		Vector2(24.0, -24.0),
-		Vector2(24.0, 24.0),
-		Vector2(-24.0, 24.0),
-		Vector2(-24.0, -24.0)
-	])
-	indicator.width = 2.0
-	indicator.default_color = Color(1.0, 0.18, 0.08, 0.9)
-	indicator.z_index = 4
-	add_child(indicator)
+
+func _add_projectile_trail() -> void:
+	var trail := CPUParticles2D.new()
+	trail.name = "ProjectileTrail"
+	trail.amount = 10
+	trail.lifetime = 0.2
+	trail.emission_shape = CPUParticles2D.EMISSION_SHAPE_POINT
+	trail.direction = Vector2.LEFT
+	trail.spread = 14.0
+	trail.initial_velocity_min = 24.0
+	trail.initial_velocity_max = 76.0
+	trail.gravity = Vector2.ZERO
+	trail.scale_amount_min = 1.5
+	trail.scale_amount_max = 3.5
+	trail.color = Color(0.32, 0.82, 1.0, 0.82)
+	trail.local_coords = false
+	trail.z_index = -1
+	trail.emitting = false
+	add_child(trail)
+	call_deferred("_start_projectile_trail", trail)
+
+
+func _start_projectile_trail(trail: CPUParticles2D) -> void:
+	if is_instance_valid(trail) and is_inside_tree():
+		trail.emitting = true
 
 func _configure_laser() -> void:
 	var sprite := get_node_or_null("ProjectileVisual") as CanvasItem
@@ -96,8 +113,13 @@ func _is_outside_camera_view() -> bool:
 func _on_body_entered(body: Node2D) -> void:
 	if hit_targets.has(body):
 		return
+	if volley_hit_targets.has(body):
+		# Another shot of this volley already hurt it: this one disappears.
+		queue_free()
+		return
 	if body.has_method("take_hit"):
 		hit_targets[body] = true
+		volley_hit_targets[body] = true
 		body.take_hit(damage)
 		hit_count += 1
 	if hit_count >= hit_limit:
@@ -106,8 +128,12 @@ func _on_body_entered(body: Node2D) -> void:
 func _on_area_entered(area: Area2D) -> void:
 	if hit_targets.has(area):
 		return
+	if volley_hit_targets.has(area):
+		queue_free()
+		return
 	if area.has_method("take_hit"):
 		hit_targets[area] = true
+		volley_hit_targets[area] = true
 		area.take_hit(damage)
 		hit_count += 1
 	if hit_count >= hit_limit:
