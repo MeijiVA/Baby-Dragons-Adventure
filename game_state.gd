@@ -48,6 +48,11 @@ const GEAR_SLOTS := {
 var current_area_purchases: Dictionary = {}
 var purchase_area_level := 0
 var tutorial_seen := false
+## Tutorial sandbox: transient flags only, never written to the save file.
+var tutorial_requested := false
+var sandbox_active := false
+var start_story_requested := false
+var tutorial_completed := false
 var checkpoint := 1
 var checkpoint_position := 110.0
 var paused := false
@@ -94,6 +99,10 @@ func reset_game() -> void:
 	current_area_purchases.clear()
 	purchase_area_level = 1
 	tutorial_seen = false
+	tutorial_requested = false
+	sandbox_active = false
+	start_story_requested = false
+	tutorial_completed = false
 	checkpoint = 1
 	checkpoint_position = 110.0
 	paused = false
@@ -148,6 +157,7 @@ func buy_boots() -> bool:
 		return false
 	coins -= boots_cost
 	boots_purchased = true
+	_auto_equip_if_slot_empty(&"boots")
 	mark_area_purchase(&"boots")
 	return true
 
@@ -161,6 +171,7 @@ func buy_wing_boost() -> bool:
 		return false
 	coins -= WING_BOOST_COST
 	wing_boost_purchased = true
+	_auto_equip_if_slot_empty(&"wing_boost")
 	mark_area_purchase(&"wing_boost")
 	return true
 
@@ -174,6 +185,7 @@ func buy_wall_grips() -> bool:
 		return false
 	coins -= WALL_GRIPS_COST
 	wall_grips_purchased = true
+	_auto_equip_if_slot_empty(&"wall_grips")
 	mark_area_purchase(&"wall_grips")
 	return true
 
@@ -440,6 +452,7 @@ func buy_combat_upgrade(upgrade: CombatUpgrade) -> bool:
 		return false
 	coins -= upgrade.cost
 	combat_upgrades[str(upgrade.id)] = true
+	_auto_equip_if_slot_empty(upgrade.id)
 	mark_area_purchase(StringName("combat:%s" % upgrade.id))
 	return true
 
@@ -463,15 +476,20 @@ func remove_current_area_purchases() -> void:
 			"boots":
 				boots_purchased = false
 				boots_cost = BOOTS_COST
+				_clear_equipped_item(&"boots")
 			"wing_boost":
 				wing_boost_purchased = false
+				_clear_equipped_item(&"wing_boost")
 			"wall_grips":
 				wall_grips_purchased = false
+				_clear_equipped_item(&"wall_grips")
 			"heart_container":
 				max_hearts = maxi(3, max_hearts - quantity)
 			_:
 				if key.begins_with("combat:"):
-					combat_upgrades.erase(key.trim_prefix("combat:"))
+					var upgrade_id := StringName(key.trim_prefix("combat:"))
+					combat_upgrades.erase(String(upgrade_id))
+					_clear_equipped_item(upgrade_id)
 	current_area_purchases.clear()
 	hearts = mini(hearts, max_hearts)
 
@@ -480,6 +498,9 @@ func save_progress(
 	save_path: String = SAVE_PATH,
 	backup_path: String = SAVE_BACKUP_PATH
 ) -> bool:
+	# The tutorial runs on a sandboxed copy of the state; it must never write.
+	if sandbox_active:
+		return false
 	var config := ConfigFile.new()
 	config.set_value(SAVE_SECTION, "save_version", SAVE_VERSION)
 	config.set_value(SAVE_SECTION, "difficulty", difficulty)
@@ -504,6 +525,7 @@ func save_progress(
 	config.set_value(SAVE_SECTION, "purchase_area_level", purchase_area_level)
 	config.set_value(SAVE_SECTION, "lives", lives)
 	config.set_value(SAVE_SECTION, "tutorial_seen", tutorial_seen)
+	config.set_value(SAVE_SECTION, "tutorial_completed", tutorial_completed)
 	config.set_value(SAVE_SECTION, "story_flags", story_flags)
 	config.set_value(SAVE_SECTION, "quest_state", quest_state)
 	config.set_value(SAVE_SECTION, "objective_progress", objective_progress)
@@ -600,6 +622,7 @@ func _load_progress_from_paths(
 	) as Dictionary
 	lives = clampi(int(config.get_value(SAVE_SECTION, "lives", 3)), 0, 3)
 	tutorial_seen = bool(config.get_value(SAVE_SECTION, "tutorial_seen", false))
+	tutorial_completed = bool(config.get_value(SAVE_SECTION, "tutorial_completed", false))
 	story_flags = config.get_value(SAVE_SECTION, "story_flags", {}) as Dictionary
 	quest_state = config.get_value(SAVE_SECTION, "quest_state", {}) as Dictionary
 	objective_progress = config.get_value(SAVE_SECTION, "objective_progress", {}) as Dictionary
@@ -697,7 +720,7 @@ func equipped_in(slot: StringName) -> StringName:
 func equip(slot: StringName, item_id: StringName) -> bool:
 	if not GEAR_SLOTS.has(slot):
 		return false
-	if not (GEAR_SLOTS[slot] as Array).has(item_id):
+	if item_id != &"" and not (GEAR_SLOTS[slot] as Array).has(item_id):
 		return false
 	if item_id != &"" and not owns_gear_item(item_id):
 		return false
@@ -709,6 +732,23 @@ func equip(slot: StringName, item_id: StringName) -> bool:
 		&"weapon":
 			gear_weapon = item_id
 	return true
+
+
+## Newly purchased augments activate immediately when their slot is empty.
+## Buying an alternative never silently replaces the player's current choice.
+func _auto_equip_if_slot_empty(item_id: StringName) -> void:
+	for slot_variant in GEAR_SLOTS:
+		var slot := StringName(slot_variant)
+		if (GEAR_SLOTS[slot] as Array).has(item_id) and equipped_in(slot) == &"":
+			equip(slot, item_id)
+			return
+
+
+func _clear_equipped_item(item_id: StringName) -> void:
+	for slot_variant in GEAR_SLOTS:
+		var slot := StringName(slot_variant)
+		if (GEAR_SLOTS[slot] as Array).has(item_id) and equipped_in(slot) == item_id:
+			equip(slot, &"")
 
 
 func is_equipped(item_id: StringName) -> bool:
@@ -736,7 +776,11 @@ func owns_gear_item(item_id: StringName) -> bool:
 ## nobody has to re-buy movement they had before Gear existed.
 func _migrate_gear_slots() -> void:
 	for slot in [&"boots", &"body", &"weapon"]:
-		if equipped_in(slot) != &"":
+		var current_item := equipped_in(slot)
+		if current_item != &"" and not owns_gear_item(current_item):
+			equip(slot, &"")
+			current_item = &""
+		if current_item != &"":
 			continue
 		for item_id in GEAR_SLOTS[slot]:
 			if owns_gear_item(item_id):
@@ -747,6 +791,10 @@ func _migrate_gear_slots() -> void:
 ## Abilities are live only while owned AND equipped. Slots auto-fill on load,
 ## so an owned item stays active until the player deliberately swaps it out.
 func boots_active() -> bool:
+	return double_jump_active()
+
+
+func double_jump_active() -> bool:
 	return boots_purchased and is_equipped(&"boots")
 
 func dash_active() -> bool:

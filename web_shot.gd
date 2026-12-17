@@ -12,6 +12,7 @@ var age := 0.0
 
 
 func _ready() -> void:
+	add_to_group("web_projectiles")
 	body_entered.connect(_on_body_entered)
 
 

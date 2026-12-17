@@ -1,6 +1,10 @@
 extends CharacterBody2D
 
-const DRAGON_LADY_SHEET_PATH := "res://assets/sprites/characters/dragon_lady_pixelated.png"
+## Two-row moveset atlas (256x320 cells, 8 columns): row 0 holds the original
+## idle/walk/hurt/defeat frames, row 1 adds the move poses/effects (staff flare,
+## crescent slash, vortex ring, wind streaks, fire orb, base flames, charge).
+const DRAGON_LADY_SHEET_PATH := "res://assets/sprites/characters/dragon_lady_moves_pixelated.png"
+const BOSS_ANIMATION_COLUMNS := 8
 const WEB_SHOT := preload("res://web_shot.tscn")
 # Spider art. Sheets are read straight from the PNGs at runtime so a changed
 # sheet never serves a stale import cache.
@@ -12,6 +16,35 @@ const SPIDER_LUNGE_ARC_SHEET_PATH := "res://assets/sprites/enemies/spider_lunge_
 const SPIDER_WALK_FRAME_SIZE := Vector2(256.0, 256.0)
 const SPIDER_ACTION_FRAME_SIZE := Vector2(384.0, 384.0)
 const SPIDER_ACTION_FRAME_COUNT := 6
+## Boss move effect atlases (chunky pixel art, transparent backgrounds).
+const FX_TORNADO_ATLAS := "res://assets/sprites/effects/boss_sweep_tornado_atlas.png"
+const FX_TORNADO_FRAME := Vector2(64.0, 80.0)
+const FX_TORNADO_FRAMES := 6
+## The tornado art fills 52x52 px of its 64x80 frame and sits 10 px below the
+## frame centre. Scaled to cover the 168x180 sweep hit box and offset back up
+## so the funnel rides the whole highlighted lane instead of hanging at its
+## bottom edge.
+const FX_TORNADO_SCALE := 3.4
+const FX_TORNADO_OFFSET := Vector2(0.0, -10.0)
+const FX_FIRE_ATLAS := "res://assets/sprites/effects/boss_fire_ring_flames_atlas.png"
+const FX_FIRE_FRAME := Vector2(84.0, 72.0)
+const FX_FIRE_FRAMES := 4
+const FX_FIRE_FRAME_TIME := 0.13
+const FX_FIRE_SCALE := 1.0
+## Bottom of every frame is the flame's base, so sprites anchor bottom-centre
+## on the burning ring and rise upward from the band.
+const FX_FIRE_ANCHOR_OFFSET := Vector2(-42.0, -72.0)
+const FX_SPAWN_ATLAS := "res://assets/sprites/effects/boss_spawn_particles_atlas.png"
+const FX_SPAWN_FRAME := Vector2(40.0, 40.0)
+const FX_SPAWN_FRAMES := 6
+const FX_HEAL_ATLAS := "res://assets/sprites/effects/heal_plus_atlas.png"
+const FX_HEAL_FRAME := Vector2(24.0, 24.0)
+const FX_HEAL_FRAMES := 5
+const FX_FRAME_TIME := 0.09
+## The spider body's collision circle radius and how far the art sinks into the
+## grass below the walking surface (matches the player's and NPCs' nudge).
+const SPIDER_BODY_RADIUS := 48.0
+const SPIDER_GROUND_NUDGE := 3.0
 # Walk sheet rows are not in variant order: each row's colours match one action
 # sheet. 1 charger = mossy (row 3), 2 ambusher = orange (row 1), 3 armored =
 # purple (row 2), 4 lunger = green-striped (row 0). 5 flyer shares a row.
@@ -45,7 +78,8 @@ const ENEMY_ARCHETYPES: Array[Resource] = [
 	preload("res://archetypes/ambusher.tres"),
 	preload("res://archetypes/armored.tres"),
 	preload("res://archetypes/lunger.tres"),
-	preload("res://archetypes/flyer.tres")
+	preload("res://archetypes/flyer.tres"),
+	preload("res://archetypes/flyer_slam.tres")
 ]
 
 signal defeated
@@ -53,7 +87,7 @@ signal health_changed(current: int)
 
 enum SpiderState { PATROL, CHASE }
 enum LargeAttackState { NONE, TELEGRAPH, LUNGE, RECOVER }
-enum SpiderRole { CHARGER, AMBUSHER, ARMORED, LUNGER, FLYER }
+enum SpiderRole { CHARGER, AMBUSHER, ARMORED, LUNGER, FLYER, SLAM_FLYER }
 enum ChargerState { NONE, TELEGRAPH, CHARGE, TIRED }
 enum AmbushState { NONE, TELEGRAPH, LEAP, HIDDEN_WAIT, DROP, RECOVER }
 
@@ -64,7 +98,7 @@ enum AmbushState { NONE, TELEGRAPH, LEAP, HIDDEN_WAIT, DROP, RECOVER }
 @export var aggro_range := 520.0
 @export var patrol_range := 155.0
 @export var boss := false
-@export_range(1, 5) var spider_variant := 1
+@export_range(1, 6) var spider_variant := 1
 @export var debug_test_spawn := false
 @export var enemy_archetype: EnemyArchetype
 @export var blockout_test_mode := false
@@ -218,6 +252,12 @@ var punish_fire_cooldown := 0.0
 var punish_fire_center := Vector2.ZERO
 var punish_fire_gap_direction := 1.0
 var punish_fire_warning: Node2D
+var _sweep_tornado: Sprite2D
+var _punish_fire_flames: Node2D
+var _punish_fire_flame_sprites: Array[Sprite2D] = []
+var _punish_fire_fx_clock := 0.0
+var _sweep_fx_clock := 0.0
+var _spawn_fx: Sprite2D
 var punish_hint_shown := false
 # Wave bookkeeping: one latch per wave so healing back over a threshold can
 # never re-fire it, plus the spawnlings that still stand between the player
@@ -233,6 +273,8 @@ var boss_bar_locked := false
 var boss_player_damage := 1
 var boss_speed_scale := 1.0
 var boss_fire_rings := 1
+var boss_start_phase := 1
+var boss_heal_chance := 0.5
 var punish_fire_rings_left := 1
 # Her attacks run one at a time. Every attack, fire ring and spawnling wave is
 # a move in this FIFO queue; a retaliation that rolls while she is busy waits
@@ -277,6 +319,11 @@ var ambush_hidden_position := Vector2.ZERO
 var ambush_locked := false
 var ambush_hang_timer := 0.0
 var web_shot_cooldown := 0.65
+var flyer_slam_cooldown := 0.0
+var flyer_slam_state := 0
+var flyer_slam_timer := 0.0
+var flyer_slam_target := Vector2.ZERO
+var flyer_slam_warning: Node2D
 var web_arc_target := Vector2.ZERO
 var web_arc_pending := false
 var web_arc_landing_marker: Node2D
@@ -301,6 +348,7 @@ var _lunge_frames: Array[AtlasTexture] = []
 var _spider_animation_frames: Dictionary = {}
 var web_arc_telegraph_left := 0.0
 static var _spider_sheet_cache: Dictionary = {}
+static var _frame_bottom_row_cache: Dictionary = {}
 var _current_animation_frame := -1
 var _current_animation := ""
 var _sprite_offset_facing_left := false
@@ -349,6 +397,10 @@ func _ready() -> void:
 	add_child(_foot_probe)
 	if boss:
 		boss_home_x = global_position.x
+		# Her art and warnings must draw in front of the LevelBuilder ground and
+		# arena platform art (z -1), not behind it with the rest of Actors (-10).
+		z_as_relative = false
+		z_index = 1
 		boss_max_hp = hp
 		boss_arena_ground_y = global_position.y + 48.0
 		var current_scene := get_tree().current_scene
@@ -381,14 +433,18 @@ func _ready() -> void:
 			spider_scale = Vector2(0.36, 0.36) if hp == 3 else Vector2(0.70, 0.70)
 		else:
 			spider_scale = Vector2(0.13, 0.13)
-		if _role == SpiderRole.FLYER:
+		if _role == SpiderRole.FLYER or _role == SpiderRole.SLAM_FLYER:
 			spider_scale = Vector2(0.54, 0.54)
-			$Sprite2D.modulate = Color(0.81, 0.955, 1.0, 1.0)
+			$Sprite2D.modulate = (
+				Color(0.81, 0.955, 1.0, 1.0)
+				if _role == SpiderRole.FLYER
+				else Color(0.90, 0.76, 1.0, 1.0)
+			)
 		_base_spider_scale = spider_scale
 		$Sprite2D.scale = spider_scale
-		if hp == 3:
-			$Sprite2D.position.y = 2.0
+		$Sprite2D.position = Vector2.ZERO
 		_build_spider_animation_frames()
+		_ground_spider_sprite()
 		_sprite_rest_position = $Sprite2D.position
 		_sprite_rest_rotation = $Sprite2D.rotation
 	if blockout_test_mode:
@@ -420,6 +476,7 @@ func _begin_emerge() -> void:
 	# coming out of the floor instead of sliding over it.
 	z_index = -2
 	$Name.visible = false
+	_create_spawn_particles()
 	var hitbox := get_node_or_null("Hitbox") as Area2D
 	if hitbox != null:
 		hitbox.set_deferred("monitorable", false)
@@ -430,12 +487,35 @@ func _begin_emerge() -> void:
 	_apply_emerge_visual(0.0)
 
 
+func _create_spawn_particles() -> void:
+	var texture := _load_spider_sheet(FX_SPAWN_ATLAS)
+	if texture == null:
+		return
+	_spawn_fx = Sprite2D.new()
+	_spawn_fx.name = "SpawnParticles"
+	_spawn_fx.texture = texture
+	_spawn_fx.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_spawn_fx.region_enabled = true
+	_spawn_fx.region_rect = Rect2(Vector2.ZERO, FX_SPAWN_FRAME)
+	_spawn_fx.position = Vector2(0.0, 44.0)
+	_spawn_fx.scale = Vector2(2.6, 2.6)
+	# Drawn above the ground art even while the spider body is behind it.
+	_spawn_fx.z_as_relative = false
+	_spawn_fx.z_index = 7
+	add_child(_spawn_fx)
+
+
 func _update_emerge(delta: float) -> void:
 	emerge_clock = maxf(0.0, emerge_clock - delta)
 	var progress := 1.0
 	if emerge_duration > 0.0:
 		progress = clampf(1.0 - emerge_clock / emerge_duration, 0.0, 1.0)
 	_apply_emerge_visual(progress)
+	if is_instance_valid(_spawn_fx):
+		var frame := mini(int(progress * FX_SPAWN_FRAMES), FX_SPAWN_FRAMES - 1)
+		_spawn_fx.region_rect = Rect2(
+			Vector2(float(frame) * FX_SPAWN_FRAME.x, 0.0), FX_SPAWN_FRAME
+		)
 	if emerge_clock <= 0.0:
 		_finish_emerge()
 
@@ -454,6 +534,9 @@ func _apply_emerge_visual(progress: float) -> void:
 func _finish_emerge() -> void:
 	emerge_clock = 0.0
 	z_index = 0
+	if is_instance_valid(_spawn_fx):
+		_spawn_fx.queue_free()
+		_spawn_fx = null
 	$Name.visible = true
 	$Sprite2D.position = _sprite_rest_position
 	if is_instance_valid(_blockout_body_visual):
@@ -482,7 +565,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var previous_x := global_position.x
 	if not boss:
-		if _role == SpiderRole.FLYER:
+		if _role == SpiderRole.FLYER or _role == SpiderRole.SLAM_FLYER:
 			_update_flyer_ai(delta)
 		else:
 			if not is_on_floor():
@@ -498,11 +581,11 @@ func _physics_process(delta: float) -> void:
 		_update_boss_movement(delta)
 	move_and_slide()
 	_constrain_to_active_arena()
-	if not boss and _role != SpiderRole.FLYER and is_on_wall() and wall_climb_time <= 0.0:
+	if not boss and _role != SpiderRole.FLYER and _role != SpiderRole.SLAM_FLYER and is_on_wall() and wall_climb_time <= 0.0:
 		wall_climb_time = 0.45
 		velocity.y = SPIDER_JUMP * 1.7
 		velocity.x = direction * chase_speed * 0.7
-	if not boss and _role != SpiderRole.FLYER:
+	if not boss and _role != SpiderRole.FLYER and _role != SpiderRole.SLAM_FLYER:
 		_update_spider_walk(delta, absf(global_position.x - previous_x))
 	if not boss:
 		_update_web_attack_animation(delta)
@@ -516,6 +599,9 @@ func _update_flyer_ai(delta: float) -> void:
 		return
 	var offset := _player.global_position - global_position
 	var pursuing := offset.length() <= aggro_range and not _player_in_safe_zone()
+	if _role == SpiderRole.SLAM_FLYER:
+		_update_slam_flyer(delta, pursuing)
+		return
 	if pursuing and absf(offset.x) > 1.0:
 		direction = signf(offset.x)
 	elif not pursuing and absf(global_position.x - home_x) >= patrol_range:
@@ -537,6 +623,77 @@ func _update_flyer_ai(delta: float) -> void:
 		and _can_start_squad_attack()
 	):
 		_shoot_web(direction, offset.normalized())
+
+
+func _update_slam_flyer(delta: float, pursuing: bool) -> void:
+	flyer_slam_cooldown = maxf(0.0, flyer_slam_cooldown - delta)
+	if flyer_slam_state == 1:
+		flyer_slam_timer = maxf(0.0, flyer_slam_timer - delta)
+		velocity = Vector2.ZERO
+		$Sprite2D.modulate = Color(1.0, 0.72, 0.72, 1.0) if int(flyer_slam_timer * 12.0) % 2 == 0 else Color.WHITE
+		if flyer_slam_timer <= 0.0:
+			flyer_slam_state = 2
+			flyer_slam_timer = special_duration
+			$Sprite2D.modulate = Color(1.0, 0.58, 0.45, 1.0)
+		return
+	if flyer_slam_state == 2:
+		var travel := flyer_slam_target - global_position
+		if travel.length() <= 44.0 or flyer_slam_timer <= 0.0:
+			global_position = flyer_slam_target
+			flyer_slam_state = 3
+			flyer_slam_timer = tired_time
+			velocity = Vector2.ZERO
+			$Sprite2D.modulate = Color(0.80, 0.72, 1.0, 1.0)
+			if is_instance_valid(flyer_slam_warning):
+				flyer_slam_warning.visible = false
+			if (
+				is_instance_valid(_player)
+				and _player.global_position.distance_to(flyer_slam_target) <= 94.0
+				and not (_player.has_method("is_damage_invulnerable") and _player.is_damage_invulnerable())
+			):
+				_player.hurt(global_position, 0.0, _player_damage_kind())
+			var scene := _wave_scene()
+			if is_instance_valid(scene) and scene.has_method("combat_feedback"):
+				scene.combat_feedback(flyer_slam_target, 0.34, Color(0.78, 0.56, 1.0, 1.0), 16)
+			return
+		velocity = travel.normalized() * 820.0
+		return
+	if flyer_slam_state == 3:
+		flyer_slam_timer = maxf(0.0, flyer_slam_timer - delta)
+		velocity = Vector2(0.0, -260.0)
+		$Sprite2D.modulate = Color(0.90, 0.76, 1.0, 1.0)
+		if flyer_slam_timer <= 0.0:
+			flyer_slam_state = 0
+			flyer_slam_cooldown = special_cooldown
+		return
+	if pursuing and flyer_slam_cooldown <= 0.0 and _can_start_squad_attack():
+		flyer_slam_state = 1
+		flyer_slam_timer = special_telegraph_time
+		flyer_slam_target = _player.global_position
+		var scene := _wave_scene()
+		if is_instance_valid(scene) and scene.has_method("route_surface_y"):
+			flyer_slam_target.y = float(scene.route_surface_y(flyer_slam_target.x)) - 34.0
+		if is_instance_valid(flyer_slam_warning):
+			flyer_slam_warning.queue_free()
+		flyer_slam_warning = _create_attack_path_warning("SentrySlamWarning")
+		flyer_slam_warning.global_position = flyer_slam_target
+		_set_attack_warning_hitbox(flyer_slam_warning, Vector2.ZERO, 94.0)
+		flyer_slam_warning.visible = true
+		_reserve_squad_attack()
+		_update_spider_name("Slam!")
+		return
+	var offset := _player.global_position - global_position
+	if pursuing and absf(offset.x) > 1.0:
+		direction = signf(offset.x)
+	elif not pursuing and absf(global_position.x - home_x) >= patrol_range:
+		direction = signf(home_x - global_position.x)
+	var target_x := direction * (chase_speed if pursuing else speed)
+	velocity.x = move_toward(velocity.x, target_x, chase_speed * 2.5 * delta)
+	if not _enemy_may_enter(global_position.x + velocity.x * 0.4):
+		velocity.x = 0.0
+	var altitude_target := _player.global_position.y - 130.0 if pursuing else _flyer_base_y
+	velocity.y = move_toward(velocity.y, clampf(altitude_target - global_position.y, -180.0, 180.0) * 0.75, 420.0 * delta)
+	$Sprite2D.flip_h = direction < 0.0
 
 func _update_spider_walk(delta: float, traveled: float) -> void:
 	if (
@@ -911,7 +1068,10 @@ func _create_attack_path_warning(warning_name: String) -> Node2D:
 	var warning := Node2D.new()
 	warning.name = warning_name
 	warning.visible = false
-	warning.z_index = 2
+	# World-space z: above ground tiles, platform art and the ground lip (z 2),
+	# still below the player (z 10) and the boss move effects (z 5-8).
+	warning.z_as_relative = false
+	warning.z_index = 3
 	var hitbox := Polygon2D.new()
 	hitbox.name = "Hitbox"
 	hitbox.color = Color(1.0, 0.06, 0.02, 0.32)
@@ -1001,7 +1161,11 @@ func _active_arena_rect() -> Rect2:
 	var scene := _wave_scene()
 	if not is_instance_valid(scene) or not scene.has_method("enemy_arena_bounds"):
 		return Rect2()
-	var bounds: Rect2 = scene.call("enemy_arena_bounds", boss or is_summon)
+	var bounds: Rect2 = scene.call(
+		"enemy_arena_bounds",
+		boss or is_summon,
+		bool(get_meta("bridge_encounter_enemy", false))
+	)
 	return bounds
 
 
@@ -1213,10 +1377,14 @@ func _remove_attack_warnings() -> void:
 		ambush_warning.queue_free()
 	if is_instance_valid(charger_warning):
 		charger_warning.queue_free()
+	if is_instance_valid(flyer_slam_warning):
+		flyer_slam_warning.queue_free()
 	if is_instance_valid(boss_club_warning):
 		boss_club_warning.queue_free()
 	if is_instance_valid(boss_sweep_warning):
 		boss_sweep_warning.queue_free()
+	if is_instance_valid(_sweep_tornado):
+		_sweep_tornado.visible = false
 	if is_instance_valid(boss_charge_warning):
 		boss_charge_warning.queue_free()
 	if is_instance_valid(boss_ring_warning):
@@ -1373,6 +1541,55 @@ func _update_large_spider_lunge(delta: float) -> void:
 				_set_spider_animation("walk", 0)
 				_update_spider_name("")
 
+## Rests the walk frame's lowest opaque pixel on the ground line so every spider
+## size stands on the visible grass instead of hovering. The body's collision
+## circle (radius 48) rests on the surface, so its bottom is local y +48; the
+## art is sunk SPIDER_GROUND_NUDGE px into the grass like the player and NPCs.
+## The 384 px action sheets are offset relative to this rest, so they follow.
+func _ground_spider_sprite() -> void:
+	if _walk_frames.is_empty():
+		return
+	var walk_frame := _walk_frames[0] as AtlasTexture
+	var frame_height := SPIDER_WALK_FRAME_SIZE.y
+	var bottom_row := _atlas_frame_bottom_row(walk_frame, frame_height - 1.0)
+	var bottom_offset := (bottom_row + 0.5 - frame_height * 0.5) * _base_spider_scale.y
+	$Sprite2D.position.y = SPIDER_BODY_RADIUS + SPIDER_GROUND_NUDGE - bottom_offset
+
+
+## Lowest opaque pixel row inside an AtlasTexture frame, cached per sheet region.
+static func _atlas_frame_bottom_row(frame: AtlasTexture, fallback: float) -> float:
+	if frame == null or frame.atlas == null:
+		return fallback
+	var region := frame.region
+	var key := "%d:%d:%d:%d:%d" % [
+		frame.atlas.get_instance_id(),
+		roundi(region.position.x),
+		roundi(region.position.y),
+		roundi(region.size.x),
+		roundi(region.size.y)
+	]
+	if _frame_bottom_row_cache.has(key):
+		return float(_frame_bottom_row_cache[key])
+	var image := frame.atlas.get_image()
+	if image == null or image.is_empty():
+		return fallback
+	var origin := Vector2i(region.position)
+	var width := mini(roundi(region.size.x), image.get_width() - origin.x)
+	var height := mini(roundi(region.size.y), image.get_height() - origin.y)
+	var bottom := fallback
+	for y in range(height - 1, -1, -1):
+		var found := false
+		for x in range(width):
+			if image.get_pixel(origin.x + x, origin.y + y).a > 0.05:
+				bottom = float(y)
+				found = true
+				break
+		if found:
+			break
+	_frame_bottom_row_cache[key] = bottom
+	return bottom
+
+
 func _build_spider_animation_frames() -> void:
 	_walk_frames.clear()
 	_lunge_frames.clear()
@@ -1425,6 +1642,16 @@ static func _load_spider_sheet(path: String) -> Texture2D:
 		return null
 	if image.is_empty():
 		return null
+	if path.begins_with("res://assets/sprites/enemies/spider_"):
+		var original_width := image.get_width()
+		var original_height := image.get_height()
+		var pixel_block := 8 if path == SPIDER_WALK_SHEET_PATH else 6
+		image.resize(
+			maxi(int(original_width / pixel_block), 1),
+			maxi(int(original_height / pixel_block), 1),
+			Image.INTERPOLATE_NEAREST
+		)
+		image.resize(original_width, original_height, Image.INTERPOLATE_NEAREST)
 	var texture := ImageTexture.create_from_image(image)
 	_spider_sheet_cache[path] = texture
 	return texture
@@ -1477,12 +1704,14 @@ func _spider_name() -> String:
 			base_name = "Lunge Spider"
 		SpiderRole.FLYER:
 			base_name = "Flying Sentry"
+		SpiderRole.SLAM_FLYER:
+			base_name = "Slam Sentry"
 	return "TEST " + base_name if debug_test_spawn else base_name
 
 func _configure_spider_role() -> void:
 	if enemy_archetype == null:
 		enemy_archetype = (
-			ENEMY_ARCHETYPES[clampi(spider_variant, 1, 5) - 1]
+			ENEMY_ARCHETYPES[clampi(spider_variant, 1, 6) - 1]
 			as EnemyArchetype
 		)
 	if hp <= 0:
@@ -1512,6 +1741,8 @@ func _configure_spider_role() -> void:
 			_role = SpiderRole.LUNGER
 		"flyer":
 			_role = SpiderRole.FLYER
+		"flyer_slam":
+			_role = SpiderRole.SLAM_FLYER
 		_:
 			_role = SpiderRole.CHARGER
 
@@ -1593,6 +1824,8 @@ func _blockout_color() -> Color:
 			return FLAT.ENEMY_ARMORED
 		SpiderRole.FLYER:
 			return FLAT.ENEMY_FLYER
+		SpiderRole.SLAM_FLYER:
+			return Color(0.73, 0.56, 0.95, 1.0)
 		_:
 			return FLAT.ENEMY
 
@@ -1666,6 +1899,21 @@ func _create_boss_attack_warnings() -> void:
 	boss_charge_warning = _create_attack_path_warning("BossChargeWarning")
 	boss_ring_warning = _create_attack_path_warning("BossRingWarning")
 	boss_sweep_warning = _create_attack_path_warning("BossSweepWarning")
+	var tornado_texture := _load_spider_sheet(FX_TORNADO_ATLAS)
+	if tornado_texture != null:
+		_sweep_tornado = Sprite2D.new()
+		_sweep_tornado.name = "SweepTornado"
+		_sweep_tornado.texture = tornado_texture
+		_sweep_tornado.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_sweep_tornado.region_enabled = true
+		_sweep_tornado.region_rect = Rect2(Vector2.ZERO, FX_TORNADO_FRAME)
+		_sweep_tornado.scale = Vector2.ONE * FX_TORNADO_SCALE
+		_sweep_tornado.offset = FX_TORNADO_OFFSET
+		# World-space z above the ground and platform art even though warnings sit on Actors (-10).
+		_sweep_tornado.z_as_relative = false
+		_sweep_tornado.z_index = 6
+		_sweep_tornado.visible = false
+		add_child(_sweep_tornado)
 	var edge := Polygon2D.new()
 	edge.name = "HitboxEdge"
 	edge.color = Color(1.0, 0.10, 0.06, 0.88)
@@ -1682,6 +1930,8 @@ func _hide_boss_warnings() -> void:
 	]:
 		if is_instance_valid(warning):
 			warning.visible = false
+	if is_instance_valid(_sweep_tornado):
+		_sweep_tornado.visible = false
 	boss_ring_active = false
 
 
@@ -1894,13 +2144,12 @@ func _punish_hit() -> void:
 	if not punish_hint_shown:
 		punish_hint_shown = true
 		_show_punish_hint()
-	# 0 is fire, 1 is heal: a plain fair coin, no streak correction and no pity.
-	if punish_rng.randi_range(0, 1) == 0:
-		punish_fire_rolls += 1
-		_begin_punish_fire()
-	else:
+	if punish_rng.randf() < boss_heal_chance:
 		punish_heal_rolls += 1
 		_punish_heal()
+	else:
+		punish_fire_rolls += 1
+		_begin_punish_fire()
 
 
 ## Tests seed the roll here so an outcome can be forced without a debug hook.
@@ -1936,6 +2185,7 @@ func _punish_heal() -> void:
 	)
 	hit_flash_time = PUNISH_HEAL_FLASH_TIME
 	$Name.text = "Dragon Lady: Heal!"
+	_spawn_heal_plus_particles()
 	var current_scene := get_tree().current_scene
 	if is_instance_valid(current_scene) and current_scene.has_method("combat_feedback"):
 		current_scene.combat_feedback(
@@ -1966,6 +2216,49 @@ func _begin_punish_fire() -> void:
 	_pump_boss_queue()
 
 
+## A burst of green plus sparkles (see heal_plus_atlas.png) that lifts off her
+## when the guard heals her.
+func _spawn_heal_plus_particles() -> void:
+	var texture := _load_spider_sheet(FX_HEAL_ATLAS)
+	if texture == null:
+		return
+	var burst := Node2D.new()
+	burst.name = "HealPlusBurst"
+	burst.z_as_relative = false
+	burst.z_index = 8
+	add_child(burst)
+	for index in range(7):
+		var plus := Sprite2D.new()
+		plus.texture = texture
+		plus.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		plus.region_enabled = true
+		plus.region_rect = Rect2(Vector2.ZERO, FX_HEAL_FRAME)
+		plus.scale = Vector2(2.0, 2.0)
+		var offset_x := float((index * 37) % 81 - 40)
+		var offset_y := -70.0 - float((index * 23) % 60)
+		plus.position = Vector2(offset_x, offset_y)
+		burst.add_child(plus)
+		var tween := plus.create_tween()
+		tween.set_parallel(true)
+		tween.tween_property(
+			plus, "position:y", plus.position.y - 70.0 - float(index % 3) * 14.0, 0.85
+		).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tween.tween_property(
+			plus, "position:x", plus.position.x + float((index % 2) * 2 - 1) * 14.0, 0.85
+		)
+		for frame in range(FX_HEAL_FRAMES):
+			tween.tween_callback(
+				func() -> void:
+					plus.region_rect = Rect2(
+						Vector2(float(frame) * FX_HEAL_FRAME.x, 0.0), FX_HEAL_FRAME
+					)
+			).set_delay(float(frame) * 0.13 + float(index) * 0.02)
+		tween.tween_property(plus, "modulate:a", 0.0, 0.3).set_delay(0.6)
+	var cleanup := burst.create_tween()
+	cleanup.tween_interval(1.1)
+	cleanup.tween_callback(burst.queue_free)
+
+
 func _start_punish_fire() -> void:
 	punish_fire_queued = false
 	punish_fire_active = true
@@ -1984,8 +2277,74 @@ func _start_punish_fire() -> void:
 	punish_fire_warning = _create_attack_path_warning("BossPunishFireWarning")
 	punish_fire_warning.global_position = punish_fire_center
 	_paint_punish_fire(Color(1.0, 0.06, 0.02, 0.32))
+	_build_punish_fire_flames()
+	_punish_fire_fx_clock = 0.0
 	AudioManager.play_sfx("boss_windup")
 	$Name.text = "Dragon Lady: Fire!"
+
+
+## Ring of animated pixel flames laid over the fire circle, skipping the gap
+## the ring leaves open. Built once per punish fire from the fire atlas.
+func _build_punish_fire_flames() -> void:
+	_punish_fire_flame_sprites.clear()
+	_punish_fire_flames = null
+	if not is_instance_valid(punish_fire_warning):
+		return
+	var texture := _load_spider_sheet(FX_FIRE_ATLAS)
+	var hitbox := punish_fire_warning.get_node_or_null("Hitbox") as Polygon2D
+	if texture == null or hitbox == null:
+		return
+	if is_instance_valid(_punish_fire_flames):
+		_punish_fire_flames.queue_free()
+	var flames := Node2D.new()
+	flames.name = "PunishFireFlames"
+	flames.z_as_relative = false
+	flames.z_index = 5
+	add_child(flames)
+	flames.global_position = punish_fire_center
+	_punish_fire_flames = flames
+	for index in range(28):
+		var angle := TAU * float(index) / 28.0
+		var point := Vector2(cos(angle), sin(angle)) * PUNISH_FIRE_RADIUS
+		if not Geometry2D.is_point_in_polygon(point, hitbox.polygon):
+			continue
+		var flame := Sprite2D.new()
+		flame.texture = texture
+		flame.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		flame.region_enabled = true
+		flame.region_rect = Rect2(Vector2.ZERO, FX_FIRE_FRAME)
+		# Bottom-centre anchored: the flame stands on the ring and burns upward.
+		flame.centered = false
+		flame.offset = FX_FIRE_ANCHOR_OFFSET
+		flame.position = point
+		flame.set_meta("base_position", point)
+		flame.scale = Vector2.ONE * FX_FIRE_SCALE
+		flame.visible = false
+		flames.add_child(flame)
+		_punish_fire_flame_sprites.append(flame)
+
+
+func _update_punish_fire_flames(delta: float) -> void:
+	if _punish_fire_flame_sprites.is_empty():
+		return
+	_punish_fire_fx_clock += delta
+	var frame := int(_punish_fire_fx_clock / FX_FIRE_FRAME_TIME) % FX_FIRE_FRAMES
+	for index in range(_punish_fire_flame_sprites.size()):
+		var flame := _punish_fire_flame_sprites[index]
+		if not is_instance_valid(flame):
+			continue
+		flame.region_rect = Rect2(
+			Vector2(float((frame + index) % FX_FIRE_FRAMES) * FX_FIRE_FRAME.x, 0.0),
+			FX_FIRE_FRAME
+		)
+		flame.visible = punish_fire_active and punish_fire_burning
+		var base: Vector2 = flame.get_meta("base_position", Vector2.ZERO)
+		flame.position = base + Vector2(
+			0.0, -2.0 - 2.0 * sin(_punish_fire_fx_clock * 10.0 + float(index))
+		)
+		flame.scale = Vector2.ONE * (FX_FIRE_SCALE * (1.0 + 0.04 * sin(
+			_punish_fire_fx_clock * 12.0 + float(index) * 1.7
+		)))
 
 
 func _paint_punish_fire(tint: Color) -> void:
@@ -2000,14 +2359,15 @@ func _paint_punish_fire(tint: Color) -> void:
 
 
 func _update_punish_fire(delta: float) -> void:
-	punish_roll_debounce = maxf(0.0, punish_roll_debounce - delta)
-	punish_fire_cooldown = maxf(0.0, punish_fire_cooldown - delta)
+	punish_roll_debounce = maxf(0.0, punish_roll_debounce - delta * boss_speed_scale)
+	punish_fire_cooldown = maxf(0.0, punish_fire_cooldown - delta * boss_speed_scale)
+	_update_punish_fire_flames(delta)
 	if not punish_fire_active:
 		return
 	if _dead or not boss_fight_active:
 		_end_punish_fire()
 		return
-	punish_fire_clock -= delta
+	punish_fire_clock -= delta * boss_speed_scale
 	if punish_fire_clock <= 0.0:
 		if not punish_fire_burning:
 			punish_fire_burning = true
@@ -2026,9 +2386,9 @@ func _update_punish_fire(delta: float) -> void:
 			_end_punish_fire()
 			return
 	if punish_fire_burning and boss_fire_rings > 1:
-		punish_fire_spin += PUNISH_FIRE_SPIN_SPEED * delta
-		if is_instance_valid(punish_fire_warning):
-			punish_fire_warning.rotation = punish_fire_spin
+		punish_fire_spin += PUNISH_FIRE_SPIN_SPEED * delta * boss_speed_scale
+	if is_instance_valid(punish_fire_warning):
+		punish_fire_warning.rotation = punish_fire_spin
 	_burn_punish_fire()
 	_burn_punish_projectiles()
 
@@ -2064,6 +2424,10 @@ func _end_punish_fire() -> void:
 	if is_instance_valid(punish_fire_warning):
 		punish_fire_warning.queue_free()
 	punish_fire_warning = null
+	if is_instance_valid(_punish_fire_flames):
+		_punish_fire_flames.queue_free()
+	_punish_fire_flames = null
+	_punish_fire_flame_sprites.clear()
 	if boss:
 		$Name.text = "Dragon Lady"
 
@@ -2092,6 +2456,11 @@ func _start_boss_sweep() -> void:
 		boss_arena_half_width - BOSS_SWEEP_HIT_HALF_WIDTH,
 		0.0
 	)
+	_sweep_fx_clock = 0.0
+	if is_instance_valid(_sweep_tornado):
+		_sweep_tornado.visible = true
+		_sweep_tornado.region_rect = Rect2(Vector2.ZERO, FX_TORNADO_FRAME)
+		_sweep_tornado.global_position = Vector2(boss_sweep_x, boss_sweep_y)
 	boss_sweep_x = boss_home_x - sweep_half_width * boss_sweep_direction
 	direction = boss_sweep_direction
 	$Sprite2D.flip_h = direction < 0.0
@@ -2111,13 +2480,14 @@ func _start_boss_sweep() -> void:
 
 
 func _boss_sweep_speed() -> float:
-	return BOSS_SWEEP_SPEED if boss_phase < 3 else BOSS_SWEEP_SPEED_PHASE3
+	return (BOSS_SWEEP_SPEED if boss_phase < 3 else BOSS_SWEEP_SPEED_PHASE3) * boss_speed_scale
 
 
 func _boss_sweep_duration() -> float:
+	var base_speed := BOSS_SWEEP_SPEED if boss_phase < 3 else BOSS_SWEEP_SPEED_PHASE3
 	return maxf(
 		maxf(boss_arena_half_width - BOSS_SWEEP_HIT_HALF_WIDTH, 0.0) * 2.0
-		/ _boss_sweep_speed(),
+		/ base_speed,
 		0.1
 	)
 
@@ -2129,9 +2499,18 @@ func _update_boss_sweep_marker() -> void:
 	var edge := boss_sweep_warning.get_node_or_null("HitboxEdge") as Node2D
 	if is_instance_valid(edge):
 		edge.position.x = boss_sweep_x - boss_home_x
+	if is_instance_valid(_sweep_tornado):
+		_sweep_tornado.global_position = Vector2(boss_sweep_x, boss_sweep_y)
+		_sweep_tornado.visible = boss_sweep_warning.visible
 
 
 func _update_boss_sweep(delta: float) -> void:
+	_sweep_fx_clock += delta
+	if is_instance_valid(_sweep_tornado):
+		var tornado_frame := int(_sweep_fx_clock / FX_FRAME_TIME) % FX_TORNADO_FRAMES
+		_sweep_tornado.region_rect = Rect2(
+			Vector2(float(tornado_frame) * FX_TORNADO_FRAME.x, 0.0), FX_TORNADO_FRAME
+		)
 	var sweep_limit := maxf(boss_arena_half_width - BOSS_SWEEP_HIT_HALF_WIDTH, 0.0)
 	boss_sweep_x = clampf(
 		boss_sweep_x + boss_sweep_direction * _boss_sweep_speed() * delta,
@@ -2174,6 +2553,9 @@ func _read_boss_variant() -> void:
 		return
 	boss_player_damage = maxi(1, int(data.boss_player_damage))
 	boss_speed_scale = maxf(0.1, float(data.boss_speed_scale))
+	boss_start_phase = clampi(int(data.boss_start_phase), 1, 3)
+	boss_phase = boss_start_phase
+	boss_heal_chance = clampf(float(data.boss_heal_chance), 0.0, 1.0)
 	boss_fire_rings = maxi(1, int(data.boss_fire_rings))
 	punish_fire_rings_left = boss_fire_rings
 
@@ -2576,7 +2958,8 @@ func _begin_boss_strike() -> void:
 			$Sprite2D.modulate = Color(1.0, 0.18, 0.18)
 		BOSS_ATTACK_CHARGE:
 			boss_charge_travelled = 0.0
-			attack_clock = maxf(boss_charge_distance / _boss_charge_speed(), 0.1)
+			var base_charge_speed := BOSS_CHARGE_SPEED if boss_phase < 3 else BOSS_CHARGE_SPEED_PHASE3
+			attack_clock = maxf(boss_charge_distance / base_charge_speed, 0.1)
 			if is_instance_valid(boss_charge_warning):
 				boss_charge_warning.visible = false
 			direction = boss_charge_direction
@@ -2625,7 +3008,7 @@ func _start_boss_charge_warning() -> void:
 
 
 func _boss_charge_speed() -> float:
-	return BOSS_CHARGE_SPEED if boss_phase < 3 else BOSS_CHARGE_SPEED_PHASE3
+	return (BOSS_CHARGE_SPEED if boss_phase < 3 else BOSS_CHARGE_SPEED_PHASE3) * boss_speed_scale
 
 
 func _update_boss_strike(delta: float) -> void:
@@ -2691,12 +3074,15 @@ func _advance_boss_plan() -> void:
 func _update_boss_movement(_delta: float) -> void:
 	if not boss:
 		return
+	if not boss_fight_active:
+		velocity.x = 0.0
+		return
 	match attack_state:
 		BOSS_STEP_REPOSITION:
 			velocity.x = (
 				0.0
 				if _boss_reached_anchor()
-				else boss_move_direction * BOSS_REPOSITION_SPEED
+				else boss_move_direction * BOSS_REPOSITION_SPEED * boss_speed_scale
 			)
 		BOSS_STEP_STRIKE:
 			velocity.x = (
@@ -2708,7 +3094,7 @@ func _update_boss_movement(_delta: float) -> void:
 			if boss_phase == 1:
 				velocity.x = 0.0
 			else:
-				var move_speed := 55.0 if boss_phase == 2 else 85.0
+				var move_speed := (55.0 if boss_phase == 2 else 85.0) * boss_speed_scale
 				if absf(global_position.x - boss_home_x) > 260.0:
 					direction *= -1.0
 				velocity.x = direction * move_speed
@@ -2748,16 +3134,37 @@ func _update_boss_visual(delta: float) -> void:
 		&"walk":
 			frame_index = 1 + int(boss_animation_clock * 5.0) % 2
 		&"telegraph":
-			frame_index = 3
+			match boss_attack_kind:
+				BOSS_ATTACK_SWEEP:
+					frame_index = 10 if int(boss_animation_clock * 10.0) % 2 == 0 else 8
+				BOSS_ATTACK_CHARGE:
+					frame_index = 14
+				BOSS_ATTACK_RING:
+					frame_index = 12
+				_:
+					frame_index = 3
 		&"strike":
-			frame_index = 4
+			match boss_attack_kind:
+				BOSS_ATTACK_SWEEP:
+					frame_index = 11
+				BOSS_ATTACK_CHARGE:
+					frame_index = 15 if int(boss_animation_clock * 16.0) % 2 == 0 else 14
+				BOSS_ATTACK_RING:
+					frame_index = 13 if int(boss_animation_clock * 12.0) % 2 == 0 else 12
+				_:
+					frame_index = 4
 		&"hurt":
 			frame_index = 5
 		&"defeat":
 			frame_index = 6
 	var sprite := $Sprite2D as Sprite2D
+	var frame_column := frame_index % BOSS_ANIMATION_COLUMNS
+	var frame_row := floori(float(frame_index) / float(BOSS_ANIMATION_COLUMNS))
 	sprite.region_rect = Rect2(
-		Vector2(float(frame_index) * BOSS_ANIMATION_FRAME_SIZE.x, 0.0),
+		Vector2(
+			float(frame_column) * BOSS_ANIMATION_FRAME_SIZE.x,
+			float(frame_row) * BOSS_ANIMATION_FRAME_SIZE.y
+		),
 		BOSS_ANIMATION_FRAME_SIZE
 	)
 
@@ -2827,11 +3234,10 @@ func take_hit(damage: int = 1, from_melee: bool = false) -> void:
 	if boss:
 		var phase_three_threshold := roundi(float(boss_max_hp) * 0.35)
 		var phase_two_threshold := roundi(float(boss_max_hp) * 0.65)
-		boss_phase = (
-			3
-			if hp <= phase_three_threshold
-			else (2 if hp <= phase_two_threshold else 1)
-		)
+		if boss_start_phase >= 2:
+			boss_phase = 3 if hp <= phase_three_threshold else maxi(2, boss_start_phase)
+		else:
+			boss_phase = 3 if hp <= phase_three_threshold else (2 if hp <= phase_two_threshold else 1)
 		if boss_phase != previous_phase:
 			attack_state = BOSS_STEP_IDLE
 			attack_clock = 0.45
@@ -2897,6 +3303,8 @@ func _on_contact_body_entered(body: Node2D) -> void:
 	if emerge_clock > 0.0:
 		return
 	if body.is_in_group("player"):
+		if body.has_method("is_damage_invulnerable") and body.call("is_damage_invulnerable"):
+			return
 		var player_above_enemy := body.global_position.y < global_position.y - 32.0
 		if not boss and hp < 5 and player_above_enemy:
 			var stagger_ready := melee_stagger_armed

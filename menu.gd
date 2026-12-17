@@ -3,9 +3,6 @@ extends Control
 const LEVEL_CATALOG := preload("res://level_catalog.gd")
 ## The emblem and palette the menu identity is built on.
 const LOGO_PATH := "res://assets/generated/ui/baby_dragon_logo-20261216-234403-1012256949.png"
-const FLAT := preload("res://flat_visuals.gd")
-const NPC_CALM := FLAT.NPC
-const NPC_ALARMED := Color(1.0, 0.62, 0.28, 1.0)
 ## Picker order: the values match GameSettings.difficulty, and each name is also
 ## the button name under DifficultyPicker/Options.
 const DIFFICULTY_NAMES := ["Story", "Adventure", "Challenge"]
@@ -47,15 +44,12 @@ var change_scene_on_navigation := true
 @onready var level_select_rows: VBoxContainer = $LevelSelectPanel/Rows
 @onready var picker_panel: Panel = $DifficultyPicker
 @onready var picker_options: VBoxContainer = $DifficultyPicker/Options
-@onready var story_car: ColorRect = $Story/KidnappingVehicle
-@onready var mommy_reaction: ColorRect = $Story/MommyReaction
 var _binding_buttons: Dictionary = {}
 var _level_preview_frame: Panel
 var _level_preview_image: TextureRect
 var _level_preview_caption: Label
 var _rebinding_action := ""
 var _rebinding_device := ""
-var _story_animation_time := 0.0
 var _picker_source := PICKER_FROM_MENU
 var _pending_level_order := 0
 var _chosen_difficulty := -1
@@ -63,10 +57,10 @@ var _chosen_difficulty := -1
 func _ready() -> void:
 	_apply_menu_identity()
 	AudioManager.play_menu_music()
-	mommy_reaction.color = NPC_CALM
 	$VBox/Start.pressed.connect(start_story)
 	$VBox/Continue.pressed.connect(continue_adventure)
 	$VBox/Controls.pressed.connect(open_controls)
+	$VBox/Tutorial.pressed.connect(start_tutorial)
 	$VBox/Settings.pressed.connect(open_settings)
 	$VBox/LevelSelect.pressed.connect(open_level_select)
 	$Story/Begin.pressed.connect(begin_adventure)
@@ -86,17 +80,16 @@ func _ready() -> void:
 	settings_panel.closed.connect(_on_settings_closed)
 	_wire_difficulty_picker()
 	_build_binding_rows()
+	if GameState.start_story_requested:
+		GameState.start_story_requested = false
+		start_story()
 
-func _process(delta: float) -> void:
-	if not $Story.visible:
-		return
-	_story_animation_time += delta
-	# Flat stand-in for the old two-frame reaction: Mommy's block warms up as
-	# the kidnappers drive off.
-	var reaction := clampf(_story_animation_time / 0.65, 0.0, 1.0)
-	mommy_reaction.color = NPC_CALM.lerp(NPC_ALARMED, reaction)
-	story_car.position.x = 430.0 + clampf((_story_animation_time - 0.8) * 120.0, 0.0, 400.0)
-	story_car.visible = story_car.position.x < 820.0
+
+## The Tutorial is its own small level; the flag tells gameplay to load it
+## instead of the saved story stage.
+func start_tutorial() -> void:
+	GameState.tutorial_requested = true
+	_leave_menu("res://gameplay.tscn")
 
 ## One button per difficulty plus Back. Neighbours are wired by hand so focus
 ## moves through the picker in reading order on a keyboard or gamepad too.
@@ -132,10 +125,6 @@ func _show_story() -> void:
 	$VBox.visible = false
 	controls_panel.visible = false
 	settings_panel.visible = false
-	_story_animation_time = 0.0
-	mommy_reaction.color = NPC_CALM
-	story_car.position.x = 430.0
-	story_car.visible = true
 	$Story.visible = true
 	$Story/Begin.grab_focus()
 
@@ -256,15 +245,18 @@ func _build_binding_rows() -> void:
 		var action: String = binding[0]
 		var label := Label.new()
 		label.text = binding[1]
-		label.custom_minimum_size = Vector2(175.0, 36.0)
+		label.custom_minimum_size = Vector2(175.0, 33.0)
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", 16)
 		binding_rows.add_child(label)
 		var keyboard_button := Button.new()
-		keyboard_button.custom_minimum_size = Vector2(220.0, 36.0)
+		keyboard_button.custom_minimum_size = Vector2(220.0, 33.0)
+		_style_compact_binding_button(keyboard_button)
 		keyboard_button.pressed.connect(_begin_rebinding.bind(action, "keyboard"))
 		binding_rows.add_child(keyboard_button)
 		var gamepad_button := Button.new()
-		gamepad_button.custom_minimum_size = Vector2(250.0, 36.0)
+		gamepad_button.custom_minimum_size = Vector2(250.0, 33.0)
+		_style_compact_binding_button(gamepad_button)
 		gamepad_button.pressed.connect(_begin_rebinding.bind(action, "gamepad"))
 		binding_rows.add_child(gamepad_button)
 		_binding_buttons[action] = {
@@ -272,6 +264,19 @@ func _build_binding_rows() -> void:
 			"gamepad": gamepad_button
 		}
 	_update_binding_buttons()
+
+
+## Short forest-and-gold buttons for the binding grid: the shared button look
+## with tighter margins so all twelve rows fit above the status line and Back.
+func _style_compact_binding_button(button: Button) -> void:
+	for state in UiTheme.BUTTON_STATES:
+		var style := UiTheme.button_style(state).duplicate() as StyleBoxFlat
+		style.content_margin_left = 6.0
+		style.content_margin_right = 6.0
+		style.content_margin_top = 2.0
+		style.content_margin_bottom = 2.0
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_font_size_override("font_size", 15)
 
 func _begin_rebinding(action: String, device: String) -> void:
 	_rebinding_action = action
@@ -392,14 +397,16 @@ func _build_level_row(level_data: LevelData) -> Button:
 	button.text = level_data.level_name
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.expand_icon = true
-	button.icon_max_width = 104
+	button.add_theme_constant_override("icon_max_width", 104)
 	button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var hero_path := _level_hero_path(level_data)
 	if not hero_path.is_empty():
 		button.icon = load(hero_path) as Texture2D
 	button.disabled = not GameState.can_access_level(level_data.level_order)
-	# Locked rows keep their art, darkened, beside the disabled button look.
-	button.add_theme_color_override("icon_disabled_color", Color(0.34, 0.36, 0.4, 0.85))
+	# Locked rows keep their art, darkened with the palette's locked tone.
+	button.add_theme_color_override(
+		"icon_disabled_color", Color(UiTheme.LOCKED.r, UiTheme.LOCKED.g, UiTheme.LOCKED.b, 0.85)
+	)
 	button.add_theme_color_override("icon_normal_color", Color.WHITE)
 	button.focus_entered.connect(_show_level_preview.bind(level_data))
 	button.pressed.connect(
@@ -428,7 +435,7 @@ func _build_level_preview() -> void:
 	_level_preview_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_level_preview_frame.position = Vector2(418.0, 80.0)
 	_level_preview_frame.size = Vector2(334.0, 190.0)
-	_level_preview_frame.add_theme_stylebox_override("panel", UiTheme.panel_style())
+	UiTheme.style_panel(_level_preview_frame)
 	level_select_panel.add_child(_level_preview_frame)
 	_level_preview_image = TextureRect.new()
 	_level_preview_image.name = "Image"
@@ -447,9 +454,7 @@ func _build_level_preview() -> void:
 	_level_preview_caption.size = Vector2(334.0, 64.0)
 	_level_preview_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_level_preview_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_level_preview_caption.add_theme_font_override("font", UiTheme.title_font())
-	_level_preview_caption.add_theme_font_size_override("font_size", 20)
-	_level_preview_caption.add_theme_color_override("font_color", UiTheme.GOLD)
+	UiTheme.style_heading(_level_preview_caption, 20)
 	level_select_panel.add_child(_level_preview_caption)
 
 
@@ -461,9 +466,7 @@ func _show_level_preview(level_data: LevelData) -> void:
 		load(hero_path) as Texture2D if not hero_path.is_empty() else null
 	)
 	var unlocked := GameState.can_access_level(level_data.level_order)
-	_level_preview_image.modulate = (
-		Color.WHITE if unlocked else Color(0.42, 0.45, 0.5, 1.0)
-	)
+	_level_preview_image.modulate = Color.WHITE if unlocked else UiTheme.LOCKED.darkened(0.2)
 	_level_preview_image.visible = _level_preview_image.texture != null
 	_level_preview_caption.text = "%d. %s%s" % [
 		level_data.level_order,
@@ -530,29 +533,31 @@ func _apply_menu_identity() -> void:
 	if logo != null and is_instance_valid(portrait):
 		portrait.texture = logo
 	var menu_column := $VBox as VBoxContainer
-	menu_column.add_theme_constant_override("separation", 15)
+	menu_column.add_theme_constant_override("separation", 10)
+	# Six buttons (Continue included) plus portrait, title and tagline must fit
+	# the 640 px column; compact rows and a slightly smaller logo keep it clean.
+	if is_instance_valid(portrait):
+		portrait.custom_minimum_size = Vector2(150.0, 150.0)
+	for button in [$VBox/Start, $VBox/Continue, $VBox/LevelSelect, $VBox/Tutorial, $VBox/Controls, $VBox/Settings]:
+		if button is Button:
+			(button as Button).custom_minimum_size = Vector2(260.0, 44.0)
 	for label in [title_label, $VBox/Tagline as Label]:
-		label.add_theme_color_override("font_outline_color", UiTheme.NIGHT)
-		label.add_theme_constant_override("outline_size", 6)
-	$VBox/Tagline.add_theme_color_override(
-		"font_color", Color(UiTheme.CREAM.r, UiTheme.CREAM.g, UiTheme.CREAM.b, 0.82)
-	)
+		UiTheme.outline_label(label, 6)
+	($VBox/Tagline as Label).add_theme_color_override("font_color", UiTheme.CREAM_DIM)
 	# The painted forest replaces the flat block behind everything.
 	var flat_backdrop := get_node_or_null("Backdrop") as ColorRect
 	if is_instance_valid(flat_backdrop):
 		flat_backdrop.visible = false
 	for panel in [controls_panel, level_select_panel, picker_panel]:
-		if is_instance_valid(panel):
-			panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
+		UiTheme.style_panel(panel)
 	for panel in [$Story as Panel, settings_panel as Panel]:
-		if is_instance_valid(panel):
-			panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
-	_style_heading(title_label, 44)
+		UiTheme.style_panel(panel)
+	_style_heading(title_label, 38)
 	for path in ["Story/Title", "ControlsPanel/Title", "LevelSelectPanel/Title", "DifficultyPicker/Title"]:
 		var heading := get_node_or_null(path) as Label
 		if is_instance_valid(heading):
 			_style_heading(heading, 28 if path.begins_with("Level") or path.begins_with("Difficulty") else 30)
-	for button_name in ["Start", "Continue", "LevelSelect", "Controls", "Settings"]:
+	for button_name in ["Start", "Continue", "LevelSelect", "Tutorial", "Controls", "Settings"]:
 		_style_button($VBox.get_node_or_null(button_name) as Button)
 	for button_path in [
 		"Story/Begin",
@@ -571,19 +576,17 @@ func _apply_menu_identity() -> void:
 
 
 func _style_heading(label: Label, font_size: int) -> void:
-	if not is_instance_valid(label):
-		return
-	label.add_theme_font_override("font", UiTheme.title_font())
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", UiTheme.GOLD)
+	UiTheme.style_heading(label, font_size)
 
 
 func _style_button(button: Button, compact: bool = false) -> void:
 	if not is_instance_valid(button):
 		return
-	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-		var style := _compact_style(state) if compact else UiTheme.button_style(state)
-		button.add_theme_stylebox_override(state, style)
+	if not compact:
+		UiTheme.style_button(button)
+		return
+	for state in UiTheme.BUTTON_STATES:
+		button.add_theme_stylebox_override(state, _compact_style(state))
 	button.add_theme_color_override("font_color", UiTheme.CREAM)
 	button.add_theme_color_override("font_hover_color", UiTheme.GOLD)
 	button.add_theme_color_override("font_pressed_color", UiTheme.GOLD)

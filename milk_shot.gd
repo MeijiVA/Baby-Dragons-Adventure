@@ -23,24 +23,36 @@ func _ready() -> void:
 	hit_limit = 999 if burst else 1
 	if burst:
 		_configure_laser()
+	else:
+		_add_projectile_trail()
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
-	_add_hitbox_indicator()
 
-func _add_hitbox_indicator() -> void:
-	var indicator := Line2D.new()
-	indicator.name = "HitboxIndicator"
-	indicator.points = PackedVector2Array([
-		Vector2(-24.0, -24.0),
-		Vector2(24.0, -24.0),
-		Vector2(24.0, 24.0),
-		Vector2(-24.0, 24.0),
-		Vector2(-24.0, -24.0)
-	])
-	indicator.width = 2.0
-	indicator.default_color = Color(1.0, 0.18, 0.08, 0.9)
-	indicator.z_index = 4
-	add_child(indicator)
+
+func _add_projectile_trail() -> void:
+	var trail := CPUParticles2D.new()
+	trail.name = "ProjectileTrail"
+	trail.amount = 10
+	trail.lifetime = 0.2
+	trail.emission_shape = CPUParticles2D.EMISSION_SHAPE_POINT
+	trail.direction = Vector2.LEFT
+	trail.spread = 14.0
+	trail.initial_velocity_min = 24.0
+	trail.initial_velocity_max = 76.0
+	trail.gravity = Vector2.ZERO
+	trail.scale_amount_min = 1.5
+	trail.scale_amount_max = 3.5
+	trail.color = Color(0.32, 0.82, 1.0, 0.82)
+	trail.local_coords = false
+	trail.z_index = -1
+	trail.emitting = false
+	add_child(trail)
+	call_deferred("_start_projectile_trail", trail)
+
+
+func _start_projectile_trail(trail: CPUParticles2D) -> void:
+	if is_instance_valid(trail) and is_inside_tree():
+		trail.emitting = true
 
 func _configure_laser() -> void:
 	var sprite := get_node_or_null("ProjectileVisual") as CanvasItem

@@ -23,11 +23,14 @@ func setup(owner: Node2D) -> void:
 	debug_panel.position = Vector2(20.0, 100.0)
 	debug_panel.size = Vector2(460.0, 310.0)
 	debug_panel.visible = false
+	UiTheme.apply_pixel_ui(debug_panel)
+	UiTheme.style_panel(debug_panel)
 	debug_layer.add_child(debug_panel)
 	debug_label = Label.new()
 	debug_label.position = Vector2(14.0, 10.0)
 	debug_label.size = Vector2(432.0, 290.0)
 	debug_label.add_theme_font_size_override("font_size", 18)
+	debug_label.add_theme_color_override("font_color", UiTheme.CREAM)
 	debug_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	debug_panel.add_child(debug_label)
 	_update_debug_label()

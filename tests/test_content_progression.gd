@@ -36,8 +36,8 @@ func _init() -> void:
 	assert(level_1.coin_count == 23)
 	assert(level_2.coin_count == 32)
 	assert(level_3.coin_count == 22)
-	assert(_route_coins_before_shop(level_1) == 12)
-	assert(_route_coins_before_shop(level_2) == 18)
+	assert(_route_coins_before_shop(level_1) == 13)
+	assert(_route_coins_before_shop(level_2) == 19)
 	assert(_route_coins_before_shop(level_3) == 12)
 	assert(
 		floori(float(_route_coins_before_shop(level_1)) * 0.7)
@@ -132,6 +132,8 @@ func _init() -> void:
 	retention_state.coins = 100
 	retention_state.begin_level_stats(1)
 	assert(retention_state.buy_boots())
+	assert(retention_state.equipped_in(&"boots") == &"boots")
+	assert(retention_state.double_jump_active())
 	var dash_boost := load("res://combat_upgrades/dash_boost.tres") as CombatUpgrade
 	var multi_shot := load("res://combat_upgrades/multi_shot.tres") as CombatUpgrade
 	var charged_melee := load("res://combat_upgrades/charged_melee.tres") as CombatUpgrade
@@ -139,6 +141,11 @@ func _init() -> void:
 	assert(multi_shot.cost == 10)
 	assert(charged_melee.cost == 10)
 	assert(retention_state.buy_combat_upgrade(dash_boost))
+	assert(not retention_state.dash_active())
+	assert(retention_state.equip(&"boots", &"dash_boost"))
+	assert(retention_state.dash_active())
+	assert(not retention_state.double_jump_active())
+	assert(retention_state.equip(&"boots", &"boots"))
 	assert(not retention_state.buy_wing_boost())
 	assert(not retention_state.buy_combat_upgrade(charged_melee))
 	retention_state.begin_level_stats(2)
@@ -146,7 +153,10 @@ func _init() -> void:
 	assert(retention_state.boots_purchased)
 	assert(retention_state.has_combat_upgrade(&"dash_boost"))
 	assert(retention_state.buy_wing_boost())
+	assert(retention_state.equipped_in(&"body") == &"wing_boost")
 	assert(retention_state.buy_combat_upgrade(multi_shot))
+	assert(retention_state.equipped_in(&"weapon") == &"multi_shot")
+	assert(retention_state.multi_shot_active())
 	assert(not retention_state.buy_combat_upgrade(charged_melee))
 	assert(retention_state.buy_heart_container())
 	assert(retention_state.max_hearts == 4)
@@ -157,7 +167,12 @@ func _init() -> void:
 	assert(retention_state.has_combat_upgrade(&"multi_shot"))
 	assert(retention_state.max_hearts == 4)
 	assert(retention_state.buy_wall_grips())
+	assert(retention_state.equipped_in(&"body") == &"wing_boost")
 	assert(retention_state.buy_combat_upgrade(charged_melee))
+	assert(retention_state.equipped_in(&"weapon") == &"multi_shot")
+	assert(retention_state.equip(&"weapon", &"charged_melee"))
+	assert(retention_state.claw_charge_active())
+	assert(retention_state.equip(&"weapon", &"multi_shot"))
 	assert(retention_state.buy_heart_container())
 	assert(retention_state.max_hearts == 5)
 	assert(retention_state.consume_life())
@@ -170,6 +185,19 @@ func _init() -> void:
 	assert(not retention_state.has_combat_upgrade(&"charged_melee"))
 	assert(retention_state.max_hearts == 4)
 	retention_state.free()
+
+	var rollback_gear_state = game_state_script.new()
+	rollback_gear_state.level = 3
+	rollback_gear_state.coins = 100
+	rollback_gear_state.begin_level_stats(3)
+	assert(rollback_gear_state.buy_wall_grips())
+	assert(rollback_gear_state.equipped_in(&"body") == &"wall_grips")
+	assert(rollback_gear_state.buy_combat_upgrade(charged_melee))
+	assert(rollback_gear_state.equipped_in(&"weapon") == &"charged_melee")
+	assert(rollback_gear_state.consume_life())
+	assert(rollback_gear_state.equipped_in(&"body") == &"")
+	assert(rollback_gear_state.equipped_in(&"weapon") == &"")
+	rollback_gear_state.free()
 
 	var retry_state = game_state_script.new()
 	retry_state.level = 4

@@ -6,12 +6,14 @@
 script = ExtResource("1")
 level_name = "Daddy's Rescue"
 level_id = &"daddy_rescue"
+boss_cutscene_lines = Array[Dictionary]([{"speaker": "Distant Laughter", "text": "*laughs maniacally*"}, {"speaker": "Dragon Lady", "text": "You won't free Daddy Dragon that easily, little one!"}])
 level_order = 4
 music_track = 4
 objective = "Objective: Defeat Dragon Lady, then rescue Daddy Dragon"
 intro_title = "Daddy's Rescue"
 intro_message = "Find the prison passage and release Daddy Dragon."
 intro_flag = &"level_4_intro_seen"
+intro_story_lines = Array[Dictionary]([{"speaker": "Castle Prison", "text": "Daddy Dragon is held somewhere deep in this castle prison."}])
 background_paths = Array[String](["res://assets/backgrounds/areas/daddys_castle_prison_01_pixelated.png", "res://assets/backgrounds/areas/daddys_castle_prison_02_pixelated.png", "res://assets/backgrounds/areas/daddys_castle_prison_03_pixelated.png", "res://assets/backgrounds/areas/daddys_castle_prison_04_pixelated.png", "res://assets/backgrounds/areas/daddys_castle_prison_05_pixelated.png", "res://assets/backgrounds/areas/daddys_castle_prison_06_pixelated.png"])
 area_backdrop_path = "res://assets/generated/backgrounds/daddys_prison_hero-20261216-232531-2000409093_pixelated.png"
 ground_art_path = "res://assets/generated/backgrounds/five_cartoon_platform_terrain_tiles_pixelated.png"

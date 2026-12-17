@@ -24,10 +24,12 @@ signal closed
 
 
 func _ready() -> void:
-	# Pixel gold-and-forest look; the scene's own panel stylebox is replaced so
-	# the theme's hard-edged border reaches this panel.
+	# Shared gold-and-forest pixel look: panels, sliders, toggles, the option
+	# menu and tooltips all come from UiTheme.
 	UiTheme.apply_pixel_ui(self)
-	add_theme_stylebox_override("panel", UiTheme.panel_style())
+	UiTheme.style_panel(self)
+	UiTheme.style_heading($Title as Label, 30)
+	UiTheme.style_button($Close as Button)
 	volume_slider.value_changed.connect(GameSettings.set_volume)
 	music_slider.value_changed.connect(GameSettings.set_music_volume)
 	sfx_slider.value_changed.connect(GameSettings.set_sfx_volume)

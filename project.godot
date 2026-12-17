@@ -26,6 +26,7 @@ InputSettings="*res://input_settings.gd"
 GameSettings="*res://settings.gd"
 AudioManager="*res://audio_manager.gd"
 AccessibilityOverlay="*res://accessibility_overlay.gd"
+DeathTransition="*res://death_transition.gd"
 
 [display]
 

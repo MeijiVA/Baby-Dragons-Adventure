@@ -15,6 +15,9 @@ class_name LevelData
 @export var intro_title := ""
 @export_multiline var intro_message := ""
 @export var intro_flag := &""
+## Extra story cards shown right after the intro card, in order.
+## Each entry is {"speaker": String, "text": String}.
+@export var intro_story_lines: Array[Dictionary] = []
 @export var background_paths: Array[String] = []
 @export var area_backdrop_path := ""
 @export var ground_art_path := ""
@@ -71,6 +74,12 @@ class_name LevelData
 @export var boss_player_damage := 1
 ## Multiplier on her attack pacing. Boss 2 runs 5% faster.
 @export var boss_speed_scale := 1.0
+## Starting phase for challenge rematches; the standard campaign boss starts at 1.
+@export_range(1, 3, 1) var boss_start_phase := 1
+## Chance that a guarding-hit punishment heals instead of retaliating with fire.
+@export_range(0.0, 1.0, 0.05) var boss_heal_chance := 0.5
+## Optional health fraction at which the arena ends early and transitions onward.
+@export_range(0.0, 1.0, 0.05) var boss_break_floor_at_hp_fraction := 0.0
 ## Rings the punishment fire throws in sequence.
 @export var boss_fire_rings := 1
 @export var boss_arena_platforms: Array[Dictionary] = []
@@ -85,6 +94,10 @@ class_name LevelData
 @export var rescue_message := ""
 @export var encounter_clear_speaker := ""
 @export_multiline var encounter_clear_text := ""
+## Optional multi-card clear cutscene. Each entry is {"speaker", "text"}; the
+## first card carries the clear story flag and quest, the last card triggers
+## encounter_clear_reaction. Empty keeps the single encounter_clear_text card.
+@export var encounter_clear_lines: Array[Dictionary] = []
 @export var encounter_clear_notice := ""
 @export var encounter_clear_quest := &""
 @export var encounter_clear_reaction := &""

@@ -4,15 +4,19 @@ const MOVING_PLATFORM_SCRIPT := preload("res://moving_platform.gd")
 const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
 const ROUTE_HAZARD_SCRIPT := preload("res://route_hazard.gd")
 const FLAT := preload("res://flat_visuals.gd")
-const SIGN_TEXTURE_PATHS: Array[String] = [
-	"res://assets/sprites/props/warning_sign_yellow.png",
-	"res://assets/sprites/props/wooden_sign_spider_pixel.png",
-	"res://assets/sprites/props/warning_sign_red.png"
-]
+## The two exclamation-mark warning signs that hover above every spike field.
+## They alternate yellow and red every second (route_hazard.gd).
+const WARNING_SIGN_YELLOW_PATH := "res://assets/sprites/props/warning_sign_yellow.png"
+const WARNING_SIGN_RED_PATH := "res://assets/sprites/props/warning_sign_red.png"
 const BRIDGE_SIGN_TEXTURE_PATH := "res://assets/sprites/props/wooden_sign_spider_pixel.png"
 const FLAT_GROUND_Y := 650.0
 const GROUND_BODY_DEPTH := 3000.0
+## Fallback lift when no ground tile art is loaded. With art, the tile is raised
+## by its own transparent top padding so its first solid row lands exactly on the
+## walking surface (route_surface_y): every character, spider, block, sign and
+## spike then rests on the visible grass instead of floating or sinking.
 const GROUND_TEXTURE_RAISE := 18.0
+const GROUND_TOP_COVERAGE := 0.98
 const PLATFORM_TEXTURE_HEIGHT := 68
 const GROUND_END_PADDING := 2400.0
 const BOSS_ARENA_WALL_HEIGHT := 2400.0
@@ -23,6 +27,8 @@ const BRIDGE_SPAWN_INTERVAL := 5.0
 const BRIDGE_SPAWN_STAGGER := 0.2
 const BRIDGE_WAVE_GAP := 1.2
 const BRIDGE_WAVE_X_SPACING := 110.0
+## How far the wooden bridge sign's painted base sinks into the grass.
+const BRIDGE_SIGN_GROUND_SINK := 2.0
 const AMBUSH_ROLE_VARIANTS := {
 	"charger": 1,
 	"ambusher": 2,
@@ -37,9 +43,30 @@ const HAZARD_HEIGHT := 26.0
 const HAZARD_THORNS_SHEET_PATH := "res://assets/backgrounds/forest_thorns_pixelated.png"
 ## Opaque art bounds inside the 1536x1024 sheet (measured from its alpha).
 const HAZARD_THORNS_ART_RECT := Rect2i(156, 54, 1212, 880)
+## The sheet was pixelated in 6 px blocks. At HAZARD_VISUAL_HEIGHT those blocks
+## shrink below one screen pixel, so the cropped art is reduced to its native
+## pixel grid and then downsampled to this many texels tall: each texel becomes
+## a chunky ~2.6 px pixel on screen.
+const HAZARD_THORNS_NATIVE_BLOCK := 6
+const HAZARD_THORNS_PIXEL_HEIGHT := 32
 const HAZARD_VISUAL_HEIGHT := 84.0
 const HAZARD_VISUAL_SINK := 8.0
 const HAZARD_RED_GLOW_COLOR := Color(1.0, 0.2, 0.08, 0.28)
+## Exclamation mark over the spikes: a 128 px sign texture whose triangle art
+## ends at row 109. It hovers a few pixels above the thorn tips and carries a
+## pulsing-looking danger halo (soft ellipse) and a crisp ring outline.
+const HAZARD_WARNING_SIGN_TEXTURE_SIZE := 128.0
+const HAZARD_WARNING_SIGN_ART_BOTTOM := 109.0
+const HAZARD_WARNING_SIGN_SCALE := 0.56
+const HAZARD_WARNING_SIGN_HOVER := 6.0
+const HAZARD_WARNING_SIGN_HALO_RADII := Vector2(48.0, 44.0)
+const HAZARD_WARNING_SIGN_RING_RADII := Vector2(38.0, 36.0)
+const HAZARD_WARNING_SIGN_RING_WIDTH := 4.0
+const HAZARD_WARNING_SIGN_YELLOW_GLOW := Color(1.0, 0.85, 0.2, 0.42)
+const HAZARD_WARNING_SIGN_RED_GLOW := Color(1.0, 0.25, 0.15, 0.42)
+const HAZARD_WARNING_SIGN_YELLOW_RING := Color(1.0, 0.93, 0.4, 0.95)
+const HAZARD_WARNING_SIGN_RED_RING := Color(1.0, 0.36, 0.25, 0.95)
+const HAZARD_WARNING_SIGN_FLICKER_INTERVAL := 1.0
 ## Player movement copied from player.gd and combat_upgrades/dash_boost.tres so
 ## long spike spans are sized against the real numbers.
 const PLAYER_RUN_SPEED := 180.0
@@ -69,9 +96,10 @@ var level_data: LevelData
 var blockout_test_mode := false
 var _platform_tile_texture: Texture2D
 var _ground_tile_texture: Texture2D
+var _ground_texture_raise := GROUND_TEXTURE_RAISE
 var _bridge_encounters: Dictionary = {}
-var _hazard_sign_index := 0
-var _sign_textures: Array[Texture2D] = []
+var _warning_sign_yellow: Texture2D
+var _warning_sign_red: Texture2D
 var _bridge_sign_texture: Texture2D
 static var _thorns_art_texture: Texture2D
 
@@ -79,12 +107,8 @@ static var _thorns_art_texture: Texture2D
 func setup(gameplay_owner: Node2D, data: LevelData) -> void:
 	gameplay = gameplay_owner
 	level_data = data
-	_hazard_sign_index = 0
-	_sign_textures.clear()
-	for sign_path in SIGN_TEXTURE_PATHS:
-		var sign_texture := _load_sign_texture(sign_path)
-		if sign_texture != null:
-			_sign_textures.append(sign_texture)
+	_warning_sign_yellow = _load_sign_texture(WARNING_SIGN_YELLOW_PATH)
+	_warning_sign_red = _load_sign_texture(WARNING_SIGN_RED_PATH)
 	_bridge_sign_texture = _load_sign_texture(BRIDGE_SIGN_TEXTURE_PATH)
 	_platform_tile_texture = _make_platform_tile_texture()
 	_ground_tile_texture = _make_ground_tile_texture()
@@ -194,7 +218,7 @@ func add_bridge(
 	trigger.name = "BridgeEncounterTrigger"
 	trigger.position = Vector2(center_x, top_y - 48.0)
 	trigger.collision_layer = 0
-	trigger.collision_mask = 1
+	trigger.collision_mask = 16
 	var trigger_flag := StringName(
 		"bridge_event_cleared_%s_%d" % [str(level_data.level_id), roundi(center_x)]
 	)
@@ -241,6 +265,10 @@ func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
 	if trigger_flag == &"":
 		push_error("Bridge ambush trigger is missing its persistent ID.")
 		return
+	# A repeated body_entered callback must never reset the active roster and
+	# replay already-spawned enemies.
+	if _bridge_encounters.has(trigger_flag):
+		return
 	if GameState.has_story_flag(trigger_flag):
 		return
 	var allowed_archetypes: Array[String] = trigger.get_meta(
@@ -249,11 +277,16 @@ func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
 	)
 	var half_width := float(trigger.get_meta("bridge_half_width", 300.0))
 	var center_x := float(trigger.get_meta("bridge_center_x", trigger.position.x))
+	var waves := _bridge_waves_for_area(allowed_archetypes)
+	var total_spawn_limit := 0
+	for wave in waves:
+		total_spawn_limit += wave.size()
 	_set_bridge_walls_active(trigger_flag, true)
 	gameplay.call("begin_bridge_encounter", center_x, half_width)
-	var waves := _bridge_waves_for_area(allowed_archetypes)
 	_bridge_encounters[trigger_flag] = {
 		"waves": waves,
+		"total_spawned": 0,
+		"total_spawn_limit": total_spawn_limit,
 		"center_x": center_x,
 		"half_width": half_width,
 		"wave_index": 0,
@@ -307,9 +340,13 @@ func _spawn_bridge_wave_batch(trigger_flag: StringName) -> void:
 	if not _bridge_encounters.has(trigger_flag):
 		return
 	var encounter: Dictionary = _bridge_encounters[trigger_flag]
+	if int(encounter["total_spawned"]) >= int(encounter["total_spawn_limit"]):
+		return
 	var wave_index := int(encounter["wave_index"])
 	var wave: Array = encounter["waves"][wave_index]
 	var spawn_index := int(encounter["next_spawn_index"])
+	if spawn_index >= wave.size():
+		return
 	var role := str(wave[spawn_index])
 	var variant := int(AMBUSH_ROLE_VARIANTS[role])
 	var spawn_x := _bridge_spawn_x(encounter, wave, spawn_index, role)
@@ -322,7 +359,9 @@ func _spawn_bridge_wave_batch(trigger_flag: StringName) -> void:
 		false,
 		&""
 	)
+	encounter["total_spawned"] = int(encounter["total_spawned"]) + 1
 	if is_instance_valid(enemy):
+		enemy.set_meta("bridge_encounter_enemy", true)
 		encounter["alive"] = int(encounter["alive"]) + 1
 		encounter["enemies"].append(enemy)
 		enemy.defeated.connect(
@@ -418,12 +457,23 @@ func _advance_bridge_wave(trigger_flag: StringName) -> void:
 
 
 func _finish_bridge_encounter(trigger_flag: StringName) -> void:
+	var encounter: Dictionary = _bridge_encounters[trigger_flag]
+	var center_x := float(encounter.get("center_x", 0.0))
+	var half_width := float(encounter.get("half_width", 0.0))
 	_bridge_encounters.erase(trigger_flag)
 	_set_bridge_walls_active(trigger_flag, false)
 	GameState.set_story_flag(trigger_flag)
-	GameState.save_progress()
 	gameplay.call("end_bridge_encounter")
-	gameplay.call("show_hint", "Bridge clear! You can proceed.")
+	var checkpoint_saved := bool(
+		gameplay.call("set_checkpoint_after_bridge", center_x, half_width)
+	)
+	GameState.save_progress()
+	gameplay.call(
+		"show_hint",
+		"Bridge clear! Checkpoint saved."
+		if checkpoint_saved
+		else "Bridge clear! You can proceed."
+	)
 
 
 func _set_bridge_walls_active(trigger_flag: StringName, active: bool) -> void:
@@ -724,8 +774,8 @@ func _make_tiled_visual(
 ) -> TextureRect:
 	var visual := TextureRect.new()
 	visual.name = visual_name
-	visual.position = Vector2(-width * 0.5, -height * 0.5 - GROUND_TEXTURE_RAISE)
-	visual.size = Vector2(width, height + GROUND_TEXTURE_RAISE)
+	visual.position = Vector2(-width * 0.5, -height * 0.5 - _ground_texture_raise)
+	visual.size = Vector2(width, height + _ground_texture_raise)
 	visual.texture = texture
 	visual.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	visual.stretch_mode = TextureRect.STRETCH_TILE
@@ -774,7 +824,28 @@ func _make_ground_tile_texture() -> Texture2D:
 	if crop.end.x > atlas.get_width() or crop.end.y > atlas.get_height():
 		push_warning("Ground tile row is outside its texture atlas.")
 		return null
-	return ImageTexture.create_from_image(atlas.get_region(crop))
+	var tile_image := atlas.get_region(crop)
+	_ground_texture_raise = _ground_tile_top_inset(tile_image, GROUND_TEXTURE_RAISE)
+	return ImageTexture.create_from_image(tile_image)
+
+
+## First fully opaque row of the ground tile. The art rows above it are only
+## grass blades / transparent padding; raising the tile by this many pixels puts
+## the solid lawn top on the route's walking surface.
+static func _ground_tile_top_inset(image: Image, fallback: float) -> float:
+	var width := image.get_width()
+	var height := image.get_height()
+	if width <= 0 or height <= 0:
+		return fallback
+	var needed := float(width) * GROUND_TOP_COVERAGE
+	for y in range(height):
+		var opaque := 0
+		for x in range(width):
+			if image.get_pixel(x, y).a > 0.5:
+				opaque += 1
+		if float(opaque) >= needed:
+			return float(y)
+	return fallback
 
 
 func _add_flat_route_ground() -> void:
@@ -807,15 +878,15 @@ func _make_flat_ground_visual(width: float, height: float) -> Node2D:
 	if _ground_tile_texture != null:
 		tile_height = minf(_ground_tile_texture.get_size().y, height)
 	var fill := ColorRect.new()
-	fill.position = Vector2(-width * 0.5, tile_height - GROUND_TEXTURE_RAISE)
-	fill.size = Vector2(width, height - tile_height + GROUND_TEXTURE_RAISE)
+	fill.position = Vector2(-width * 0.5, tile_height - _ground_texture_raise)
+	fill.size = Vector2(width, height - tile_height + _ground_texture_raise)
 	fill.color = _ground_fill_color()
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visual.add_child(fill)
 	if _ground_tile_texture != null:
 		var top_tile := TextureRect.new()
 		top_tile.name = "TerrainTileTop"
-		top_tile.position = Vector2(-width * 0.5, -GROUND_TEXTURE_RAISE)
+		top_tile.position = Vector2(-width * 0.5, -_ground_texture_raise)
 		top_tile.size = Vector2(width, tile_height)
 		top_tile.texture = _ground_tile_texture
 		top_tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -884,8 +955,10 @@ func add_level_marker(x: float, text: String) -> void:
 	var marker_label := Label.new()
 	marker_label.text = text
 	marker_label.position = Vector2(x, 405)
+	marker_label.add_theme_font_override("font", UiTheme.title_font())
 	marker_label.add_theme_font_size_override("font_size", 21)
-	marker_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.75))
+	marker_label.add_theme_color_override("font_color", UiTheme.GOLD)
+	UiTheme.outline_label(marker_label, 6)
 	add_child(marker_label)
 
 
@@ -943,7 +1016,8 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	hazard.z_as_relative = false
 	hazard.z_index = 1
 	hazard.position = Vector2(x, y)
-	hazard.collision_layer = 0
+	# Keep normal body contact while making spikes detectable by player melee.
+	hazard.collision_layer = 2
 	hazard.collision_mask = 1
 	var hazard_width := maxf(float(definition.get("width", HAZARD_DEFAULT_WIDTH)), HAZARD_DEFAULT_WIDTH)
 	# Optional: size the span by how long crossing it takes at run speed.
@@ -990,18 +1064,45 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	hazard.add_child(hazard_block)
 	if thorns != null:
 		hazard.add_child(thorns)
-	var warning_texture: Texture2D = (
-		_sign_textures[_hazard_sign_index % _sign_textures.size()]
-		if not _sign_textures.is_empty()
-		else null
-	)
-	_hazard_sign_index += 1
-	if warning_texture != null:
-		var warning_scale := 0.48 if warning_texture.get_size().y > 128.0 else 0.72
-		var warning_sign := _make_sign_sprite(warning_texture, warning_scale, 7)
-		warning_sign.position.x = -170.0
-		warning_sign.position.y = -warning_texture.get_size().y * warning_scale * 0.5
+	# The exclamation mark hovers directly above the thorns, centred on the
+	# spike field, with a danger halo and ring around it. route_hazard.gd swaps
+	# the yellow and red sign (and its highlight colours) every second.
+	var sign_textures: Array = []
+	if _warning_sign_yellow != null and _warning_sign_red != null:
+		sign_textures = [_warning_sign_yellow, _warning_sign_red]
+	if not sign_textures.is_empty():
+		var sign_center := Vector2(0.0, _hazard_warning_sign_center_y())
+		var halo := Polygon2D.new()
+		halo.name = "WarningSignHalo"
+		halo.polygon = _ellipse_points(HAZARD_WARNING_SIGN_HALO_RADII, 24)
+		halo.position = sign_center
+		halo.color = HAZARD_WARNING_SIGN_YELLOW_GLOW
+		halo.z_index = 6
+		hazard.add_child(halo)
+		var ring := Line2D.new()
+		ring.name = "WarningSignHighlight"
+		ring.points = _ellipse_points(HAZARD_WARNING_SIGN_RING_RADII, 24)
+		ring.closed = true
+		ring.width = HAZARD_WARNING_SIGN_RING_WIDTH
+		ring.default_color = HAZARD_WARNING_SIGN_YELLOW_RING
+		ring.joint_mode = Line2D.LINE_JOINT_SHARP
+		ring.antialiased = false
+		ring.position = sign_center
+		ring.z_index = 7
+		hazard.add_child(ring)
+		var warning_sign := _make_sign_sprite(sign_textures[0], HAZARD_WARNING_SIGN_SCALE, 8)
+		warning_sign.position = sign_center
 		hazard.add_child(warning_sign)
+		hazard.set("sign_textures", sign_textures)
+		hazard.set(
+			"sign_glow_colors",
+			[HAZARD_WARNING_SIGN_YELLOW_GLOW, HAZARD_WARNING_SIGN_RED_GLOW]
+		)
+		hazard.set(
+			"sign_ring_colors",
+			[HAZARD_WARNING_SIGN_YELLOW_RING, HAZARD_WARNING_SIGN_RED_RING]
+		)
+		hazard.set("sign_flicker_interval", HAZARD_WARNING_SIGN_FLICKER_INTERVAL)
 	var collision := CollisionShape2D.new()
 	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
@@ -1012,6 +1113,24 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	hazard.body_entered.connect(_on_hazard_body)
 	var actors := gameplay.get_node("Actors") as Node2D
 	actors.add_child(hazard)
+
+
+## Center of the exclamation sign above the spikes: its art bottom hovers
+## HAZARD_WARNING_SIGN_HOVER px above the thorn tips.
+func _hazard_warning_sign_center_y() -> float:
+	var art_bottom_local := (
+		HAZARD_WARNING_SIGN_ART_BOTTOM + 0.5 - HAZARD_WARNING_SIGN_TEXTURE_SIZE * 0.5
+	) * HAZARD_WARNING_SIGN_SCALE
+	var thorn_tip_y := -(HAZARD_VISUAL_HEIGHT - HAZARD_VISUAL_SINK)
+	return thorn_tip_y - HAZARD_WARNING_SIGN_HOVER - art_bottom_local
+
+
+func _ellipse_points(radii: Vector2, segments: int) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for index in range(segments):
+		var angle := TAU * float(index) / float(segments)
+		points.append(Vector2(cos(angle) * radii.x, sin(angle) * radii.y))
+	return points
 
 
 func _make_sign_sprite(texture: Texture2D, sign_scale: float, sign_z: int) -> Sprite2D:
@@ -1037,9 +1156,15 @@ func _add_bridge_warning_sign(ground_x: float, ground_y: float, bridge_center_x:
 		return
 	var sign_sprite := _make_sign_sprite(_bridge_sign_texture, 0.48, 9)
 	sign_sprite.add_to_group("bridge_warning_signs")
+	# Rest the painted mound at the bottom of the sign art on the grass instead of
+	# the texture's transparent padding, so the sign is planted, not hovering.
+	var texture_height := float(_bridge_sign_texture.get_height())
+	var art_bottom_row := _texture_art_bottom_row(_bridge_sign_texture, texture_height - 9.0)
 	sign_sprite.position = Vector2(
 		ground_x,
-		ground_y - _bridge_sign_texture.get_size().y * sign_sprite.scale.y * 0.5
+		ground_y + BRIDGE_SIGN_GROUND_SINK - (
+			art_bottom_row + 1.0 - texture_height * 0.5
+		) * sign_sprite.scale.y
 	)
 	# Leave a muted marker behind after the fight, so the cleared bridge still
 	# advertises its event without competing with active hazards.
@@ -1049,6 +1174,21 @@ func _add_bridge_warning_sign(ground_x: float, ground_y: float, bridge_center_x:
 	if GameState.has_story_flag(bridge_flag):
 		sign_sprite.modulate = Color(0.58, 0.58, 0.58, 0.82)
 	add_child(sign_sprite)
+
+
+## Lowest opaque pixel row of a whole texture (the transparent rows below it do
+## not count as the art's resting edge).
+static func _texture_art_bottom_row(texture: Texture2D, fallback: float) -> float:
+	if texture == null:
+		return fallback
+	var image := texture.get_image()
+	if image == null or image.is_empty():
+		return fallback
+	for y in range(image.get_height() - 1, -1, -1):
+		for x in range(image.get_width()):
+			if image.get_pixel(x, y).a > 0.05:
+				return float(y)
+	return fallback
 
 
 ## Painted thorn clusters that read as part of the terrain: the forest thorns
@@ -1065,7 +1205,8 @@ func _create_hazard_thorns(hazard_width: float) -> Node2D:
 	var main_color := _tint_hazard_color(palette["main"], tint)
 	var texture := _hazard_thorns_texture()
 	if texture != null:
-		var art_scale := HAZARD_VISUAL_HEIGHT / float(HAZARD_THORNS_ART_RECT.size.y)
+		var texture_size := texture.get_size()
+		var art_scale := HAZARD_VISUAL_HEIGHT / maxf(float(texture_size.y), 1.0)
 		var sprite := Sprite2D.new()
 		sprite.name = "ThornArt"
 		sprite.texture = texture
@@ -1075,7 +1216,7 @@ func _create_hazard_thorns(hazard_width: float) -> Node2D:
 			0.0,
 			0.0,
 			hazard_width / art_scale,
-			float(HAZARD_THORNS_ART_RECT.size.y)
+			float(texture_size.y)
 		)
 		sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -1123,7 +1264,12 @@ func _create_hazard_thorns(hazard_width: float) -> Node2D:
 	return thorns
 
 
-## The thorns sheet cropped to its opaque art once, cached for every hazard.
+## The thorns sheet cropped to its opaque art and re-pixelated to a coarse
+## texel grid, cached for every hazard. The source sheet is pixelated in 6 px
+## blocks, which shrink below one screen pixel at HAZARD_VISUAL_HEIGHT (84 px);
+## recovering the native grid first and then downsampling to
+## HAZARD_THORNS_PIXEL_HEIGHT texels makes every art pixel a chunky ~2.6 px
+## block on screen, so the spikes read as crisp pixel art instead of blur.
 static func _hazard_thorns_texture() -> Texture2D:
 	if _thorns_art_texture != null and is_instance_valid(_thorns_art_texture):
 		return _thorns_art_texture
@@ -1138,6 +1284,21 @@ static func _hazard_thorns_texture() -> Texture2D:
 	var cropped := image.get_region(HAZARD_THORNS_ART_RECT)
 	if cropped == null or cropped.is_empty():
 		return null
+	# Step 1: recover the sheet's native pixel grid (6 px blocks -> 1 px texels).
+	var grid_width := maxi(
+		1, ceili(float(cropped.get_width()) / float(HAZARD_THORNS_NATIVE_BLOCK))
+	)
+	var grid_height := maxi(
+		1, ceili(float(cropped.get_height()) / float(HAZARD_THORNS_NATIVE_BLOCK))
+	)
+	cropped.resize(grid_width, grid_height, Image.INTERPOLATE_NEAREST)
+	# Step 2: coarsen to the chunky on-screen texel grid, keeping pure palette
+	# colours (nearest sampling, no blended in-between shades).
+	var pixel_height := HAZARD_THORNS_PIXEL_HEIGHT
+	var pixel_width := maxi(
+		1, roundi(float(grid_width) * float(pixel_height) / float(grid_height))
+	)
+	cropped.resize(pixel_width, pixel_height, Image.INTERPOLATE_NEAREST)
 	_thorns_art_texture = ImageTexture.create_from_image(cropped)
 	return _thorns_art_texture
 

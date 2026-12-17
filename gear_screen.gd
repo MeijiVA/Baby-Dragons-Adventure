@@ -12,41 +12,54 @@ const SLOT_LABELS := {
 
 const ITEM_LABELS := {
 	&"boots": "Double Jump",
-	&"dash_boost": "Dash",
-	&"wing_boost": "Wings",
-	&"wall_grips": "Wall Grips",
-	&"charged_melee": "Claw Charge",
-	&"multi_shot": "Bottle Charge",
+	&"dash_boost": "Long Dash",
+	&"wing_boost": "Glide",
+	&"wall_grips": "Wall Climb",
+	&"charged_melee": "Charged Attack",
+	&"multi_shot": "Split Shot",
+}
+
+const ITEM_DESCRIPTIONS := {
+	&"boots": "Adds one extra midair jump.",
+	&"dash_boost": "Extends dash distance.",
+	&"wing_boost": "Hold Jump while falling to glide.",
+	&"wall_grips": "Hold toward a solid wall to cling; jump to wall-jump.",
+	&"charged_melee": "Hold Melee, then release a charged strike for 2 damage.",
+	&"multi_shot": "Three wider-spread shots; each enemy takes at most 1 damage per volley. Fires 10% faster with 10% faster bullets.",
 }
 
 var _was_paused := false
 var _buttons: Dictionary = {}
 var _back: Button
+var _panel: Panel
+var _closing := false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	theme = UiTheme.menu_theme()
 	_was_paused = GameState.paused
 	GameState.paused = true
 	_build()
+	get_viewport().size_changed.connect(_resize_to_viewport)
+	_resize_to_viewport()
 
 
 func _build() -> void:
 	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.05, 0.07, 0.72)
+	shade.color = UiTheme.BACKDROP_SHADE
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 
 	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(720.0, 520.0)
-	panel.size = Vector2(720.0, 520.0)
-	panel.position = -panel.size * 0.5
+	UiTheme.style_panel(panel)
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.custom_minimum_size = Vector2(760.0, 520.0)
+	panel.size = Vector2(760.0, 520.0)
+	_panel = panel
 	add_child(panel)
 
 	var column := VBoxContainer.new()
@@ -60,15 +73,12 @@ func _build() -> void:
 
 	var title := Label.new()
 	title.text = "Gear"
-	title.add_theme_font_override("font", UiTheme.title_font())
-	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", UiTheme.GOLD)
+	UiTheme.style_heading(title, 34)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 
 	var hint := Label.new()
-	hint.text = "Two items per slot. Equipping one stands the other down."
-	hint.add_theme_color_override("font_color", UiTheme.CREAM)
+	hint.text = "Buy augments in Ate MJ's shop, then choose one per slot."
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(hint)
 
@@ -89,6 +99,13 @@ func _build() -> void:
 		first_button.grab_focus()
 	else:
 		_back.grab_focus()
+
+
+func _resize_to_viewport() -> void:
+	size = get_viewport_rect().size
+	if not is_instance_valid(_panel):
+		return
+	_panel.position = (size - _panel.size) * 0.5
 
 
 func _build_row(slot: StringName) -> Control:
@@ -113,11 +130,8 @@ func _build_row(slot: StringName) -> Control:
 
 
 func _apply_button_style(button: Button) -> void:
-	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-		button.add_theme_stylebox_override(state, UiTheme.button_style(state))
-	button.add_theme_color_override("font_color", UiTheme.CREAM)
-	button.add_theme_color_override("font_hover_color", UiTheme.GOLD)
-	button.add_theme_color_override("font_disabled_color", UiTheme.LOCKED)
+	UiTheme.style_button(button)
+	button.add_theme_color_override("font_disabled_color", UiTheme.CREAM_DIM)
 
 
 func _refresh_item(slot: StringName, item_id: StringName) -> void:
@@ -127,10 +141,11 @@ func _refresh_item(slot: StringName, item_id: StringName) -> void:
 	var owned := GameState.owns_gear_item(item_id)
 	var equipped := GameState.equipped_in(slot) == item_id
 	button.text = ITEM_LABELS.get(item_id, String(item_id))
+	button.tooltip_text = ITEM_DESCRIPTIONS.get(item_id, "")
 	if equipped:
 		button.text += "   ✓ equipped"
 	elif owned:
-		button.text += "   equipped? tap"
+		button.text += "   owned - select to equip"
 	else:
 		button.text += "   (buy in shop)"
 	button.disabled = not owned
@@ -144,12 +159,17 @@ func _on_item_pressed(slot: StringName, item_id: StringName) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).echo:
+		return
 	if event.is_action_pressed("gear") or event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		close()
 
 
 func close() -> void:
+	if _closing:
+		return
+	_closing = true
 	GameState.paused = _was_paused
 	closed.emit()
 	queue_free()

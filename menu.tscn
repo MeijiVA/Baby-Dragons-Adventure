@@ -4,14 +4,7 @@
 [ext_resource type="PackedScene" path="res://settings_panel.tscn" id="2"]
 [ext_resource type="Script" uid="uid://bhexsupigtsfd" path="res://menu_backdrop.gd" id="3"]
 [ext_resource type="Texture2D" uid="uid://d0hgkiqkysawx" path="res://assets/generated/ui/baby_dragon_logo-20261216-234403-1012256949.png" id="4"]
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_picker"]
-bg_color = Color(0.11, 0.16, 0.2, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.36, 0.48, 0.56, 1)
+[ext_resource type="Texture2D" path="res://assets/generated/story/damaged_suzuki_pixelated.png" id="5_car"]
 
 [node name="Menu" type="Control" unique_id=324462284]
 layout_mode = 3
@@ -29,7 +22,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.12, 0.18, 0.24, 1)
+color = Color(0.063, 0.125, 0.157, 1)
 
 [node name="MenuBackdrop" type="Control" parent="." unique_id=856500004]
 layout_mode = 1
@@ -88,6 +81,11 @@ custom_minimum_size = Vector2(220, 56)
 layout_mode = 2
 text = "Level Select"
 
+[node name="Tutorial" type="Button" parent="VBox" unique_id=1948293988]
+custom_minimum_size = Vector2(220, 56)
+layout_mode = 2
+text = "Tutorial"
+
 [node name="Controls" type="Button" parent="VBox" unique_id=454580005]
 custom_minimum_size = Vector2(220, 56)
 layout_mode = 2
@@ -131,21 +129,15 @@ text = "Baby Dragon lived peacefully with Mommy Dragon and Daddy Dragon until Da
 vertical_alignment = 1
 autowrap_mode = 2
 
-[node name="KidnappingVehicle" type="ColorRect" parent="Story" unique_id=1839501859]
+[node name="KidnappingVehicle" type="TextureRect" parent="Story" unique_id=1839501859]
 layout_mode = 0
 offset_left = 430.0
 offset_top = 112.0
 offset_right = 760.0
 offset_bottom = 298.0
-color = Color(0.55, 0.52, 0.62, 1)
-
-[node name="MommyReaction" type="ColorRect" parent="Story" unique_id=740796813]
-layout_mode = 0
-offset_left = 625.0
-offset_top = 155.0
-offset_right = 760.0
-offset_bottom = 325.0
-color = Color(0.36, 0.8, 0.45, 1)
+texture = ExtResource("5_car")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="VehicleCaption" type="Label" parent="Story" unique_id=1382269225]
 layout_mode = 0
@@ -173,36 +165,37 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -360.0
-offset_top = -350.0
+offset_top = -330.0
 offset_right = 360.0
-offset_bottom = 350.0
+offset_bottom = 330.0
 
 [node name="Title" type="Label" parent="ControlsPanel" unique_id=1441027125]
 layout_mode = 0
 offset_left = 30.0
-offset_top = 24.0
+offset_top = 12.0
 offset_right = 690.0
-offset_bottom = 70.0
+offset_bottom = 56.0
 theme_override_font_sizes/font_size = 30
 text = "Keyboard & Gamepad Controls"
 horizontal_alignment = 1
 
 [node name="Rows" type="GridContainer" parent="ControlsPanel" unique_id=1228816289]
 layout_mode = 0
-offset_left = 20.0
-offset_top = 88.0
-offset_right = 700.0
-offset_bottom = 560.0
-theme_override_constants/h_separation = 12
-theme_override_constants/v_separation = 3
+offset_left = 18.0
+offset_top = 62.0
+offset_right = 702.0
+offset_bottom = 482.0
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 2
 columns = 3
 
 [node name="Status" type="Label" parent="ControlsPanel" unique_id=370045263]
 layout_mode = 0
 offset_left = 30.0
-offset_top = 560.0
+offset_top = 490.0
 offset_right = 690.0
-offset_bottom = 610.0
+offset_bottom = 536.0
+theme_override_font_sizes/font_size = 16
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
@@ -210,23 +203,31 @@ autowrap_mode = 2
 [node name="Reset" type="Button" parent="ControlsPanel" unique_id=1237564582]
 layout_mode = 0
 offset_left = 90.0
-offset_top = 620.0
+offset_top = 550.0
 offset_right = 320.0
-offset_bottom = 670.0
+offset_bottom = 600.0
 text = "Reset Defaults"
 
 [node name="Close" type="Button" parent="ControlsPanel" unique_id=1363341968]
 layout_mode = 0
 offset_left = 400.0
-offset_top = 620.0
+offset_top = 550.0
 offset_right = 630.0
-offset_bottom = 670.0
+offset_bottom = 600.0
 text = "Back"
 
 [node name="SettingsPanel" parent="." unique_id=1715369995 instance=ExtResource("2")]
 visible = false
 layout_mode = 0
-anchors_preset = 0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -330.0
+offset_right = 300.0
+offset_bottom = 330.0
 
 [node name="LevelSelectPanel" type="Panel" parent="." unique_id=1693357718]
 visible = false
@@ -277,7 +278,6 @@ offset_left = -260.0
 offset_top = -210.0
 offset_right = 260.0
 offset_bottom = 210.0
-theme_override_styles/panel = SubResource("StyleBoxFlat_picker")
 
 [node name="Title" type="Label" parent="DifficultyPicker" unique_id=855054799]
 layout_mode = 0

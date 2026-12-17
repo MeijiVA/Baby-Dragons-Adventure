@@ -1,5 +1,81 @@
 # Change log
 
+## Bridge completion checkpoints
+
+- Finishing a bridge encounter saves the next safe position beyond the bridge as a checkpoint and adds it to the safe zone.
+- Verification: editor diagnostics only; checkpoint retry placement needs an in-game playtest.
+
+## Keep route spiders at their authored positions
+
+- Restricted bridge arena confinement to bridge wave enemies, so regular enemies stay spread along the route when the bridge encounter starts.
+- Verification: editor diagnostics only; enemy positions during a bridge fight need an in-game playtest.
+
+## Melee spike bounce
+
+- Upward melee hits on spike hazards from below bounce the player upward and suppress spike contact damage for that hit.
+- Extended the upward melee reach slightly so it connects with the spike collision area.
+- Verification: editor diagnostics only; bounce timing and feel need an in-game playtest.
+
+## Controls panel layout fix
+
+- Compacted the Keyboard & Gamepad Controls panel (`menu.tscn`, `menu.gd`): tighter 33 px binding rows with a compact forest/gold button style and re-spaced title, grid, status hint and Reset Defaults / Back buttons so all twelve bindings fit inside the panel with nothing overlapping.
+
+## Forest Path spider spread and Dion bridge spikes
+
+- Added two spiders after the midpoint of Forest Path and raised its defeat objective to seven.
+- Removed the spike hazard immediately before Dion's bridge.
+- Verification: resource/editor diagnostics only; enemy pacing and bridge traversal need an in-game playtest.
+
+## Melee clears web projectiles
+
+- Added web shots to the melee-detectable collision layer and made melee swings destroy them on contact.
+
+## Pixelated intro art, spiders and tutorial layout
+
+- Replaced the animated intro placeholders with a static pixelated car cutout and removed the separate character placeholder.
+- Pixelated all spider animation sheets while preserving their frame layouts.
+- Enlarged the tutorial panel and moved its button below the control text.
+- Verification: editor diagnostics only; menu and tutorial layout and spider appearance need an in-game visual check.
+
+## Attack effects and larger coin art
+
+- Replaced the visible melee and projectile hitbox outlines with a blue blade swoosh and a cyan trail on normal milk shots; collision shapes remain unchanged.
+- Increased the dragon coin sprite scale while keeping its pickup hitbox the same size.
+- Verification: editor diagnostics only; attack effects and pickup size need an in-game visual check.
+
+## Centered gear screen
+
+- Sized the gear overlay to the full viewport, centered and widened its panel to contain every row, and lightened disabled item text for readability.
+- Verification: editor diagnostics only; visual placement still needs an in-game check.
+
+## Pixel sprite art: Dragon Lady, Daddy Dragon, Dion and boss effects
+
+- Added a Dragon Lady moveset atlas (`assets/sprites/characters/dragon_lady_moves_pixelated.png`, 256x320 cells, 2 rows): the original frames plus windup/strike poses with pixel effects for the staff flare, crescent slash, sweep vortex ring, wind streaks, fire orb, base flames, charge lean and dash streaks. `enemy.gd` picks the move frames for the sweep, charge and probe-ring attacks.
+- Added animated pixel effect atlases in `assets/sprites/effects/`: purple sweep tornado (6 frames, generated with the local Z-Image Turbo model then chroma-keyed and re-pixelated), fire-circle flames (4 frames, extracted from the supplied fire sprite reference into an 84x72-cell transparent atlas and anchored bottom-centre on the ring so they burn upward), purple spawn particles (6 frames, shown while summoned spiders rise) and green heal plus particles (5 frames, shown when her guard heals her).
+- Added the black Dragon Lady cutscene silhouette with a pulsing purple gem (`dragon_lady_silhouette.gd`).
+- Built pixelated Kuya Dion sprites from the supplied idle/run sheet (`assets/characters/kuya_dion_pixelated.png`, 4 idle + 6 run frames) and swapped his NPC portrait to them.
+- Built Daddy Dragon's pixel chibi atlas (`assets/sprites/characters/daddy_dragon_pixelated.png`, 312x432 cells, 52x72 native art at 6 px blocks: row 0 standing, row 1 walking, row 2 celebrating) by pixelating the supplied ChatGPT walk and expression atlases, and a 6-frame pixel prison cage (`assets/sprites/characters/daddy_dragon_cage_pixelated.png`, 360x744 cells) from the supplied cage atlas; the cage now cycles its six trapped expressions (`DADDY_CAGE_FRAME_TIME` 1.6 s) until Daddy is freed, and the rescued Daddy actor uses the new sheet (old `assets/sprites/characters/daddy_dragon_*.png` files are left untouched).
+- Layering: Dragon Lady now draws in front of the arena platforms and ground art (absolute z 1 instead of riding the Actors layer at -10), and every attack warning / hit box highlight draws in world-space z 3 above ground tiles, platform art and the ground lip (still under the player and move effects).
+- Sweep tornado: recentered on the highlighted lane and scaled to cover its full 168x180 hit box (`FX_TORNADO_SCALE` 3.4, `FX_TORNADO_OFFSET` (0, -10)) instead of sitting small at the bottom edge.
+- Verification: Godot 4.8 import and `tests/test_level_resources.gd` pass; in-engine screenshot captures confirmed the boss and lane highlight drawing in front of the arena platforms, the recentered sweep tornado, the fire-ring highlight/flames over the platforms, Dion standing/running, cage and Daddy celebration. The full runtime smoke suite is currently blocked by an unrelated cutscene/test assertion (`tests/level_runtime_smoke.gd:499`) that is being handled with the cutscene work.
+
+## Damage-contact immunity during hit invulnerability
+
+- Split the player's damage-contact layer from interaction triggers. Spikes, spider contact zones, and hostile projectiles stop detecting the player during hit invulnerability, while terrain, pickups, shops, and bridge events remain usable.
+- Ignore hazard and spider-contact callbacks during invulnerability and restore damage contacts automatically when the timer expires.
+
+## Reduced bridge encounter counts
+
+- Trimmed bridge rosters across all four areas while retaining the encounter roles and two-wave structure; the armored pair still flanks in area 2.
+- Updated level resource expectations for the smaller rosters. Spawn cadence remains two at a time with the existing five-second interval.
+
+## Glide-based jump and checkpoint life-loss sequence
+
+- Reused the four glide poses for normal jumps.
+- Reworked life loss to play the four top-row damage poses followed by the atlas's bottom-right prone pose; the prone pose holds through a two-second animation phase.
+- Added a persistent one-second fade to black before checkpoint reload, then a short reveal; the loss animation plus fade-to-black totals three seconds.
+- Disable player body/melee collision during game over and restore it through Retry; added smoke coverage for frame selection and collision restoration (not run under the existing test gate).
+
 ## Camera jitter diagnostics and physics interpolation
 
 - Enabled Godot physics interpolation and moved look-ahead and shake updates to the physics tick; the camera now processes on the physics callback.
