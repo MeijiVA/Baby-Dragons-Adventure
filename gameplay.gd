@@ -14,6 +14,7 @@ const DIALOGUE_RESOURCE := preload("res://dialogue_resource.gd")
 # Flat shapes keep the size the artwork used to occupy (its visual bounds).
 const NPC_PORTRAIT_CELL := 724.0
 const NPC_VISUAL_HEIGHT := 143.0
+const NPC_GROUND_NUDGE := 3.0
 const NPC_PORTRAIT_SCALE := NPC_VISUAL_HEIGHT / NPC_PORTRAIT_CELL
 const MJ_IDLE_FRAME_SIZE := Vector2(528.0, 746.0)
 const MJ_IDLE_CYCLE_DURATION := 3.1
@@ -138,6 +139,7 @@ var daddy_pose_clock := 0.0
 var daddy_celebrate_time := 0.0
 var daddy_facing := 1.0
 var story_npc_actors: Dictionary = {}
+var _npc_bottom_row_cache: Dictionary = {}
 var mj_idle_clock := 0.0
 var natnat_idle_texture: Texture2D
 var natnat_runner_texture: Texture2D
@@ -746,7 +748,7 @@ func _npc_floor_anchor_y(character_name: String, floor_y: float) -> float:
 		frame_height = MJ_IDLE_FRAME_SIZE.y
 	elif character_name == "Kuya Natnat":
 		frame_height = NATNAT_IDLE_FRAME_SIZE.y
-	return floor_y - minf(frame_height * NPC_PORTRAIT_SCALE, NPC_VISUAL_HEIGHT) * 0.5 + 2.0
+	return floor_y - minf(frame_height * NPC_PORTRAIT_SCALE, NPC_VISUAL_HEIGHT) * 0.5 + NPC_GROUND_NUDGE
 
 func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 	var npc := Node2D.new()
@@ -761,6 +763,7 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 		var mj_image := Image.load_from_file("res://assets/characters/ate_mj_shopkeeper_animation.png")
 		if mj_image != null and not mj_image.is_empty():
 			mj_sprite.texture = ImageTexture.create_from_image(mj_image)
+		mj_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		mj_sprite.region_enabled = true
 		mj_sprite.region_rect = Rect2(Vector2.ZERO, MJ_IDLE_FRAME_SIZE)
 		portrait_base_scale = NPC_VISUAL_HEIGHT / MJ_IDLE_FRAME_SIZE.y
@@ -794,6 +797,9 @@ func spawn_story_npc(character_name: String, at: Vector2, _cell: int) -> void:
 		portrait = flat_portrait
 	portrait.name = "Portrait"
 	npc.add_child(portrait)
+	npc.set_meta("ground_y", route_surface_y(at.x))
+	if portrait is Sprite2D:
+		_align_npc_sprite_to_floor(npc, portrait as Sprite2D)
 	npc.set_meta("portrait_base_scale", portrait_base_scale)
 	var name_label := Label.new()
 	name_label.name = "Name"
@@ -813,6 +819,61 @@ func _load_npc_sheet_texture(path: String) -> Texture2D:
 		push_warning("Unable to load NPC sprite sheet: %s" % path)
 		return null
 	return ImageTexture.create_from_image(image)
+
+
+func _align_npc_sprite_to_floor(npc: Node2D, sprite: Sprite2D) -> void:
+	if (
+		not is_instance_valid(npc)
+		or not is_instance_valid(sprite)
+		or sprite.texture == null
+		or escaping_npc == npc
+	):
+		return
+	var frame_rect := sprite.region_rect if sprite.region_enabled else Rect2(
+		Vector2.ZERO,
+		sprite.texture.get_size()
+	)
+	var frame_width := maxi(roundi(frame_rect.size.x), 1)
+	var frame_height := maxi(roundi(frame_rect.size.y), 1)
+	var cache_key := "%d:%d:%d:%d:%d" % [
+		sprite.texture.get_instance_id(),
+		roundi(frame_rect.position.x),
+		roundi(frame_rect.position.y),
+		frame_width,
+		frame_height
+	]
+	if not _npc_bottom_row_cache.has(cache_key):
+		var image := sprite.texture.get_image()
+		if image == null or image.is_empty():
+			return
+		var origin := Vector2i(frame_rect.position)
+		if image.get_width() <= frame_width and image.get_height() <= frame_height:
+			origin = Vector2i.ZERO
+		var bottom_row := frame_height - 1
+		for y in range(frame_height - 1, -1, -1):
+			var found_pixel := false
+			for x in range(frame_width):
+				var pixel_x := origin.x + x
+				var pixel_y := origin.y + y
+				if (
+					pixel_x < image.get_width()
+					and pixel_y < image.get_height()
+					and image.get_pixel(pixel_x, pixel_y).a > 0.05
+				):
+					bottom_row = y
+					found_pixel = true
+					break
+			if found_pixel:
+				break
+		_npc_bottom_row_cache[cache_key] = bottom_row
+	var cached_bottom_row := int(_npc_bottom_row_cache[cache_key])
+	var local_bottom := (
+		sprite.position.y
+		+ sprite.offset.y * sprite.scale.y
+		+ (float(cached_bottom_row) + 0.5 - float(frame_height) * 0.5) * sprite.scale.y
+	)
+	var floor_y := float(npc.get_meta("ground_y", route_surface_y(npc.position.x)))
+	npc.position.y = floor_y - local_bottom + NPC_GROUND_NUDGE
 
 func spawn_daddy_prison() -> void:
 	var cage_size := CAGE_FRAME_SIZE * CAGE_SCALE
@@ -1987,6 +2048,7 @@ func _update_mj_idle_animation(delta: float) -> void:
 	if mj_idle_clock >= 2.66:
 		frame = 3
 	portrait.region_rect = Rect2(Vector2(frame * MJ_IDLE_FRAME_SIZE.x, 0.0), MJ_IDLE_FRAME_SIZE)
+	_align_npc_sprite_to_floor(mj, portrait)
 
 func _update_natnat_animation(delta: float) -> void:
 	var natnat := story_npc_actors.get("Kuya Natnat") as Node2D
@@ -2036,6 +2098,7 @@ func _update_natnat_animation(delta: float) -> void:
 			frame_size = NATNAT_RUN_FRAME_SIZE
 			frame = int(natnat_animation_clock / NATNAT_RUN_FRAME_TIME) % 4
 	portrait.region_rect = Rect2(Vector2(frame * frame_size.x, 0.0), frame_size)
+	_align_npc_sprite_to_floor(natnat, portrait)
 
 func _update_optional_objectives(objective_type: String, amount: int) -> void:
 	if level_data == null:

@@ -1,5 +1,12 @@
 # Change log
 
+## Grounded character sprites and alignment diagnostics
+
+- Align the player and animated shop/story NPC frames from each frame's lowest opaque pixel to the route floor or player collision bottom, with a 3 px visual grounding nudge.
+- Cache NPC alpha bounds per texture frame so frame-aware alignment does not rescan image pixels every render frame; leave Natnat's escape motion untouched.
+- Added a debug overlay (F10) showing the player collision bottom, sprite bottom, and their pixel gap; F9 switches the player between nearest and linear filtering for comparison.
+- In-game before/after gap measurements remain pending until runtime testing is authorized.
+
 ## Authored bridge waves and arena containment
 
 - Moved the exact four-area bridge rosters into the level resources, staggered two spiders per batch, and added a 1.2-second pause between cleared waves.

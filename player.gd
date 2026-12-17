@@ -31,6 +31,7 @@ const ATLAS_CELL_SIZE := Vector2(552.0, 472.0)
 const ATLAS_FEET_OFFSET := Vector2(0.0, -184.0)
 const ATLAS_CHARACTER_HEIGHT := 400.0
 const CHARACTER_RENDER_HEIGHT := 143.0
+const SPRITE_GROUND_NUDGE := 3.0
 const SHOOT_ANIMATION_DURATION := 0.36
 const SHOOT_FRAME_DURATION := 0.06
 const MELEE_ANIMATION_DURATION := 0.42
@@ -141,6 +142,8 @@ var _melee_hit_targets: Dictionary = {}
 var _melee_swing_damage := 1
 var debug_flight := false
 var debug_invulnerable := false
+var ground_alignment_debug := false
+var _opaque_bottom_row_cache: Dictionary = {}
 @onready var sprite: Sprite2D = $Sprite2D
 
 func _ready() -> void:
@@ -179,6 +182,104 @@ func _ready() -> void:
 	if GameState.dash_active():
 		dash_duration = DASH_BOOST_UPGRADE.value
 	update_animation(0.0)
+	reset_physics_interpolation()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not OS.is_debug_build() or not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo:
+		return
+	if key_event.keycode == KEY_F10:
+		ground_alignment_debug = not ground_alignment_debug
+		queue_redraw()
+		get_viewport().set_input_as_handled()
+	elif key_event.keycode == KEY_F9:
+		sprite.texture_filter = (
+			CanvasItem.TEXTURE_FILTER_LINEAR
+			if sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+			else CanvasItem.TEXTURE_FILTER_NEAREST
+		)
+		get_viewport().set_input_as_handled()
+
+
+func _draw() -> void:
+	if not ground_alignment_debug or not is_instance_valid(sprite):
+		return
+	var collision_bottom := _collision_bottom_local_y()
+	var sprite_bottom := _sprite_bottom_local_y()
+	draw_line(
+		Vector2(-52.0, collision_bottom),
+		Vector2(52.0, collision_bottom),
+		Color(0.22, 1.0, 0.40, 0.95),
+		2.0
+	)
+	draw_line(
+		Vector2(-52.0, sprite_bottom),
+		Vector2(52.0, sprite_bottom),
+		Color(1.0, 0.28, 0.22, 0.95),
+		2.0
+	)
+	draw_string(
+		ThemeDB.fallback_font,
+		Vector2(-124.0, minf(collision_bottom, sprite_bottom) - 10.0),
+		"Sprite/shape gap: %.1f px" % (collision_bottom - sprite_bottom),
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1.0,
+		14,
+		Color.WHITE
+	)
+
+
+func _collision_bottom_local_y() -> float:
+	if not is_instance_valid(_collision_shape) or _collision_shape.shape == null:
+		return 0.0
+	return (
+		_collision_shape.position.y
+		+ _collision_shape.shape.get_rect().end.y * absf(_collision_shape.scale.y)
+	)
+
+
+func _sprite_bottom_local_y() -> float:
+	if sprite.texture == null:
+		return sprite.position.y
+	var frame_size := sprite.texture.get_size()
+	var pixel_row := _lowest_opaque_row(sprite.texture)
+	var pixel_offset := float(pixel_row) + 0.5 - frame_size.y * 0.5
+	return sprite.position.y + sprite.offset.y * sprite.scale.y + pixel_offset * sprite.scale.y
+
+
+func _lowest_opaque_row(texture: Texture2D) -> int:
+	var texture_id := texture.get_instance_id()
+	if _opaque_bottom_row_cache.has(texture_id):
+		return int(_opaque_bottom_row_cache[texture_id])
+	var image := texture.get_image()
+	if image == null or image.is_empty():
+		return maxi(roundi(texture.get_size().y) - 1, 0)
+	var size := texture.get_size()
+	var region_origin := Vector2i.ZERO
+	if texture is AtlasTexture:
+		var atlas_texture := texture as AtlasTexture
+		if image.get_width() > size.x or image.get_height() > size.y:
+			region_origin = Vector2i(atlas_texture.region.position)
+	for y in range(roundi(size.y) - 1, -1, -1):
+		for x in range(roundi(size.x)):
+			var pixel_x := region_origin.x + x
+			var pixel_y := region_origin.y + y
+			if pixel_x < image.get_width() and pixel_y < image.get_height():
+				if image.get_pixel(pixel_x, pixel_y).a > 0.05:
+					_opaque_bottom_row_cache[texture_id] = y
+					return y
+	var fallback_row := maxi(roundi(size.y) - 1, 0)
+	_opaque_bottom_row_cache[texture_id] = fallback_row
+	return fallback_row
+
+
+func _align_sprite_to_collision_bottom() -> void:
+	if not is_instance_valid(sprite) or sprite.texture == null:
+		return
+	sprite.position.y += _collision_bottom_local_y() - _sprite_bottom_local_y() + SPRITE_GROUND_NUDGE
 
 func _build_atlas_frames(
 	animation_name: String,
@@ -1137,6 +1238,7 @@ func hit_by_hazard(_from_position: Vector2 = Vector2.ZERO, is_fall: bool = false
 	if is_instance_valid(current_scene) and current_scene.has_method("find_nearest_safe_position"):
 		safe_position = current_scene.find_nearest_safe_position(global_position)
 	global_position = safe_position
+	reset_physics_interpolation()
 	velocity = Vector2.ZERO
 	dash_active = false
 	dash_clock = 0.0
@@ -1343,7 +1445,10 @@ func update_animation(delta: float) -> void:
 		# Nudge the visible boots onto the terrain surface without moving the
 		# collision body or changing platforming physics.
 		sprite.position.y = 4.0
+	_align_sprite_to_collision_bottom()
 	_normalized_sprite_scale = sprite.scale
+	if ground_alignment_debug:
+		queue_redraw()
 	if is_instance_valid(blockout_body_visual):
 		# Hurt flash and invulnerability blink live on the sprite's modulate, so
 		# mirror both onto the flat body.
