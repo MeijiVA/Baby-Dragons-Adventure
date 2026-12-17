@@ -1,5 +1,12 @@
 # Change log
 
+## Camera jitter diagnostics and physics interpolation
+
+- Enabled Godot physics interpolation and moved look-ahead and shake updates to the physics tick; the camera now processes on the physics callback.
+- Set the default camera zoom to 1.0 and added debug comparisons: F6 toggles 1.0/1.25 zoom, F7 toggles physics interpolation, and F8 toggles camera smoothing. F9/F10 compare sprite filtering and show ground alignment.
+- Did not cap rendering at 30 FPS: that would lower motion smoothness and would not address fractional-pixel scaling or update-tick mismatch. Compare the debug toggles at the existing render rate instead.
+- Runtime visual measurements remain pending until Godot/gameplay testing is authorized.
+
 ## Grounded character sprites and alignment diagnostics
 
 - Align the player and animated shop/story NPC frames from each frame's lowest opaque pixel to the route floor or player collision bottom, with a 3 px visual grounding nudge.

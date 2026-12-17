@@ -175,6 +175,7 @@ var _toast_tween: Tween
 var _hit_stop_active := false
 var _camera_shake_time := 0.0
 var _camera_shake_strength := 0.0
+var _debug_camera_zoom_index := 0
 var _notice_left := 0.0
 var _notice_owner := ""
 var _area_backdrop: Sprite2D
@@ -1665,8 +1666,6 @@ func _process(_delta: float) -> void:
 		return
 	_tick_notice(_delta)
 	GameState.advance_play_time(_delta)
-	_update_camera_lookahead(_delta)
-	_update_camera_shake(_delta)
 	_update_boss_arena()
 	_update_story_npc_escape(_delta)
 	if level_data.has_daddy and daddy_rescued and daddy_actor:
@@ -1908,6 +1907,7 @@ func _start_boss_arena_arrival() -> void:
 func _teleport_player_into_arena() -> void:
 	var target_x := level_data.boss_x + BOSS_ARENA_ENTRY_OFFSET
 	player.global_position = Vector2(target_x, route_surface_y(target_x) - 60.0)
+	player.reset_physics_interpolation()
 	player.call("reset_for_arena_entry")
 	_update_camera_lookahead(1.0)
 
@@ -2130,6 +2130,34 @@ func _update_optional_objectives(objective_type: String, amount: int) -> void:
 					"Bonus complete: %s" % str(optional.get("text", "Optional objective"))
 				)
 	update_hud()
+
+
+func _physics_process(delta: float) -> void:
+	if GameState.paused:
+		return
+	_update_camera_lookahead(delta)
+	_update_camera_shake(delta)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not OS.is_debug_build() or not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo:
+		return
+	match key_event.keycode:
+		KEY_F6:
+			_debug_camera_zoom_index = (_debug_camera_zoom_index + 1) % 2
+			var zoom_value := 1.0 if _debug_camera_zoom_index == 0 else 1.25
+			player_camera.zoom = Vector2.ONE * zoom_value
+			player_camera.reset_physics_interpolation()
+			get_viewport().set_input_as_handled()
+		KEY_F7:
+			get_tree().physics_interpolation = not get_tree().physics_interpolation
+			get_viewport().set_input_as_handled()
+		KEY_F8:
+			player_camera.position_smoothing_enabled = not player_camera.position_smoothing_enabled
+			get_viewport().set_input_as_handled()
 
 func update_hud() -> void:
 	if is_instance_valid(hud):
