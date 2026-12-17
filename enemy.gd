@@ -1,16 +1,30 @@
 extends CharacterBody2D
 
 const DRAGON_LADY_SHEET: Texture2D = preload("res://assets/sprites/characters/dragon_lady.png")
-const SPIDER_WALK_SHEET := preload("res://assets/sprites/enemies/spider_walk.png")
-const LARGE_SPIDER_LUNGE_SHEET := preload("res://assets/sprites/enemies/spider_lunge.png")
 const WEB_SHOT := preload("res://web_shot.tscn")
-const SPIDER_WALK_FRAME_OFFSETS := [
-	Vector2(0.5, 0.0), Vector2(-7.0, 0.0), Vector2(-7.0, 0.0),
-	Vector2(0.5, 0.0), Vector2(-7.0, 0.0), Vector2(-7.5, 0.0)
-]
-const SPIDER_LUNGE_FRAME_OFFSETS := [
-	Vector2(0.5, 0.0), Vector2(4.5, 3.0), Vector2(7.5, 0.0), Vector2(17.5, 5.0)
-]
+# Spider art. Sheets are read straight from the PNGs at runtime so a changed
+# sheet never serves a stale import cache.
+const SPIDER_WALK_SHEET_PATH := "res://assets/sprites/enemies/spider_walk.png"
+const SPIDER_WEB_SHOOT_SHEET_PATH := "res://assets/sprites/enemies/spider_web_shoot.png"
+const SPIDER_AMBUSH_SHEET_PATH := "res://assets/sprites/enemies/spider_ambush_jump.png"
+const SPIDER_CHARGE_SHEET_PATH := "res://assets/sprites/enemies/spider_charge.png"
+const SPIDER_LUNGE_ARC_SHEET_PATH := "res://assets/sprites/enemies/spider_lunge_arc.png"
+const SPIDER_WALK_FRAME_SIZE := Vector2(256.0, 256.0)
+const SPIDER_ACTION_FRAME_SIZE := Vector2(384.0, 384.0)
+const SPIDER_ACTION_FRAME_COUNT := 6
+# Walk sheet rows are not in variant order: each row's colours match one action
+# sheet. 1 charger = mossy (row 3), 2 ambusher = orange (row 1), 3 armored =
+# purple (row 2), 4 lunger = green-striped (row 0). 5 flyer shares a row.
+const SPIDER_WALK_ROWS := {1: 3, 2: 1, 3: 2, 4: 0, 5: 3}
+# The 384 px action cells carry more padding than the 256 px walk cells. These
+# offsets (source pixels, scaled with the sprite) put each action sheet's art
+# where the walk art rests, so the spider does not jump or sink between them.
+const SPIDER_ACTION_OFFSETS := {
+	&"charge": Vector2(15.4, -44.0),
+	&"ambush": Vector2(15.8, -47.0),
+	&"web": Vector2(11.4, -31.6),
+	&"lunge": Vector2(21.9, -45.6)
+}
 # The armored spider lobs its web now. The landing point is fixed when the
 # telegraph starts, so the ring it shows is the ground it will hit.
 const WEB_ARC_TELEGRAPH := 0.6
@@ -281,6 +295,9 @@ var _jump_multiplier := 1.3
 var _health_pips: Node2D
 var _walk_frames: Array[AtlasTexture] = []
 var _lunge_frames: Array[AtlasTexture] = []
+var _spider_animation_frames: Dictionary = {}
+var web_arc_telegraph_left := 0.0
+static var _spider_sheet_cache: Dictionary = {}
 var _current_animation_frame := -1
 var _current_animation := ""
 var _sprite_offset_facing_left := false
@@ -762,6 +779,8 @@ func _shoot_web(toward_player: float, aim_direction: Vector2 = Vector2.ZERO) -> 
 	hit_flash_time = 0.12
 	if not is_instance_valid(_player) or web_arc_pending:
 		return
+	_set_spider_animation("web", 0)
+	web_arc_telegraph_left = WEB_ARC_TELEGRAPH
 	var from := global_position + Vector2(0.0, -30.0)
 	var aim := (
 		aim_direction.normalized()
@@ -821,6 +840,7 @@ func _throw_web_arc() -> void:
 	var landing_timer := get_tree().create_timer(flight)
 	landing_timer.timeout.connect(_on_web_arc_landed)
 	velocity.x = -signf(travel.x) * WEB_ARC_RECOIL_SPEED
+	_set_spider_animation("web", 3)
 	web_attack_timer = 0.22
 
 
@@ -859,13 +879,23 @@ func _spawn_web_impact_flash(at: Vector2) -> void:
 
 
 func _update_web_attack_animation(delta: float) -> void:
+	if web_arc_pending:
+		# Windup while the landing ring shows: frames 0-2 across the telegraph.
+		web_arc_telegraph_left = maxf(0.0, web_arc_telegraph_left - delta)
+		var windup := 1.0 - clampf(web_arc_telegraph_left / WEB_ARC_TELEGRAPH, 0.0, 1.0)
+		_set_spider_animation("web", int(windup * 3.0))
+		web_attack_timer = 0.0
+		return
 	if web_attack_timer <= 0.0:
 		return
 	web_attack_timer = maxf(0.0, web_attack_timer - delta)
 	if web_attack_timer <= 0.0:
 		_reset_skill_pose()
+		_set_spider_animation("walk", 0)
 		return
 	var progress := 1.0 - web_attack_timer / 0.22
+	# Throw follow-through: web forming then flying, with the old recoil on top.
+	_set_spider_animation("web", 3 if progress < 0.6 else 4)
 	var recoil := sin(progress * PI)
 	$Sprite2D.scale = _base_spider_scale * Vector2(1.0 + recoil * 0.16, 1.0 - recoil * 0.14)
 	$Sprite2D.rotation = _sprite_rest_rotation - direction * recoil * 0.14
@@ -1078,6 +1108,7 @@ func _start_ambush() -> void:
 	if absf(_player.global_position.x - global_position.x) > 1.0:
 		direction = signf(_player.global_position.x - global_position.x)
 	$Sprite2D.flip_h = direction < 0.0
+	_set_spider_animation("ambush", 0)
 	velocity = Vector2.ZERO
 	$ContactDamage.monitoring = false
 	ambush_warning.global_position = ambush_hidden_position
@@ -1095,21 +1126,17 @@ func _update_ambush(delta: float) -> void:
 	match ambush_state:
 		AmbushState.TELEGRAPH:
 			velocity = Vector2.ZERO
-			var progress := 1.0 - ambush_timer / special_telegraph_time
-			var pulse := absf(sin(progress * TAU))
-			$Sprite2D.scale = _base_spider_scale * Vector2(1.08, 0.72 + pulse * 0.08)
-			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 10.0 - pulse * 5.0)
-			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.10
+			_set_spider_animation("ambush", 0)
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.LEAP
 				ambush_timer = AMBUSH_LEAP_TIME
 				velocity = Vector2(0.0, AMBUSH_LEAP_VELOCITY)
 				$CollisionShape2D.set_deferred("disabled", true)
 				AudioManager.play_sfx("jump")
+				_set_spider_animation("ambush", 1)
 				_update_spider_name("Leaping!")
 		AmbushState.LEAP:
-			$Sprite2D.scale = _base_spider_scale * Vector2(1.18, 0.78)
-			$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.24
+			_set_spider_animation("ambush", 1 if ambush_timer > AMBUSH_LEAP_TIME * 0.5 else 2)
 			if ambush_timer <= 0.0:
 				ambush_state = AmbushState.HIDDEN_WAIT
 				ambush_timer = AMBUSH_HIDDEN_WAIT
@@ -1125,6 +1152,7 @@ func _update_ambush(delta: float) -> void:
 				$CollisionShape2D.set_deferred("disabled", false)
 				_set_ambush_visible(true)
 				_reset_skill_pose()
+				_set_spider_animation("ambush", 3)
 				_update_spider_name("Dropping!")
 		AmbushState.DROP:
 			if not ambush_locked:
@@ -1137,8 +1165,6 @@ func _update_ambush(delta: float) -> void:
 			else:
 				velocity.x = 0.0
 				velocity.y = AMBUSH_DROP_SPEED
-			$Sprite2D.rotation = _sprite_rest_rotation + direction * 0.16
-			$Sprite2D.scale = _base_spider_scale * Vector2(1.12, 0.92)
 			if (
 				not ambush_hit_player
 				and is_instance_valid(_player)
@@ -1154,15 +1180,11 @@ func _update_ambush(delta: float) -> void:
 				velocity = Vector2.ZERO
 				if is_instance_valid(ambush_warning):
 					ambush_warning.visible = false
-				$Sprite2D.rotation = _sprite_rest_rotation
-				$Sprite2D.scale = _base_spider_scale * Vector2(1.16, 0.72)
-				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 9.0)
+				_set_spider_animation("ambush", 4)
 				_update_spider_name("Recovering")
 		AmbushState.RECOVER:
 			velocity = Vector2.ZERO
-			var recover_pulse := absf(sin(ambush_timer * 10.0))
-			$Sprite2D.scale = _base_spider_scale * Vector2(1.0 + recover_pulse * 0.10, 0.72 + recover_pulse * 0.08)
-			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 7.0 - recover_pulse * 5.0)
+			_set_spider_animation("ambush", 4 if ambush_timer > tired_time * 0.45 else 5)
 			if ambush_timer <= 0.0:
 				_finish_ambush()
 
@@ -1208,6 +1230,7 @@ func _finish_ambush() -> void:
 	$CollisionShape2D.set_deferred("disabled", false)
 	_set_ambush_visible(true)
 	_reset_skill_pose()
+	_set_spider_animation("walk", 0)
 	ambush_warning.visible = false
 	_update_spider_name("")
 	var away_direction := -direction
@@ -1233,8 +1256,7 @@ func _start_charger(toward_player: float) -> void:
 	velocity.x = 0.0
 	$Sprite2D.flip_h = direction < 0.0
 	$Sprite2D.modulate = Color(1.0, 0.58, 0.22, 1.0)
-	$Sprite2D.scale = _base_spider_scale * Vector2(1.08, 0.76)
-	$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0)
+	_set_spider_animation("charge", 0)
 	var path_start := global_position
 	var path_end := path_start + Vector2(direction * special_speed * special_duration, 0.0)
 	path_end = _clamp_to_active_arena(path_end)
@@ -1266,38 +1288,30 @@ func _update_charger(delta: float) -> void:
 	match charger_state:
 		ChargerState.TELEGRAPH:
 			velocity.x = 0.0
-			var progress := 1.0 - charger_timer / special_telegraph_time
-			var pulse := absf(sin(progress * TAU))
-			$Sprite2D.scale = _base_spider_scale * Vector2(1.08 + pulse * 0.08, 0.76 - pulse * 0.06)
-			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0 - pulse * 4.0)
-			$Sprite2D.rotation = _sprite_rest_rotation + sin(progress * TAU) * 0.08
+			var windup := 1.0 - charger_timer / special_telegraph_time
+			_set_spider_animation("charge", 0 if windup < 0.5 else 1)
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.CHARGE
 				_set_charger_contact_enabled(false)
 				charger_timer = special_duration
 				charger_warning.visible = false
-				$Sprite2D.scale = _base_spider_scale * Vector2(1.18, 0.90)
-				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, -3.0)
-				$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.16
+				_set_spider_animation("charge", 2)
 				_update_spider_name("Charge!")
 		ChargerState.CHARGE:
 			velocity.x = direction * special_speed
 			$Sprite2D.flip_h = direction < 0.0
-			$Sprite2D.rotation = _sprite_rest_rotation - direction * 0.18
+			var sprint := 1.0 - charger_timer / special_duration
+			_set_spider_animation("charge", 2 if sprint < 0.34 else (3 if sprint < 0.67 else 4))
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.TIRED
 				_set_charger_contact_enabled(true)
 				charger_timer = tired_time
 				velocity.x = 0.0
-				$Sprite2D.scale = _base_spider_scale * Vector2(1.16, 0.68)
-				$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 10.0)
-				$Sprite2D.rotation = _sprite_rest_rotation
+				_set_spider_animation("charge", 5)
 				_update_spider_name("Tired!")
 		ChargerState.TIRED:
 			velocity.x = move_toward(velocity.x, 0.0, 1500.0 * delta)
-			var tired_pulse := absf(sin(charger_timer * 10.0))
-			$Sprite2D.scale = _base_spider_scale * Vector2(1.0 + tired_pulse * 0.08, 0.68 + tired_pulse * 0.08)
-			$Sprite2D.position = _sprite_rest_position + Vector2(0.0, 8.0 - tired_pulse * 4.0)
+			_set_spider_animation("charge", 5)
 			if charger_timer <= 0.0:
 				charger_state = ChargerState.NONE
 				_set_charger_contact_enabled(true)
@@ -1306,6 +1320,7 @@ func _update_charger(delta: float) -> void:
 				velocity.x = 0.0
 				$Sprite2D.modulate = Color.WHITE
 				_reset_skill_pose()
+				_set_spider_animation("walk", 0)
 				_update_spider_name("")
 
 func _start_large_spider_lunge(toward_player: float) -> void:
@@ -1342,7 +1357,7 @@ func _update_large_spider_lunge(delta: float) -> void:
 				_update_spider_name("Recovering")
 		LargeAttackState.RECOVER:
 			velocity.x = move_toward(velocity.x, 0.0, 1250.0 * delta)
-			_set_spider_animation("lunge", 3)
+			_set_spider_animation("lunge", 4 if large_attack_timer > tired_time * 0.45 else 5)
 			if large_attack_timer <= 0.0:
 				large_attack_state = LargeAttackState.NONE
 				large_attack_cooldown = special_cooldown
@@ -1355,15 +1370,59 @@ func _update_large_spider_lunge(delta: float) -> void:
 func _build_spider_animation_frames() -> void:
 	_walk_frames.clear()
 	_lunge_frames.clear()
-	var row := clampi(spider_variant - 1, 0, 3)
-	for frame_index in range(WALK_FRAME_COUNT):
-		var walk_region := Rect2(frame_index * 256, row * 256, 256, 256)
-		_walk_frames.append(_make_atlas_frame(SPIDER_WALK_SHEET, walk_region))
-	if _role == SpiderRole.LUNGER:
-		var lunge_row := spider_variant - 3
-		for frame_index in range(4):
-			var lunge_region := Rect2(frame_index * 384, lunge_row * 512, 384, 512)
-			_lunge_frames.append(_make_atlas_frame(LARGE_SPIDER_LUNGE_SHEET, lunge_region))
+	_spider_animation_frames.clear()
+	var walk_sheet := _load_spider_sheet(SPIDER_WALK_SHEET_PATH)
+	if walk_sheet != null:
+		var row := int(SPIDER_WALK_ROWS.get(spider_variant, clampi(spider_variant - 1, 0, 3)))
+		for frame_index in range(WALK_FRAME_COUNT):
+			var walk_region := Rect2(
+				Vector2(frame_index * SPIDER_WALK_FRAME_SIZE.x, row * SPIDER_WALK_FRAME_SIZE.y),
+				SPIDER_WALK_FRAME_SIZE
+			)
+			_walk_frames.append(_make_atlas_frame(walk_sheet, walk_region))
+	if not _walk_frames.is_empty():
+		_spider_animation_frames[&"walk"] = _walk_frames
+	match _role:
+		SpiderRole.CHARGER:
+			_add_action_frames(&"charge", SPIDER_CHARGE_SHEET_PATH)
+		SpiderRole.AMBUSHER:
+			_add_action_frames(&"ambush", SPIDER_AMBUSH_SHEET_PATH)
+		SpiderRole.ARMORED:
+			_add_action_frames(&"web", SPIDER_WEB_SHOOT_SHEET_PATH)
+		SpiderRole.LUNGER:
+			_add_action_frames(&"lunge", SPIDER_LUNGE_ARC_SHEET_PATH)
+			_lunge_frames.assign(_spider_animation_frames.get(&"lunge", []))
+
+
+func _add_action_frames(animation_name: StringName, sheet_path: String) -> void:
+	var sheet := _load_spider_sheet(sheet_path)
+	if sheet == null:
+		return
+	var frames: Array[AtlasTexture] = []
+	for frame_index in range(SPIDER_ACTION_FRAME_COUNT):
+		var region := Rect2(
+			Vector2(frame_index * SPIDER_ACTION_FRAME_SIZE.x, 0.0),
+			SPIDER_ACTION_FRAME_SIZE
+		)
+		frames.append(_make_atlas_frame(sheet, region))
+	_spider_animation_frames[animation_name] = frames
+
+
+static func _load_spider_sheet(path: String) -> Texture2D:
+	if _spider_sheet_cache.has(path):
+		return _spider_sheet_cache[path] as Texture2D
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return null
+	var image := Image.new()
+	if image.load_png_from_buffer(file.get_buffer(file.get_length())) != OK:
+		return null
+	if image.is_empty():
+		return null
+	var texture := ImageTexture.create_from_image(image)
+	_spider_sheet_cache[path] = texture
+	return texture
+
 
 func _make_atlas_frame(sheet: Texture2D, frame_region: Rect2) -> AtlasTexture:
 	var frame := AtlasTexture.new()
@@ -1372,43 +1431,27 @@ func _make_atlas_frame(sheet: Texture2D, frame_region: Rect2) -> AtlasTexture:
 	frame.filter_clip = true
 	return frame
 
+
 func _set_spider_animation(animation_name: String, frame_index: int) -> void:
-	var frames: Array[AtlasTexture] = (
-		_lunge_frames
-		if animation_name == "lunge" and not _lunge_frames.is_empty()
-		else _walk_frames
-	)
+	var frames: Array = _spider_animation_frames.get(StringName(animation_name), [])
+	if frames.is_empty():
+		# This role has no sheet for that action: fall back to the walk cycle.
+		animation_name = "walk"
+		frames = _spider_animation_frames.get(&"walk", [])
 	if frames.is_empty():
 		return
 	var clipped_index := clampi(frame_index, 0, frames.size() - 1)
 	if _current_animation == animation_name and _current_animation_frame == clipped_index:
-		if _sprite_offset_facing_left != $Sprite2D.flip_h:
-			_set_spider_frame_offset(animation_name, clipped_index)
-			_sprite_offset_facing_left = $Sprite2D.flip_h
 		return
 	$Sprite2D.texture = frames[clipped_index]
-	if animation_name == "lunge":
-		$Sprite2D.scale = Vector2(0.36, 0.36)
-		$Sprite2D.position.y = -44.0
-	else:
-		$Sprite2D.scale = _base_spider_scale
-		$Sprite2D.position = _sprite_rest_position
-	_set_spider_frame_offset(animation_name, clipped_index)
+	$Sprite2D.scale = _base_spider_scale
+	var action_offset: Vector2 = SPIDER_ACTION_OFFSETS.get(StringName(animation_name), Vector2.ZERO)
+	$Sprite2D.position = _sprite_rest_position + action_offset * _base_spider_scale.x
+	$Sprite2D.offset = Vector2.ZERO
+	$Sprite2D.rotation = _sprite_rest_rotation
 	_sprite_offset_facing_left = $Sprite2D.flip_h
 	_current_animation = animation_name
 	_current_animation_frame = clipped_index
-
-
-func _set_spider_frame_offset(animation_name: String, frame_index: int) -> void:
-	var frame_offset: Vector2 = (
-		SPIDER_LUNGE_FRAME_OFFSETS[frame_index]
-		if animation_name == "lunge"
-		else SPIDER_WALK_FRAME_OFFSETS[frame_index]
-	)
-	$Sprite2D.offset = Vector2(
-		-frame_offset.x if $Sprite2D.flip_h else frame_offset.x,
-		frame_offset.y
-	)
 
 
 func _reset_skill_pose() -> void:
