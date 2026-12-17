@@ -377,7 +377,7 @@ func _ready() -> void:
 			spider_scale = Vector2(0.13, 0.13)
 		if _role == SpiderRole.FLYER:
 			spider_scale = Vector2(0.54, 0.54)
-			$Sprite2D.modulate = Color(0.62, 0.91, 1.0, 1.0)
+			$Sprite2D.modulate = Color(0.81, 0.955, 1.0, 1.0)
 		_base_spider_scale = spider_scale
 		$Sprite2D.scale = spider_scale
 		if hp == 3:
@@ -775,7 +775,7 @@ func _shoot_web(toward_player: float, aim_direction: Vector2 = Vector2.ZERO) -> 
 	web_shot_cooldown = special_cooldown
 	web_attack_timer = 0.22
 	_reserve_squad_attack()
-	$Sprite2D.modulate = Color(0.35, 0.72, 1.0, 1.0)
+	$Sprite2D.modulate = Color(0.675, 0.86, 1.0, 1.0)
 	hit_flash_time = 0.12
 	if not is_instance_valid(_player) or web_arc_pending:
 		return
@@ -1255,7 +1255,7 @@ func _start_charger(toward_player: float) -> void:
 	_reserve_squad_attack()
 	velocity.x = 0.0
 	$Sprite2D.flip_h = direction < 0.0
-	$Sprite2D.modulate = Color(1.0, 0.58, 0.22, 1.0)
+	$Sprite2D.modulate = Color(1.0, 0.79, 0.61, 1.0)
 	_set_spider_animation("charge", 0)
 	var path_start := global_position
 	var path_end := path_start + Vector2(direction * special_speed * special_duration, 0.0)
@@ -1331,7 +1331,7 @@ func _start_large_spider_lunge(toward_player: float) -> void:
 	_reserve_squad_attack()
 	velocity.x = 0.0
 	$Sprite2D.flip_h = lunge_direction < 0.0
-	$Sprite2D.modulate = Color(1.0, 0.25, 0.18, 1.0)
+	$Sprite2D.modulate = Color(1.0, 0.625, 0.59, 1.0)
 	_set_spider_animation("lunge", 0)
 	_update_spider_name("Lunge!")
 
