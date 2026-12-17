@@ -4,14 +4,12 @@ const MOVING_PLATFORM_SCRIPT := preload("res://moving_platform.gd")
 const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
 const ROUTE_HAZARD_SCRIPT := preload("res://route_hazard.gd")
 const FLAT := preload("res://flat_visuals.gd")
-const SIGN_TEXTURES: Array[Texture2D] = [
-	preload("res://assets/sprites/props/warning_sign_yellow.png"),
-	preload("res://assets/sprites/props/wooden_sign_spider_pixel.png"),
-	preload("res://assets/sprites/props/warning_sign_red.png")
+const SIGN_TEXTURE_PATHS: Array[String] = [
+	"res://assets/sprites/props/warning_sign_yellow.png",
+	"res://assets/sprites/props/wooden_sign_spider_pixel.png",
+	"res://assets/sprites/props/warning_sign_red.png"
 ]
-const BRIDGE_SIGN_TEXTURE: Texture2D = preload(
-	"res://assets/sprites/props/wooden_sign_spider_pixel.png"
-)
+const BRIDGE_SIGN_TEXTURE_PATH := "res://assets/sprites/props/wooden_sign_spider_pixel.png"
 const FLAT_GROUND_Y := 650.0
 const GROUND_BODY_DEPTH := 3000.0
 const GROUND_TEXTURE_RAISE := 18.0
@@ -20,15 +18,11 @@ const GROUND_END_PADDING := 2400.0
 const BOSS_ARENA_WALL_HEIGHT := 2400.0
 const BOSS_ARENA_WALL_WIDTH := 48.0
 const BOSS_ARENA_WALL_SINK := 400.0
-const BRIDGE_WAVES_BY_AREA := {
-	1: [[1, 1, 2], [2, 2, 2]],
-	2: [[3, 3], [4, 2, 2]],
-	3: [[1, 1, 1, 1, 2, 2], [3, 3, 1, 1]],
-	4: [[1, 2, 3, 4], [1, 2, 3, 4, 1, 2, 3, 4]]
-}
 const BRIDGE_SPAWN_BATCH_SIZE := 2
 const BRIDGE_SPAWN_INTERVAL := 5.0
-const BRIDGE_WAVE_X_SPACING := 150.0
+const BRIDGE_SPAWN_STAGGER := 0.2
+const BRIDGE_WAVE_GAP := 1.2
+const BRIDGE_WAVE_X_SPACING := 110.0
 const AMBUSH_ROLE_VARIANTS := {
 	"charger": 1,
 	"ambusher": 2,
@@ -72,12 +66,20 @@ var _platform_tile_texture: Texture2D
 var _ground_tile_texture: Texture2D
 var _bridge_encounters: Dictionary = {}
 var _hazard_sign_index := 0
+var _sign_textures: Array[Texture2D] = []
+var _bridge_sign_texture: Texture2D
 
 
 func setup(gameplay_owner: Node2D, data: LevelData) -> void:
 	gameplay = gameplay_owner
 	level_data = data
 	_hazard_sign_index = 0
+	_sign_textures.clear()
+	for sign_path in SIGN_TEXTURE_PATHS:
+		var sign_texture := _load_sign_texture(sign_path)
+		if sign_texture != null:
+			_sign_textures.append(sign_texture)
+	_bridge_sign_texture = _load_sign_texture(BRIDGE_SIGN_TEXTURE_PATH)
 	_platform_tile_texture = _make_platform_tile_texture()
 	_ground_tile_texture = _make_ground_tile_texture()
 
@@ -89,8 +91,15 @@ func _process(delta: float) -> void:
 		if not _bridge_encounters.has(trigger_flag):
 			continue
 		var encounter: Dictionary = _bridge_encounters[trigger_flag]
-		var waves: Array = encounter["waves"]
-		var wave: Array = waves[int(encounter["wave_index"])]
+		if float(encounter["advance_timer"]) > 0.0:
+			encounter["advance_timer"] = maxf(
+				0.0,
+				float(encounter["advance_timer"]) - delta
+			)
+			if float(encounter["advance_timer"]) <= 0.0:
+				_advance_bridge_wave(StringName(trigger_flag))
+			continue
+		var wave: Array = encounter["waves"][int(encounter["wave_index"])]
 		if int(encounter["next_spawn_index"]) >= wave.size():
 			continue
 		encounter["spawn_timer"] = maxf(0.0, float(encounter["spawn_timer"]) - delta)
@@ -186,7 +195,12 @@ func add_bridge(
 	trigger.add_to_group("ambush_triggers")
 	trigger.set_meta("ambush_flag", trigger_flag)
 	trigger.set_meta("ambush_archetypes", ambush_archetypes)
-	var half_width := maxf(width * 0.5 + 100.0, 700.0)
+	var camera := gameplay.get_node("Player/Camera2D") as Camera2D
+	var view_half_width := (
+		gameplay.get_viewport().get_visible_rect().size.x
+		/ (2.0 * maxf(camera.zoom.x, 0.01))
+	)
+	var half_width := maxf(width * 0.5 + 100.0, view_half_width)
 	trigger.set_meta("bridge_center_x", center_x)
 	trigger.set_meta("bridge_half_width", half_width)
 	trigger.monitoring = not GameState.has_story_flag(trigger_flag)
@@ -227,30 +241,44 @@ func _on_bridge_trigger(body: Node2D, trigger: Area2D) -> void:
 		"ambush_archetypes",
 		level_data.bridge_ambush_archetypes
 	)
-	if allowed_archetypes.is_empty():
-		return
 	var half_width := float(trigger.get_meta("bridge_half_width", 300.0))
 	var center_x := float(trigger.get_meta("bridge_center_x", trigger.position.x))
 	_set_bridge_walls_active(trigger_flag, true)
 	gameplay.call("begin_bridge_encounter", center_x, half_width)
-	gameplay.call("show_hint", "Bridge encounter - wave 1 of 2!")
+	var waves := _bridge_waves_for_area(allowed_archetypes)
 	_bridge_encounters[trigger_flag] = {
-		"waves": _bridge_waves_for_area(),
+		"waves": waves,
 		"center_x": center_x,
+		"half_width": half_width,
 		"wave_index": 0,
 		"next_spawn_index": 0,
+		"batch_spawned": 0,
 		"alive": 0,
-		"spawn_timer": 0.0
+		"spawn_timer": 0.0,
+		"advance_timer": 0.0,
+		"advancing": false,
+		"enemies": []
 	}
 	_start_bridge_wave(trigger_flag, 0)
 
 
-func _bridge_waves_for_area() -> Array:
-	var configured: Array = BRIDGE_WAVES_BY_AREA.get(
-		level_data.level_order,
-		[[1, 2, 3, 4], [1, 1, 2, 2, 3, 3, 4, 4]]
-	)
-	return configured.duplicate(true)
+func _bridge_waves_for_area(allowed_archetypes: Array[String]) -> Array:
+	var waves: Array = []
+	for configured_wave in level_data.bridge_waves:
+		var wave: Array[String] = []
+		for role_value in configured_wave:
+			var role := str(role_value)
+			if AMBUSH_ROLE_VARIANTS.has(role):
+				wave.append(role)
+		if not wave.is_empty():
+			waves.append(wave)
+	if not waves.is_empty():
+		return waves
+	# Older/custom LevelData resources with no authored roster keep their old
+	# single, random archetype ambush behavior.
+	if allowed_archetypes.is_empty():
+		allowed_archetypes = ["charger", "ambusher", "armored", "lunger"]
+	return [[allowed_archetypes.pick_random()]]
 
 
 func _start_bridge_wave(trigger_flag: StringName, wave_index: int) -> void:
@@ -259,9 +287,13 @@ func _start_bridge_wave(trigger_flag: StringName, wave_index: int) -> void:
 	var encounter: Dictionary = _bridge_encounters[trigger_flag]
 	encounter["wave_index"] = wave_index
 	encounter["next_spawn_index"] = 0
+	encounter["batch_spawned"] = 0
 	encounter["alive"] = 0
 	encounter["spawn_timer"] = 0.0
-	gameplay.call("show_hint", "Bridge encounter - wave %d of 2!" % (wave_index + 1))
+	encounter["advance_timer"] = 0.0
+	encounter["advancing"] = false
+	var wave_count: int = encounter["waves"].size()
+	gameplay.call("show_hint", "Bridge encounter - Wave %d/%d" % [wave_index + 1, wave_count])
 	_spawn_bridge_wave_batch(trigger_flag)
 
 
@@ -271,37 +303,74 @@ func _spawn_bridge_wave_batch(trigger_flag: StringName) -> void:
 	var encounter: Dictionary = _bridge_encounters[trigger_flag]
 	var wave_index := int(encounter["wave_index"])
 	var wave: Array = encounter["waves"][wave_index]
-	var center_x := float(encounter["center_x"])
-	var batch_end := mini(
-		int(encounter["next_spawn_index"]) + BRIDGE_SPAWN_BATCH_SIZE,
-		wave.size()
+	var spawn_index := int(encounter["next_spawn_index"])
+	var role := str(wave[spawn_index])
+	var variant := int(AMBUSH_ROLE_VARIANTS[role])
+	var spawn_x := _bridge_spawn_x(encounter, wave, spawn_index, role)
+	var enemy: Node = gameplay.spawn_enemy(
+		Vector2(spawn_x, route_surface_y(spawn_x) - 48.0),
+		level_data.bridge_enemy_hp,
+		false,
+		variant,
+		false,
+		false,
+		&""
 	)
-	while int(encounter["next_spawn_index"]) < batch_end:
-		var spawn_index := int(encounter["next_spawn_index"])
-		var variant := int(wave[spawn_index])
-		var offset := (
-			(float(spawn_index) - float(wave.size() - 1) * 0.5) * BRIDGE_WAVE_X_SPACING
+	if is_instance_valid(enemy):
+		encounter["alive"] = int(encounter["alive"]) + 1
+		encounter["enemies"].append(enemy)
+		enemy.defeated.connect(
+			_on_bridge_enemy_defeated.bind(trigger_flag, wave_index)
 		)
-		var enemy: Node = gameplay.spawn_enemy(
-			Vector2(center_x + offset, route_surface_y(center_x + offset) - 48.0),
-			level_data.bridge_enemy_hp,
-			false,
-			variant,
-			false,
-			false,
-			&""
-		)
-		if is_instance_valid(enemy):
-			encounter["alive"] = int(encounter["alive"]) + 1
-			enemy.defeated.connect(
-				_on_bridge_enemy_defeated.bind(trigger_flag, wave_index)
-			)
-		encounter["next_spawn_index"] = spawn_index + 1
-	if int(encounter["next_spawn_index"]) < wave.size():
-		encounter["spawn_timer"] = BRIDGE_SPAWN_INTERVAL
+	encounter["next_spawn_index"] = spawn_index + 1
+	encounter["batch_spawned"] = int(encounter["batch_spawned"]) + 1
+	var remaining := wave.size() - int(encounter["next_spawn_index"])
+	if remaining > 0:
+		if int(encounter["batch_spawned"]) < BRIDGE_SPAWN_BATCH_SIZE:
+			encounter["spawn_timer"] = BRIDGE_SPAWN_STAGGER
+		else:
+			encounter["batch_spawned"] = 0
+			encounter["spawn_timer"] = BRIDGE_SPAWN_INTERVAL
 	else:
 		encounter["spawn_timer"] = 0.0
 	_maybe_finish_bridge_wave(trigger_flag)
+
+
+func _bridge_spawn_x(encounter: Dictionary, wave: Array, index: int, role: String) -> float:
+	var center_x := float(encounter["center_x"])
+	var half_width := float(encounter.get("half_width", 700.0))
+	var left_edge := center_x - half_width
+	var right_edge := center_x + half_width
+	var bounds := Vector2(left_edge, right_edge)
+	if gameplay.has_method("bridge_enemy_x_bounds"):
+		bounds = gameplay.call("bridge_enemy_x_bounds")
+	var player := gameplay.get("player") as Node2D
+	var player_x := player.global_position.x if is_instance_valid(player) else center_x
+	var use_explicit_sides := (
+		level_data.level_order == 2
+		and int(encounter["wave_index"]) == 0
+		and wave.size() == 2
+		and role == "armored"
+	)
+	var spawn_left := absf(player_x - bounds.x) > absf(bounds.y - player_x)
+	if use_explicit_sides:
+		spawn_left = index == 0
+	var inset := 120.0
+	var inward_offset := float(index) * BRIDGE_WAVE_X_SPACING
+	var candidate_x := (
+		bounds.x + inset + inward_offset
+		if spawn_left
+		else bounds.y - inset - inward_offset
+	)
+	var safe_left := bounds.x + 60.0
+	var safe_right := bounds.y - 60.0
+	candidate_x = clampf(candidate_x, safe_left, safe_right)
+	for search_step in range(6):
+		if _is_safe_route_position(candidate_x):
+			return candidate_x
+		var search_direction := 1.0 if spawn_left else -1.0
+		candidate_x = clampf(candidate_x + search_direction * 64.0, safe_left, safe_right)
+	return clampf(center_x, safe_left, safe_right)
 
 
 func _on_bridge_enemy_defeated(trigger_flag: StringName, wave_index: int) -> void:
@@ -321,9 +390,22 @@ func _maybe_finish_bridge_wave(trigger_flag: StringName) -> void:
 	var waves: Array = encounter["waves"]
 	var wave_index := int(encounter["wave_index"])
 	var wave: Array = waves[wave_index]
-	if int(encounter["alive"]) > 0 or int(encounter["next_spawn_index"]) < wave.size():
+	if (
+		bool(encounter["advancing"])
+		or int(encounter["alive"]) > 0
+		or int(encounter["next_spawn_index"]) < wave.size()
+	):
 		return
-	if wave_index + 1 < waves.size():
+	encounter["advancing"] = true
+	encounter["advance_timer"] = BRIDGE_WAVE_GAP
+
+
+func _advance_bridge_wave(trigger_flag: StringName) -> void:
+	if not _bridge_encounters.has(trigger_flag):
+		return
+	var encounter: Dictionary = _bridge_encounters[trigger_flag]
+	var wave_index := int(encounter["wave_index"])
+	if wave_index + 1 < encounter["waves"].size():
 		_start_bridge_wave(trigger_flag, wave_index + 1)
 	else:
 		_finish_bridge_encounter(trigger_flag)
@@ -344,10 +426,26 @@ func _set_bridge_walls_active(trigger_flag: StringName, active: bool) -> void:
 			continue
 		if StringName(wall.get_meta("bridge_encounter_flag", &"")) != trigger_flag:
 			continue
-		(wall as CanvasItem).visible = active
+		# The collider is solid, but its debug polygon remains invisible in play.
+		(wall as CanvasItem).visible = false
 		var wall_shape := wall.get_node_or_null("CollisionShape2D") as CollisionShape2D
 		if wall_shape:
 			wall_shape.set_deferred("disabled", not active)
+
+
+func cancel_bridge_encounters() -> void:
+	for trigger_flag in _bridge_encounters.keys():
+		var encounter: Dictionary = _bridge_encounters[trigger_flag]
+		for enemy in encounter["enemies"]:
+			if is_instance_valid(enemy) and not enemy.is_queued_for_deletion():
+				enemy.queue_free()
+		_set_bridge_walls_active(StringName(trigger_flag), false)
+		for trigger in get_tree().get_nodes_in_group("ambush_triggers"):
+			if StringName(trigger.get_meta("ambush_flag", &"")) == StringName(trigger_flag):
+				trigger.set_deferred("monitoring", true)
+	_bridge_encounters.clear()
+	if gameplay.has_method("end_bridge_encounter"):
+		gameplay.call("end_bridge_encounter")
 
 
 func _bridge_ambush_archetypes(bridge: Dictionary) -> Array[String]:
@@ -482,7 +580,9 @@ func _add_arena_wall(
 	var body := StaticBody2D.new()
 	body.name = wall_name
 	body.add_to_group(wall_group)
-	body.collision_layer = 4
+	# Layer 8 is included in both the player's mask (13) and Enemy's mask (8),
+	# so arena walls physically confine both combatants.
+	body.collision_layer = 8
 	body.collision_mask = 0
 	body.position = Vector2(
 		wall_x,
@@ -882,13 +982,18 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	hazard.add_child(hazard_block)
 	if thorns != null:
 		hazard.add_child(thorns)
-	var warning_texture := SIGN_TEXTURES[_hazard_sign_index % SIGN_TEXTURES.size()]
+	var warning_texture: Texture2D = (
+		_sign_textures[_hazard_sign_index % _sign_textures.size()]
+		if not _sign_textures.is_empty()
+		else null
+	)
 	_hazard_sign_index += 1
-	var warning_scale := 0.48 if warning_texture == BRIDGE_SIGN_TEXTURE else 0.72
-	var warning_sign := _make_sign_sprite(warning_texture, warning_scale, 7)
-	warning_sign.position.x = -170.0
-	warning_sign.position.y = -warning_texture.get_size().y * warning_scale * 0.5
-	hazard.add_child(warning_sign)
+	if warning_texture != null:
+		var warning_scale := 0.48 if warning_texture.get_size().y > 128.0 else 0.72
+		var warning_sign := _make_sign_sprite(warning_texture, warning_scale, 7)
+		warning_sign.position.x = -170.0
+		warning_sign.position.y = -warning_texture.get_size().y * warning_scale * 0.5
+		hazard.add_child(warning_sign)
 	var collision := CollisionShape2D.new()
 	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
@@ -902,20 +1007,31 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 
 
 func _make_sign_sprite(texture: Texture2D, sign_scale: float, sign_z: int) -> Sprite2D:
-	var sign := Sprite2D.new()
-	sign.name = "WarningSign"
-	sign.texture = texture
-	sign.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	sign.scale = Vector2.ONE * sign_scale
-	sign.z_index = sign_z
-	return sign
+	var sign_sprite := Sprite2D.new()
+	sign_sprite.name = "WarningSign"
+	sign_sprite.texture = texture
+	sign_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sign_sprite.scale = Vector2.ONE * sign_scale
+	sign_sprite.z_index = sign_z
+	return sign_sprite
+
+
+func _load_sign_texture(path: String) -> Texture2D:
+	var image := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if image == null or image.is_empty():
+		push_warning("Unable to load sign texture: %s" % path)
+		return null
+	return ImageTexture.create_from_image(image)
 
 
 func _add_bridge_warning_sign(ground_x: float, ground_y: float, bridge_center_x: float) -> void:
-	var sign := _make_sign_sprite(BRIDGE_SIGN_TEXTURE, 0.48, 9)
-	sign.position = Vector2(
+	if _bridge_sign_texture == null:
+		return
+	var sign_sprite := _make_sign_sprite(_bridge_sign_texture, 0.48, 9)
+	sign_sprite.add_to_group("bridge_warning_signs")
+	sign_sprite.position = Vector2(
 		ground_x,
-		ground_y - BRIDGE_SIGN_TEXTURE.get_size().y * sign.scale.y * 0.5
+		ground_y - _bridge_sign_texture.get_size().y * sign_sprite.scale.y * 0.5
 	)
 	# Leave a muted marker behind after the fight, so the cleared bridge still
 	# advertises its event without competing with active hazards.
@@ -923,8 +1039,8 @@ func _add_bridge_warning_sign(ground_x: float, ground_y: float, bridge_center_x:
 		"bridge_event_cleared_%s_%d" % [str(level_data.level_id), roundi(bridge_center_x)]
 	)
 	if GameState.has_story_flag(bridge_flag):
-		sign.modulate = Color(0.58, 0.58, 0.58, 0.82)
-	add_child(sign)
+		sign_sprite.modulate = Color(0.58, 0.58, 0.58, 0.82)
+	add_child(sign_sprite)
 
 
 ## Low-profile, ground-rooted thorn clusters use restrained biome palettes so

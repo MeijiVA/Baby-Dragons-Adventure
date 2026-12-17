@@ -28,6 +28,9 @@ class_name LevelData
 @export var terrain_profile: Array[Dictionary] = []
 @export var terrain_blocks: Array[Dictionary] = []
 @export var bridges: Array[Dictionary] = []
+## Authored wave rosters for each bridge event. Each inner array contains
+## existing enemy role names; an empty list keeps the legacy single ambush.
+@export var bridge_waves: Array[Array] = []
 @export var bridge_enemy_hp := 3
 @export var bridge_enemy_variant := 2
 @export var bridge_ambush_archetypes: Array[String] = [

@@ -31,6 +31,29 @@ func _init() -> void:
 	var boss_level := levels[2]
 	assert(boss_level.boss_hp == 10)
 	assert(boss_level.boss_arena_platforms.size() == 2)
+	var expected_bridge_waves := [
+		[
+			["charger", "charger", "ambusher"],
+			["ambusher", "ambusher", "ambusher"]
+		],
+		[
+			["armored", "armored"],
+			["lunger", "ambusher", "ambusher"]
+		],
+		[
+			["charger", "charger", "charger", "charger", "ambusher", "ambusher"],
+			["armored", "armored", "charger", "charger"]
+		],
+		[
+			["charger", "ambusher", "armored", "lunger"],
+			[
+				"charger", "charger", "ambusher", "ambusher",
+				"armored", "armored", "lunger", "lunger"
+			]
+		]
+	]
+	for level_index in range(4):
+		assert(levels[level_index].bridge_waves == expected_bridge_waves[level_index])
 	assert(levels[0].optional_objectives.size() > 0)
 	assert(levels[1].optional_objectives.size() > 0)
 

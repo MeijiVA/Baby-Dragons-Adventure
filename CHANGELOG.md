@@ -1,5 +1,12 @@
 # Change log
 
+## Authored bridge waves and arena containment
+
+- Moved the exact four-area bridge rosters into the level resources, staggered two spiders per batch, and added a 1.2-second pause between cleared waves.
+- Bridge encounters now use far-side, in-bounds spawn positions with safe-route checks, invisible solid walls for player and spiders, camera bounds, and restart cleanup on death.
+- Kept bridge spiders out of the required-enemy count so event kills cannot satisfy the level-clear gate early. The repeated “Area 3” roster is Area 4; Area 3 remains the castle level, and only the four ground roles are included.
+- Confined the boss, her sweep, and summoned spiders within the boss arena. Runtime/resource tests were updated but remain unrun under the current testing instruction.
+
 ## Sprite-based hazard and bridge signs
 
 - Added the supplied yellow and red exclamation markers plus the wooden spider sign as nearest-filtered prop textures.

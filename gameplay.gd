@@ -153,6 +153,7 @@ var boss_defeat_transition_started := false
 var boss_arena_state := BOSS_ARENA_IDLE
 var boss_arena_half_width := BOSS_ARENA_HALF_WIDTH_MIN
 var bridge_encounter_active := false
+var bridge_encounter_rect := Rect2()
 var _bridge_camera_limits := Vector4i.ZERO
 var _bridge_camera_limit_smoothed := false
 # Seconds since her defeat finished, gating the rescue.
@@ -1772,11 +1773,20 @@ func begin_bridge_encounter(center_x: float, half_width: float) -> void:
 		player_camera.limit_bottom
 	)
 	_bridge_camera_limit_smoothed = player_camera.limit_smoothed
+	var viewport_size := get_viewport().get_visible_rect().size / player_camera.zoom.abs()
+	var camera_center := player_camera.get_screen_center_position()
+	bridge_encounter_rect = Rect2(
+		Vector2(center_x - half_width, camera_center.y - viewport_size.y * 0.5),
+		Vector2(half_width * 2.0, viewport_size.y)
+	)
 	bridge_encounter_active = true
-	player_camera.limit_left = floori(center_x - half_width)
-	player_camera.limit_right = ceili(center_x + half_width)
+	player_camera.limit_left = floori(bridge_encounter_rect.position.x)
+	player_camera.limit_right = ceili(bridge_encounter_rect.end.x)
+	player_camera.limit_top = floori(bridge_encounter_rect.position.y)
+	player_camera.limit_bottom = ceili(bridge_encounter_rect.end.y)
 	player_camera.limit_smoothed = false
 	player_camera.position.x = 0.0
+	player.reset_physics_interpolation()
 
 
 func end_bridge_encounter() -> void:
@@ -1788,7 +1798,28 @@ func end_bridge_encounter() -> void:
 	player_camera.limit_right = _bridge_camera_limits.z
 	player_camera.limit_bottom = _bridge_camera_limits.w
 	player_camera.limit_smoothed = _bridge_camera_limit_smoothed
+	bridge_encounter_rect = Rect2()
 	_update_camera_lookahead(1.0)
+
+
+func bridge_enemy_x_bounds() -> Vector2:
+	if not bridge_encounter_active:
+		return Vector2.ZERO
+	return Vector2(bridge_encounter_rect.position.x, bridge_encounter_rect.end.x)
+
+
+func enemy_arena_bounds(is_boss_enemy: bool = false) -> Rect2:
+	if bridge_encounter_active:
+		return bridge_encounter_rect
+	if is_boss_enemy and _boss_arena_walls_active():
+		return Rect2(
+			Vector2(level_data.boss_x - boss_arena_half_width, player_camera.limit_top),
+			Vector2(
+				boss_arena_half_width * 2.0,
+				player_camera.limit_bottom - player_camera.limit_top
+			)
+		)
+	return Rect2()
 
 
 func _start_boss_arena_arrival() -> void:
@@ -1835,7 +1866,8 @@ func _set_boss_arena_walls_active(active: bool) -> void:
 	for wall in get_tree().get_nodes_in_group("boss_arena_walls"):
 		if not is_instance_valid(wall):
 			continue
-		(wall as CanvasItem).visible = active
+		# Keep arena barriers invisible while their collision is enabled.
+		(wall as CanvasItem).visible = false
 		# Deferred because enabling physics bodies is unsafe mid-flush.
 		var wall_shape := wall.get_node_or_null("CollisionShape2D") as CollisionShape2D
 		if wall_shape:
@@ -2213,6 +2245,7 @@ func game_over() -> void:
 	if _game_over_active:
 		return
 	_game_over_active = true
+	level_builder.cancel_bridge_encounters()
 	GameState.record_death()
 	var can_retry := GameState.consume_life()
 	GameState.paused = false

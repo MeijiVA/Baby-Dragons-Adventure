@@ -459,6 +459,9 @@ func _start() -> void:
 			assert(not hazard_node.z_as_relative)
 			assert(hazard_node.z_index == 1)
 			assert(hazard_node.get_node_or_null("HazardThorns") is Node2D)
+			var warning_sign := hazard_node.get_node_or_null("WarningSign") as Sprite2D
+			assert(is_instance_valid(warning_sign))
+			assert(warning_sign.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST)
 			var hazard_shape := hazard_node.get_node("CollisionShape2D") as CollisionShape2D
 			assert(is_equal_approx(hazard_shape.shape.get_rect().size.y, 26.0))
 			assert(
@@ -529,12 +532,28 @@ func _start() -> void:
 					gameplay_scene.route_surface_y(bridge_floor.position.x)
 				)
 			)
+			var bridge_signs := get_tree().get_nodes_in_group("bridge_warning_signs")
+			assert(bridge_signs.size() == 1)
+			var bridge_sign := bridge_signs[0] as Sprite2D
+			assert(bridge_sign.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST)
+			assert(is_equal_approx(
+				bridge_sign.global_position.x,
+				bridge_floor.position.x - 520.0 * 0.5 - 180.0
+			))
+			var bridge_test_player_position: Vector2 = gameplay_scene.player.global_position
+			gameplay_scene.player.global_position = Vector2(
+				bridge_floor.position.x - 200.0,
+				gameplay_scene.route_surface_y(bridge_floor.position.x)
+			)
+			gameplay_scene.player.reset_physics_interpolation()
 			gameplay_scene.level_builder._on_bridge_trigger(
 				gameplay_scene.player,
 				ambush_trigger
 			)
 			assert(not GameState.has_story_flag(bridge_ambush_flag))
 			assert(gameplay_scene.bridge_encounter_active)
+			var cleared_before_bridge: int = gameplay_scene.cleared
+			gameplay_scene.level_builder._process(0.21)
 			var wave_one_first_batch: Array[Node] = []
 			for enemy in get_tree().get_nodes_in_group("enemies"):
 				if not enemies_before_ambush.has(enemy):
@@ -546,8 +565,14 @@ func _start() -> void:
 			for wall in get_tree().get_nodes_in_group("bridge_arena_walls"):
 				if StringName(wall.get_meta("bridge_encounter_flag", &"")) == bridge_ambush_flag:
 					active_bridge_walls += 1
-					assert(wall.visible)
+					assert(not wall.visible)
+					assert(not wall.get_node("CollisionShape2D").disabled)
+					assert(wall.collision_layer == 8)
 			assert(active_bridge_walls == 2)
+			var bridge_bounds: Vector2 = gameplay_scene.bridge_enemy_x_bounds()
+			for enemy in wave_one_first_batch:
+				assert(enemy.global_position.x >= bridge_bounds.x + 60.0)
+				assert(enemy.global_position.x <= bridge_bounds.y - 60.0)
 			gameplay_scene.level_builder._process(5.0)
 			var wave_one_last_batch: Array[Node] = []
 			for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -562,6 +587,8 @@ func _start() -> void:
 				enemy.kill()
 			assert(not GameState.has_story_flag(bridge_ambush_flag))
 			wave_one_last_batch[0].kill()
+			gameplay_scene.level_builder._process(1.2)
+			gameplay_scene.level_builder._process(0.21)
 			var wave_two_first_batch: Array[Node] = []
 			for enemy in get_tree().get_nodes_in_group("enemies"):
 				if (
@@ -587,13 +614,17 @@ func _start() -> void:
 			assert(wave_two_last_batch.size() == 1)
 			assert(str(wave_two_last_batch[0].enemy_archetype.role) == "ambusher")
 			wave_two_last_batch[0].kill()
+			gameplay_scene.level_builder._process(1.2)
 			assert(GameState.has_story_flag(bridge_ambush_flag))
 			assert(not gameplay_scene.bridge_encounter_active)
+			assert(gameplay_scene.cleared == cleared_before_bridge)
 			gameplay_scene.level_builder._on_bridge_trigger(
 				gameplay_scene.player,
 				ambush_trigger
 			)
 			assert(get_tree().get_nodes_in_group("enemies").size() == enemies_before_ambush.size() + 6)
+			gameplay_scene.player.global_position = bridge_test_player_position
+			gameplay_scene.player.reset_physics_interpolation()
 			for _frame in range(90):
 				await get_tree().physics_frame
 			assert(gameplay_scene.player.is_on_floor())
@@ -1041,7 +1072,7 @@ func _start() -> void:
 			var wall_xs: Array[float] = []
 			for wall in walls:
 				wall_xs.append((wall as Node2D).global_position.x)
-				assert((wall as StaticBody2D).collision_layer == 4)
+				assert((wall as StaticBody2D).collision_layer == 8)
 				var wall_shape := (
 					(wall as StaticBody2D).get_node("CollisionShape2D")
 					as CollisionShape2D
@@ -1265,7 +1296,7 @@ func _start() -> void:
 			# Crossing the gate raises the walls with the cutscene.
 			assert(gameplay_scene._boss_arena_walls_active())
 			for wall in walls:
-				assert((wall as CanvasItem).visible)
+				assert(not (wall as CanvasItem).visible)
 			# The collision is enabled deferred, so let the frame settle first.
 			await get_tree().physics_frame
 			for wall in walls:
@@ -1281,7 +1312,7 @@ func _start() -> void:
 			# The walls stay up for the fight either way.
 			assert(gameplay_scene._boss_arena_walls_active())
 			for wall in walls:
-				assert((wall as CanvasItem).visible)
+				assert(not (wall as CanvasItem).visible)
 			var intro_flag: StringName = gameplay_scene.level_data.boss_intro_flag
 			if expects_cutscene:
 				assert(GameState.has_story_flag(intro_flag))
