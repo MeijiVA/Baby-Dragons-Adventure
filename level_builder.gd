@@ -4,6 +4,14 @@ const MOVING_PLATFORM_SCRIPT := preload("res://moving_platform.gd")
 const BREAKABLE_BLOCK_SCRIPT := preload("res://breakable_block.gd")
 const ROUTE_HAZARD_SCRIPT := preload("res://route_hazard.gd")
 const FLAT := preload("res://flat_visuals.gd")
+const SIGN_TEXTURES: Array[Texture2D] = [
+	preload("res://assets/sprites/props/warning_sign_yellow.png"),
+	preload("res://assets/sprites/props/wooden_sign_spider_pixel.png"),
+	preload("res://assets/sprites/props/warning_sign_red.png")
+]
+const BRIDGE_SIGN_TEXTURE: Texture2D = preload(
+	"res://assets/sprites/props/wooden_sign_spider_pixel.png"
+)
 const FLAT_GROUND_Y := 650.0
 const GROUND_BODY_DEPTH := 3000.0
 const GROUND_TEXTURE_RAISE := 18.0
@@ -63,11 +71,13 @@ var blockout_test_mode := false
 var _platform_tile_texture: Texture2D
 var _ground_tile_texture: Texture2D
 var _bridge_encounters: Dictionary = {}
+var _hazard_sign_index := 0
 
 
 func setup(gameplay_owner: Node2D, data: LevelData) -> void:
 	gameplay = gameplay_owner
 	level_data = data
+	_hazard_sign_index = 0
 	_platform_tile_texture = _make_platform_tile_texture()
 	_ground_tile_texture = _make_ground_tile_texture()
 
@@ -164,6 +174,7 @@ func add_bridge(
 	var bridge := add_terrain_block(center_x, top_y, width, 42.0, true)
 	bridge.name = "BridgeEventFloor"
 	bridge.visible = false
+	_add_bridge_warning_sign(center_x - width * 0.5 - 180.0, top_y, center_x)
 	var trigger := Area2D.new()
 	trigger.name = "BridgeEncounterTrigger"
 	trigger.position = Vector2(center_x, top_y - 48.0)
@@ -871,29 +882,13 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	hazard.add_child(hazard_block)
 	if thorns != null:
 		hazard.add_child(thorns)
-	if is_timed:
-		var warning_sign := Node2D.new()
-		warning_sign.position = Vector2(0, -HAZARD_HEIGHT - 9)
-		warning_sign.scale = Vector2(0.48, 0.48)
-		warning_sign.z_index = 2
-		var sign_border := Polygon2D.new()
-		sign_border.polygon = PackedVector2Array([Vector2(0, -12), Vector2(14, 10), Vector2(-14, 10)])
-		sign_border.color = Color(0.36, 0.24, 0.12, 0.9)
-		warning_sign.add_child(sign_border)
-		var sign_face := Polygon2D.new()
-		sign_face.polygon = PackedVector2Array([Vector2(0, -8), Vector2(10, 7), Vector2(-10, 7)])
-		sign_face.color = Color(0.78, 0.68, 0.36, 0.92)
-		warning_sign.add_child(sign_face)
-		var warning_mark := Label.new()
-		warning_mark.text = "!"
-		warning_mark.position = Vector2(-6, -5)
-		warning_mark.size = Vector2(12, 15)
-		warning_mark.add_theme_font_size_override("font_size", 13)
-		warning_mark.add_theme_color_override("font_color", Color(0.28, 0.18, 0.1, 1.0))
-		warning_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		warning_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		warning_sign.add_child(warning_mark)
-		hazard.add_child(warning_sign)
+	var warning_texture := SIGN_TEXTURES[_hazard_sign_index % SIGN_TEXTURES.size()]
+	_hazard_sign_index += 1
+	var warning_scale := 0.48 if warning_texture == BRIDGE_SIGN_TEXTURE else 0.72
+	var warning_sign := _make_sign_sprite(warning_texture, warning_scale, 7)
+	warning_sign.position.x = -170.0
+	warning_sign.position.y = -warning_texture.get_size().y * warning_scale * 0.5
+	hazard.add_child(warning_sign)
 	var collision := CollisionShape2D.new()
 	collision.name = "CollisionShape2D"
 	var shape := RectangleShape2D.new()
@@ -904,6 +899,32 @@ func spawn_hazard(x: float, y: float, definition: Dictionary = {}) -> void:
 	hazard.body_entered.connect(_on_hazard_body)
 	var actors := gameplay.get_node("Actors") as Node2D
 	actors.add_child(hazard)
+
+
+func _make_sign_sprite(texture: Texture2D, sign_scale: float, sign_z: int) -> Sprite2D:
+	var sign := Sprite2D.new()
+	sign.name = "WarningSign"
+	sign.texture = texture
+	sign.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sign.scale = Vector2.ONE * sign_scale
+	sign.z_index = sign_z
+	return sign
+
+
+func _add_bridge_warning_sign(ground_x: float, ground_y: float, bridge_center_x: float) -> void:
+	var sign := _make_sign_sprite(BRIDGE_SIGN_TEXTURE, 0.48, 9)
+	sign.position = Vector2(
+		ground_x,
+		ground_y - BRIDGE_SIGN_TEXTURE.get_size().y * sign.scale.y * 0.5
+	)
+	# Leave a muted marker behind after the fight, so the cleared bridge still
+	# advertises its event without competing with active hazards.
+	var bridge_flag := StringName(
+		"bridge_event_cleared_%s_%d" % [str(level_data.level_id), roundi(bridge_center_x)]
+	)
+	if GameState.has_story_flag(bridge_flag):
+		sign.modulate = Color(0.58, 0.58, 0.58, 0.82)
+	add_child(sign)
 
 
 ## Low-profile, ground-rooted thorn clusters use restrained biome palettes so

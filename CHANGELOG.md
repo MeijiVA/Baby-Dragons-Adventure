@@ -1,5 +1,11 @@
 # Change log
 
+## Sprite-based hazard and bridge signs
+
+- Added the supplied yellow and red exclamation markers plus the wooden spider sign as nearest-filtered prop textures.
+- Hazard signs now cycle deterministically per level; each bridge has a wooden spider sign at its left entrance, dimmed after that encounter is cleared.
+- Verification: static diagnostics only; Godot/runtime tests remain deferred and the sign placement needs a visual playtest.
+
 ## Shorter, ground-blended spike hazards
 
 - Lowered the visible spikes to 20–26 px, sank their bases into the route, and layered a ground-colored lip over their roots.
