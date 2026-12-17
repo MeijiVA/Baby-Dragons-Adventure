@@ -659,6 +659,7 @@ func spawn_enemy(
 	e.boss = is_boss
 	e.spider_variant = spider_variant
 	e.debug_test_spawn = is_test_spawn
+	e.is_summon = is_summon
 	e.blockout_test_mode = blockout_test_mode
 	e.patrol = not is_boss
 	if is_test_spawn:

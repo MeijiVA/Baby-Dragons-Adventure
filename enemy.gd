@@ -101,6 +101,11 @@ const BOSS_SETTLE_TIME := 0.35
 const BOSS_REPOSITION_SPEED := 120.0
 const BOSS_REPOSITION_TIMEOUT := 1.2
 const BOSS_ARENA_HALF_WIDTH_DEFAULT := 700.0
+# One FIFO queue for everything she does. Each entry is {"kind", "value"}; the
+# pump only ever starts the head, and only while nothing is still playing.
+const BOSS_MOVE_ATTACK := &"attack"
+const BOSS_MOVE_FIRE := &"fire"
+const BOSS_MOVE_WAVE := &"wave"
 # Ring of Fire: a burning hoop around her with one gap. The hoop stands taller
 # than a normal jump can clear, and the gap is sized from Baby Dragon's own
 # capsule, so the opening is the only way in and never needs an upgrade.
@@ -136,6 +141,11 @@ const WAVE_SIZES := [2, 2, 3]
 const WAVE_VARIANTS := [[1, 1], [2, 2], [1, 1, 4]]
 const WAVE_SPAWNLING_HP := 3
 const WAVE_ARRIVAL_TIME := 0.6
+# After the ring's warning, each spawnling rises out of the ground for this
+# long: no hitbox, no contact damage, no AI until it is fully up.
+const WAVE_EMERGE_TIME := 2.0
+# How far below its resting spot an emerging spider's sprite starts.
+const EMERGE_DEPTH := 104.0
 const WAVE_SPAWN_INSET := 140.0
 const WAVE_SPAWN_STAGGER := 0.15
 const WAVE_SHIELD_RADIUS := 128.0
@@ -198,8 +208,10 @@ var boss_player_damage := 1
 var boss_speed_scale := 1.0
 var boss_fire_rings := 1
 var punish_fire_rings_left := 1
-# Her attacks run one at a time. A retaliation that rolls while she is in the
-# middle of a move waits here instead of overlapping it.
+# Her attacks run one at a time. Every attack, fire ring and spawnling wave is
+# a move in this FIFO queue; a retaliation that rolls while she is busy waits
+# its turn here instead of overlapping.
+var boss_move_queue: Array[Dictionary] = []
 var punish_fire_queued := false
 var punish_fire_spin := 0.0
 var boss_fight_active := true
@@ -241,6 +253,11 @@ var ambush_hang_timer := 0.0
 var web_shot_cooldown := 0.65
 var web_arc_target := Vector2.ZERO
 var web_arc_pending := false
+# Summoned spawnlings rise out of the ground first: harmless and untouchable
+# until emerge_clock reaches zero.
+var is_summon := false
+var emerge_clock := 0.0
+var emerge_duration := 0.0
 
 
 var web_attack_timer := 0.0
@@ -264,6 +281,8 @@ var _player: CharacterBody2D
 var _blockout_body_visual: Polygon2D
 var _blockout_contact_visual: Polygon2D
 var _blockout_body_size := Vector2.ZERO
+var _blockout_body_origin := Vector2.ZERO
+var _blockout_contact_origin := Vector2.ZERO
 var _foot_probe: RayCast2D
 var wall_climb_time := 0.0
 var special_cooldown := 1.40
@@ -345,9 +364,78 @@ func _ready() -> void:
 	if boss:
 		_sprite_rest_position = $Sprite2D.position
 		_sprite_rest_rotation = $Sprite2D.rotation
+	if is_summon and not boss:
+		_begin_emerge()
+
+## Spiders of a boss wave rise out of the ground for WAVE_EMERGE_TIME: no AI,
+## no hitbox, no contact damage. take_hit and the contact signal ignore them
+## until emerge_clock reaches zero.
+func is_emerging() -> bool:
+	return emerge_clock > 0.0
+
+
+func _begin_emerge() -> void:
+	emerge_duration = WAVE_EMERGE_TIME
+	emerge_clock = emerge_duration
+	velocity = Vector2.ZERO
+	# Behind the ground art while below the surface, so the rise reads as
+	# coming out of the floor instead of sliding over it.
+	z_index = -2
+	$Name.visible = false
+	var hitbox := get_node_or_null("Hitbox") as Area2D
+	if hitbox != null:
+		hitbox.set_deferred("monitorable", false)
+		hitbox.set_deferred("collision_layer", 0)
+	var contact := get_node_or_null("ContactDamage") as Area2D
+	if contact != null:
+		contact.set_deferred("monitoring", false)
+	_apply_emerge_visual(0.0)
+
+
+func _update_emerge(delta: float) -> void:
+	emerge_clock = maxf(0.0, emerge_clock - delta)
+	var progress := 1.0
+	if emerge_duration > 0.0:
+		progress = clampf(1.0 - emerge_clock / emerge_duration, 0.0, 1.0)
+	_apply_emerge_visual(progress)
+	if emerge_clock <= 0.0:
+		_finish_emerge()
+
+
+func _apply_emerge_visual(progress: float) -> void:
+	var eased := progress * progress * (3.0 - 2.0 * progress)
+	var sink := (1.0 - eased) * EMERGE_DEPTH
+	$Sprite2D.position.y = _sprite_rest_position.y + sink
+	# Blockout silhouettes follow the same rise so both art modes match.
+	if is_instance_valid(_blockout_body_visual):
+		_blockout_body_visual.position.y = _blockout_body_origin.y + sink
+	if is_instance_valid(_blockout_contact_visual):
+		_blockout_contact_visual.position.y = _blockout_contact_origin.y + sink
+
+
+func _finish_emerge() -> void:
+	emerge_clock = 0.0
+	z_index = 0
+	$Name.visible = true
+	$Sprite2D.position = _sprite_rest_position
+	if is_instance_valid(_blockout_body_visual):
+		_blockout_body_visual.position = _blockout_body_origin
+	if is_instance_valid(_blockout_contact_visual):
+		_blockout_contact_visual.position = _blockout_contact_origin
+	velocity = Vector2.ZERO
+	var hitbox := get_node_or_null("Hitbox") as Area2D
+	if hitbox != null:
+		hitbox.set_deferred("monitorable", true)
+		hitbox.set_deferred("collision_layer", 2)
+	var contact := get_node_or_null("ContactDamage") as Area2D
+	if contact != null:
+		contact.set_deferred("monitoring", true)
 
 func _physics_process(delta: float) -> void:
 	if GameState.paused or _dead:
+		return
+	if emerge_clock > 0.0:
+		_update_emerge(delta)
 		return
 	if stomp_flee_time > 0.0:
 		velocity.x = stomp_flee_direction * chase_speed * 1.35
@@ -1291,6 +1379,7 @@ func _setup_blockout_visuals() -> void:
 		body_origin = body_collision.position + body_bounds.position * body_collision.scale
 		body_size = body_bounds.size * body_collision.scale.abs()
 	_blockout_body_size = body_size
+	_blockout_body_origin = body_origin
 	_blockout_body_visual = Polygon2D.new()
 	_blockout_body_visual.name = "BlockoutEnemyBody"
 	_blockout_body_visual.position = body_origin
@@ -1309,6 +1398,7 @@ func _setup_blockout_visuals() -> void:
 	var contact_bounds := contact_collision.shape.get_rect()
 	var contact_min := contact_bounds.position * contact_collision.scale
 	var contact_size := contact_bounds.size * contact_collision.scale.abs()
+	_blockout_contact_origin = contact_collision.position + contact_min
 	_blockout_contact_visual = Polygon2D.new()
 	_blockout_contact_visual.name = "BlockoutContactHitbox"
 	_blockout_contact_visual.position = contact_collision.position + contact_min
@@ -1394,9 +1484,10 @@ func _process(delta: float) -> void:
 			$Sprite2D.modulate = Color.WHITE
 	_sync_blockout_visuals()
 	if boss:
+		# Waves first so a due wave takes its turn ahead of a fresh attack.
+		_check_boss_waves()
 		_update_boss_attack(delta)
 		_update_punish_fire(delta)
-		_check_boss_waves()
 		_update_boss_visual(delta)
 
 ## Dragon Lady reuses the spider warning system: translucent polygons built by
@@ -1682,14 +1773,27 @@ func _punish_heal() -> void:
 ## shortens the tired window, and never interrupts a strike already in flight.
 ## One event at a time, with a cooldown between them: a roll that lands while
 ## fire is running or cooling does nothing at all, and is never re-rolled.
+## The fire goes through the move queue: if she is idle with nothing ahead of
+## it, it starts at once; otherwise it waits its turn behind whatever she is
+## doing (an attack, a wave, another fire).
 func _begin_punish_fire() -> void:
 	if punish_fire_active or punish_fire_cooldown > 0.0:
 		$Name.text = "Dragon Lady: Guarding!"
 		return
-	if attack_state != BOSS_STEP_IDLE:
-		# Queue it: the fire waits for whatever she is already doing.
-		punish_fire_queued = true
+	if _boss_event_active() or attack_state != BOSS_STEP_IDLE:
+		if not _boss_queue_has(BOSS_MOVE_FIRE):
+			_enqueue_boss_move(BOSS_MOVE_FIRE)
+			punish_fire_queued = true
+			$Name.text = "Dragon Lady: Guarding!"
 		return
+	if _boss_queue_has(BOSS_MOVE_FIRE):
+		return
+	_enqueue_boss_move(BOSS_MOVE_FIRE)
+	_pump_boss_queue()
+
+
+func _start_punish_fire() -> void:
+	punish_fire_queued = false
 	punish_fire_active = true
 	punish_fire_burning = false
 	punish_fire_clock = PUNISH_FIRE_TELEGRAPH
@@ -1724,14 +1828,6 @@ func _paint_punish_fire(tint: Color) -> void:
 func _update_punish_fire(delta: float) -> void:
 	punish_roll_debounce = maxf(0.0, punish_roll_debounce - delta)
 	punish_fire_cooldown = maxf(0.0, punish_fire_cooldown - delta)
-	if (
-		punish_fire_queued
-		and not punish_fire_active
-		and punish_fire_cooldown <= 0.0
-		and attack_state == BOSS_STEP_IDLE
-	):
-		punish_fire_queued = false
-		_begin_punish_fire()
 	if not punish_fire_active:
 		return
 	if _dead or not boss_fight_active:
@@ -1925,16 +2021,22 @@ func boss_waves_blocking() -> bool:
 func _check_boss_waves() -> void:
 	if not boss or _dead or not boss_fight_active:
 		return
-	if boss_waves_blocking():
+	if boss_waves_blocking() or _boss_queue_has(BOSS_MOVE_WAVE):
 		_update_wave_state()
 		return
 	var due := _due_wave_index()
 	if due >= 0:
-		_spawn_wave(due)
+		# Latched at enqueue time so healing back over the threshold can never
+		# re-fire it. The wave joins the move queue behind any earlier fire.
+		wave_latched[due] = true
+		_enqueue_boss_move(BOSS_MOVE_WAVE, due)
+		# Free right now: start the rings at once. Mid-move: it waits its turn.
+		_pump_boss_queue()
 	_update_wave_state()
 
 
-## A ring announces each landing spot first; the spider drops in when it fades.
+## A ring announces each landing spot first; the spider drops in when it fades
+## and then rises out of the ground for WAVE_EMERGE_TIME.
 func _spawn_wave(wave_index: int) -> void:
 	var scene := _wave_scene()
 	if not is_instance_valid(scene):
@@ -2056,6 +2158,9 @@ func reset_boss_waves() -> void:
 	wave_latched = [false, false, false]
 	wave_pending_spawns = 0
 	wave_hint_shown = false
+	# The whole move queue goes with the reset: no stale fire or wave survives.
+	boss_move_queue.clear()
+	punish_fire_queued = false
 	for spider in wave_spawnlings:
 		if is_instance_valid(spider):
 			spider.queue_free()
@@ -2081,7 +2186,7 @@ func _update_boss_attack(delta: float) -> void:
 	match attack_state:
 		BOSS_STEP_IDLE:
 			if attack_clock <= 0.0:
-				_begin_boss_reposition()
+				_pump_boss_queue()
 		BOSS_STEP_REPOSITION:
 			if attack_clock <= 0.0 or _boss_reached_anchor():
 				_begin_boss_telegraph()
@@ -2100,13 +2205,70 @@ func _update_boss_attack(delta: float) -> void:
 				_advance_boss_plan()
 
 
-## Chooses the next attack and the spot it is thrown from.
-func _begin_boss_reposition() -> void:
-	# One attack at a time: hold her next move until the fire overlay ends.
-	if punish_fire_active or punish_fire_queued:
+## Only the head of the queue runs. Nothing starts while a fire ring or the
+## rise of her spawnlings is still playing, and when the queue is empty the
+## next attack of her plan is enqueued so attacks go through it too.
+func _pump_boss_queue() -> void:
+	if _dead or not boss_fight_active:
 		return
-	var plan := _boss_attack_plan()
-	boss_attack_kind = int(plan[boss_plan_index % plan.size()])
+	if attack_state != BOSS_STEP_IDLE or _boss_event_active():
+		return
+	if boss_move_queue.is_empty():
+		var plan := _boss_attack_plan()
+		var next_kind := int(plan[boss_plan_index % plan.size()])
+		_enqueue_boss_move(BOSS_MOVE_ATTACK, next_kind)
+	var move: Dictionary = boss_move_queue.pop_front()
+	match StringName(move.get("kind", BOSS_MOVE_ATTACK)):
+		BOSS_MOVE_FIRE:
+			if punish_fire_cooldown > 0.0:
+				# Still cooling: hold it at the head of the queue.
+				boss_move_queue.push_front(move)
+				punish_fire_queued = true
+				return
+			_start_punish_fire()
+		BOSS_MOVE_WAVE:
+			_spawn_wave(int(move.get("value", 0)))
+		_:
+			boss_attack_kind = int(move.get("value", BOSS_ATTACK_CLUB))
+			_begin_boss_reposition()
+
+
+func _enqueue_boss_move(kind: StringName, value: int = 0) -> void:
+	boss_move_queue.append({"kind": kind, "value": value})
+
+
+func _boss_queue_has(kind: StringName) -> bool:
+	for move in boss_move_queue:
+		if StringName(move.get("kind", &"")) == kind:
+			return true
+	return false
+
+
+## True while one of her event overlays is still playing and the next move
+## must wait: a live fire ring, or spawnlings still rising from the ground.
+func _boss_event_active() -> bool:
+	return punish_fire_active or _wave_event_active()
+
+
+func _wave_event_active() -> bool:
+	if wave_pending_spawns > 0:
+		return true
+	for spider in wave_spawnlings:
+		if (
+			is_instance_valid(spider)
+			and not spider.is_queued_for_deletion()
+			and bool(spider.call("is_emerging"))
+		):
+			return true
+	return false
+
+
+## Chooses the spot the attack is thrown from. Called by the queue pump with
+## boss_attack_kind already set.
+func _begin_boss_reposition() -> void:
+	# One move at a time: an event still playing holds the next move back.
+	if _boss_event_active():
+		return
 	boss_move_target = _boss_attack_anchor(boss_attack_kind)
 	attack_state = BOSS_STEP_REPOSITION
 	attack_clock = BOSS_REPOSITION_TIMEOUT
@@ -2403,6 +2565,9 @@ func _update_boss_visual(delta: float) -> void:
 func take_hit(damage: int = 1) -> void:
 	if _dead:
 		return
+	# Still rising out of the ground: untouchable, no damage, no stagger.
+	if emerge_clock > 0.0:
+		return
 	if boss and boss_waves_blocking():
 		_block_boss_hit()
 		return
@@ -2521,6 +2686,8 @@ func _spider_hop_back(target: Node2D = null) -> void:
 
 
 func _on_contact_body_entered(body: Node2D) -> void:
+	if emerge_clock > 0.0:
+		return
 	if body.is_in_group("player"):
 		var player_above_enemy := body.global_position.y < global_position.y - 32.0
 		if not boss and hp < 5 and player_above_enemy:

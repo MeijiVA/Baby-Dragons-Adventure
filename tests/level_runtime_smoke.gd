@@ -460,7 +460,7 @@ func _start() -> void:
 			assert(hazard_node.z_index == 1)
 			assert(hazard_node.get_node_or_null("HazardThorns") is Node2D)
 			var hazard_shape := hazard_node.get_node("CollisionShape2D") as CollisionShape2D
-			assert(is_equal_approx(hazard_shape.shape.get_rect().size.y, 76.0))
+			assert(is_equal_approx(hazard_shape.shape.get_rect().size.y, 32.0))
 			assert(
 				not gameplay_scene.is_inside_safe_zone(
 					hazard_node.global_position.x
@@ -2111,6 +2111,10 @@ func _test_punishment_system() -> void:
 	assert(dragon.boss)
 	assert(dragon.boss_max_hp == 10)
 	assert(dragon.boss_fight_active)
+	# Keep her idle for this whole check: no attack cycle or queue in the way.
+	dragon.attack_state = dragon.BOSS_STEP_IDLE
+	dragon.attack_clock = 999.0
+	dragon.boss_move_queue.clear()
 
 	# Seed the roll so each outcome can be forced without a debug hook. The
 	# probe reproduces the generator's first draw for the same seed.
@@ -2285,16 +2289,56 @@ func _test_wave_immunity() -> void:
 
 	# Thresholds at 10 HP are 8 / 5 / 3.
 	assert(dragon._due_wave_index() == -1)
+	# Move queue: a fire rolled mid-attack waits its turn, and a due wave joins
+	# the queue behind it. Nothing starts until she is idle.
+	dragon.boss_move_queue.clear()
+	dragon.attack_state = dragon.BOSS_STEP_TELEGRAPH
+	dragon.attack_clock = 5.0
+	dragon.punish_fire_active = false
+	dragon.punish_fire_cooldown = 0.0
+	dragon._begin_punish_fire()
+	assert(dragon.boss_move_queue.size() == 1)
+	assert(not dragon.punish_fire_active)
+	assert(dragon.punish_fire_queued)
 	dragon.hp = 8
 	assert(dragon._due_wave_index() == 0)
 	dragon._check_boss_waves()
 	assert(dragon.wave_latched[0])
+	assert(dragon.boss_move_queue.size() == 2)
+	assert(StringName(dragon.boss_move_queue[0].get("kind")) == dragon.BOSS_MOVE_FIRE)
+	assert(StringName(dragon.boss_move_queue[1].get("kind")) == dragon.BOSS_MOVE_WAVE)
+	assert(dragon.wave_pending_spawns == 0)
+	# Idle now: the queue drains head first, fire before the wave.
+	dragon.attack_state = dragon.BOSS_STEP_IDLE
+	dragon.attack_clock = 999.0
+	dragon._pump_boss_queue()
+	assert(dragon.punish_fire_active)
+	assert(not dragon.punish_fire_queued)
+	assert(dragon.wave_pending_spawns == 0)
+	dragon._update_punish_fire(dragon.PUNISH_FIRE_TELEGRAPH + 0.05)
+	assert(dragon.punish_fire_burning)
+	dragon._update_punish_fire(dragon.PUNISH_FIRE_DURATION + 0.05)
+	assert(not dragon.punish_fire_active)
+	# The burning ring never started the wave: it was still waiting its turn.
+	assert(dragon.wave_pending_spawns == 0)
+	dragon._pump_boss_queue()
 	assert(dragon.wave_pending_spawns == 2)
 	# The rings are the warning: nothing has landed while they show.
 	assert(dragon._live_wave_spawnlings() == 0)
 	await get_tree().create_timer(dragon.WAVE_ARRIVAL_TIME + 0.5).timeout
 	assert(dragon._live_wave_spawnlings() == 2)
 	assert(dragon.boss_waves_blocking())
+	# They are still rising out of the ground: untouchable and harmless.
+	for spider in dragon.wave_spawnlings:
+		assert(spider.is_emerging())
+		var rising_hp: int = spider.hp
+		spider.take_hit(99)
+		assert(spider.hp == rising_hp)
+	assert(dragon._wave_event_active())
+	# The boss holds her next move while they rise.
+	dragon._pump_boss_queue()
+	assert(dragon.boss_move_queue.is_empty())
+	assert(dragon.attack_state == dragon.BOSS_STEP_IDLE)
 	# Spawnlings never join the level's clear requirement.
 	assert(scene.required == required_before)
 
@@ -2311,6 +2355,14 @@ func _test_wave_immunity() -> void:
 	dragon.take_hit(1)
 	assert(dragon.punish_rolls == rolls_shielded)
 	assert(dragon.hp == shielded_hp)
+
+	# Once the rise finishes they become ordinary enemies and can be killed.
+	await get_tree().create_timer(
+		dragon.WAVE_EMERGE_TIME + dragon.WAVE_SPAWN_STAGGER * 2.0 + 0.3
+	).timeout
+	for spider in dragon.wave_spawnlings:
+		assert(not spider.is_emerging())
+	assert(not dragon._wave_event_active())
 
 	# Killing the last one opens her for exactly one point.
 	for spider in dragon.wave_spawnlings.duplicate():
