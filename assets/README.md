@@ -21,7 +21,6 @@ bottom-aligned on a shared baseline so a slice never bobs between frames.
 These follow the same conventions and can be dropped into a new animation, but
 no script references them yet:
 
-- `characters/spider_hurt_defeat.png` — 4 frames. The game currently signals hurt and defeat with tints and effects instead of frames.
 - `characters/mommy_dragon.png` — 5 frames (smile, worry, cry, hope, hug).
 - `characters/kuya_natnat_actions.png` — 6 frames (summon ×2, snatch bottle ×2, run away crying ×2).
 - `characters/kuya_dion_actions.png` — 5 frames (summon ×2, with spider, run away crying ×2).

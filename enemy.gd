@@ -1,6 +1,6 @@
 extends CharacterBody2D
 
-const DRAGON_LADY_SHEET: Texture2D = preload("res://assets/sprites/characters/dragon_lady.png")
+const DRAGON_LADY_SHEET_PATH := "res://assets/sprites/characters/dragon_lady_pixelated.png"
 const WEB_SHOT := preload("res://web_shot.tscn")
 # Spider art. Sheets are read straight from the PNGs at runtime so a changed
 # sheet never serves a stale import cache.
@@ -142,10 +142,12 @@ const BOSS_RING_ARC_STEPS := 40
 # now and is no longer in her attack plan. Every number below is tuning, and
 # none of them is difficulty-dependent.
 const PUNISH_HEAL_AMOUNT := 1
+## Heals she may get from the punishment coin per phase.
+const PUNISH_HEAL_CAP_PER_PHASE := 2
 const PUNISH_ROLL_DEBOUNCE := 0.4
 const PUNISH_FIRE_TELEGRAPH := 0.6
 const PUNISH_FIRE_DURATION := 0.9
-const PUNISH_FIRE_COOLDOWN := 2.5
+const PUNISH_FIRE_COOLDOWN := 2.0
 const PUNISH_FIRE_RADIUS := BOSS_RING_RADIUS
 const PUNISH_HEAL_FLASH_TIME := 0.18
 ## Boss 2's hoop slowly orbits so the gap moves; Dragon Lady's does not.
@@ -207,6 +209,7 @@ var punish_rng := RandomNumberGenerator.new()
 var punish_rolls := 0
 var punish_heal_rolls := 0
 var punish_fire_rolls := 0
+var punish_heals_in_phase := 0
 var punish_roll_debounce := 0.0
 var punish_fire_active := false
 var punish_fire_burning := false
@@ -356,7 +359,10 @@ func _ready() -> void:
 		_read_boss_variant()
 		punish_rng.randomize()
 		$Name.text = "Dragon Lady"
-		$Sprite2D.texture = DRAGON_LADY_SHEET
+		var dragon_lady_sheet := _load_spider_sheet(DRAGON_LADY_SHEET_PATH)
+		if dragon_lady_sheet != null:
+			$Sprite2D.texture = dragon_lady_sheet
+		$Sprite2D.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		$Sprite2D.region_enabled = true
 		$Sprite2D.region_rect = Rect2(Vector2.ZERO, BOSS_ANIMATION_FRAME_SIZE)
 		$Sprite2D.scale = Vector2(0.82, 0.82)
@@ -1912,10 +1918,15 @@ func _show_punish_hint() -> void:
 ## recomputes boss_phase, so healing back over a threshold cannot replay a
 ## one-time event. The bar follows through health_changed.
 func _punish_heal() -> void:
+	if punish_heals_in_phase >= PUNISH_HEAL_CAP_PER_PHASE:
+		# This phase has already healed her as much as it can.
+		$Name.text = "Dragon Lady: Guarding!"
+		return
 	var healed := mini(PUNISH_HEAL_AMOUNT, boss_max_hp - hp)
 	if healed <= 0:
 		$Name.text = "Dragon Lady: Guarding!"
 		return
+	punish_heals_in_phase += 1
 	hp += healed
 	_update_health_pips()
 	health_changed.emit(hp)
@@ -2353,6 +2364,7 @@ func reset_boss_waves() -> void:
 	# The whole move queue goes with the reset: no stale fire or wave survives.
 	boss_move_queue.clear()
 	punish_fire_queued = false
+	punish_heals_in_phase = 0
 	for spider in wave_spawnlings:
 		if is_instance_valid(spider):
 			spider.queue_free()
@@ -2824,6 +2836,8 @@ func take_hit(damage: int = 1, from_melee: bool = false) -> void:
 			attack_state = BOSS_STEP_IDLE
 			attack_clock = 0.45
 			boss_plan_index = 0
+			# A new phase opens a fresh heal allowance.
+			punish_heals_in_phase = 0
 			vulnerable = false
 			boss_tired = false
 			_hide_boss_warnings()
